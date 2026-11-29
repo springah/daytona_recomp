@@ -59,6 +59,26 @@ and run from a build directory; `mac-build/build_app.sh` bundles a copy into the
 shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
 `out/mac-arm64` tree, never `REXSDK_DIR`.
 
+## Build & stage
+
+- **Windows:** `build.ps1` (or the `win-amd64-release` preset by hand) builds
+  `out\build\win-amd64-release\`. Then `.\scripts\stage_release.ps1 <version>`
+  stages the public zip from that tree into the git-ignored `out\release\`:
+  `Daytona-USA-PC-v<version>.zip` and `.zip.sha256`, one root folder, text files
+  CRLF. The script is the allow-list of rule 2 below (the four binaries,
+  `daytona.ini`, `RUN.txt` from `dist/RUN.release.txt`, the extractor,
+  `THIRD-PARTY-NOTICES.txt`, `recomplauncher.json`, `assets\PUT_GAME_FILES_HERE.txt`;
+  no `TracyClient.dll`, which nothing imports) and runs rules 1, 3, 6 and 7 for it:
+  it refuses unless `<version>` equals `project(daytona VERSION ...)`, the build
+  tree's cache and the `Daytona USA v` stamp in `daytona.exe`; the tree is a
+  Release build of this checkout against the pinned SDK; `daytona.exe` is not
+  running; the notices are current; the staged tree is exactly the list; no user
+  folder or build folder is recorded in a binary; and every DLL import is staged
+  or part of Windows. It then boots the unzipped copy against `extracted\` for
+  40 s (`-SkipBoot` to skip). Rule 4 (diff the file list against the previous
+  release) stays a manual step. Nothing is uploaded.
+- **Steam Deck / Linux** and **macOS:** as rules 5 and 8 below.
+
 ## Releases
 
 One SemVer tag per release; per-OS bundles are named
@@ -126,9 +146,10 @@ sibling futari port):
    relinkable objects; that offer is in the notices' header and points at the
    SDK submodule at the release tag. That is one more reason a tag must carry
    exactly the SDK pin the bundle was built from.
-3. **Zip with 7z**, under a single top-level `Daytona-USA-PC-vX.Y.Z/` folder.
-   .NET `Compress-Archive` writes non-spec backslash entries and no wrapper
-   folder.
+3. **Zip under a single top-level `Daytona-USA-PC-vX.Y.Z/` folder.** On Windows
+   `scripts/stage_release.ps1` does it (forward-slash entries, re-read after
+   writing); by hand, use 7z: .NET `Compress-Archive` writes non-spec backslash
+   entries and no wrapper folder.
 4. **Diff the new bundle's file list against the previous release** before
    publishing, and confirm every difference is intended.
 5. **Linux bundles are made on Linux** (`tar czf` in WSL or on the Deck), never

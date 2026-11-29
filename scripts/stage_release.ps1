@@ -1,0 +1,626 @@
+<#
+.SYNOPSIS
+    Stages the public Windows zip of Daytona USA (recompiled) from the release build, checks it
+    against the shipping rules, and boots it.
+
+.DESCRIPTION
+    Input: the win-amd64-release build tree (daytona.exe + the DLLs it needs).
+    Output, under -OutDir (default out\release\, git-ignored):
+      <bundle>-v<Version>\       the staged folder
+      <bundle>-v<Version>.zip    one root folder, forward slashes, text files CRLF
+      <bundle>-v<Version>.zip.sha256
+
+    The bundle holds: daytona.exe, rexruntime.dll, rexgpu-plume.dll, rexgpu-xenos.dll, daytona.ini (the repo's), RUN.txt (dist\RUN.release.txt), THIRD-PARTY-NOTICES.txt, extract_game.bat + extract_game.py, recomplauncher.json, assets\PUT_GAME_FILES_HERE.txt.
+    Nothing else goes in: no game data (assets\, extracted\, generated\, dlc\,
+    packages), no log, no cache, no TracyClient.dll (nothing imports it).
+
+    It refuses unless -Version matches project() in CMakeLists.txt, the build
+    tree's CMakeCache.txt and the version stamped into the exe; the build tree is
+    a Release build of this checkout against the pinned SDK submodule; the exe is
+    not running; THIRD-PARTY-NOTICES.txt is what scripts\gen_third_party_notices.sh
+    writes now; the staged tree is exactly the allow-list; no user folder (or, for
+    the binaries, the build folder) of this machine is recorded in anything that
+    ships; and every DLL the staged binaries import is staged or part of Windows.
+    It then re-reads the zip and boots the unzipped copy (no game data inside):
+    alive and responding after -BootSeconds, window title carries the version,
+    no [error]/[critical] line in the log.
+
+    The same script, apart from the PER-GAME BLOCK below, stages daytona, zuma and
+    gh. asura_recomp (scripts\stage_release.ps1) and futari_recomp
+    (scripts\stage_win_zip.sh) have their own.
+
+    It makes no release, tag or upload; attaching the zip is a separate step.
+
+.PARAMETER Version
+    The version to name the zip after: the one in CMakeLists.txt, optionally with
+    a suffix (1.2.3-rc1).
+
+.PARAMETER BuildDir
+    The build tree, relative to the repo root unless rooted.
+
+.PARAMETER OutDir
+    Where the stage folder, zip and .sha256 go. Must be git-ignored.
+
+.PARAMETER BootGameData
+    A game data folder (holds default.xex) for the boot check; it is read, never
+    copied into the bundle. Default: the repo's data folder (see $DataRoot).
+
+.PARAMETER BootSeconds
+    How long the boot check lets the game run before it judges it. Default 40.
+
+.PARAMETER SkipBoot
+    Do not boot the staged copy (no game data on this machine).
+
+.PARAMETER AllowBuildPaths
+    Do not refuse when the binaries record the build folder (a build without
+    -ffile-prefix-map). User folders are refused regardless.
+
+.EXAMPLE
+    .\scripts\stage_release.ps1 1.1.10
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true, Position = 0)][string]$Version,
+    [string]$BuildDir = 'out\build\win-amd64-release',
+    [string]$OutDir = 'out\release',
+    [string]$BootGameData = '',
+    [int]$BootSeconds = 40,
+    [switch]$SkipBoot,
+    [switch]$AllowBuildPaths
+)
+
+# ===================== PER-GAME BLOCK (the only part that differs) ===========
+
+$GameId      = 'daytona'                     # project(<id> VERSION ...), <id>.ini
+$GameExe     = 'daytona.exe'
+$GameName    = 'Daytona USA'                 # the placeholder text in assets\
+$BundleName  = 'Daytona-USA-PC'              # <BundleName>-v<Version>\ and .zip, as the releases are named
+$TitleStamp  = 'Daytona USA v'               # window-title stamp compiled into the exe, before the version
+$DataRoot    = 'extracted'                   # --game_data_root for the boot check, relative to the repo root
+$LogPrefix   = 'daytona_'                    # logs\<prefix>NNN.log next to the exe
+# From the build tree, in this order. This is the whole list of binaries.
+$BuildFiles  = @('daytona.exe', 'rexruntime.dll', 'rexgpu-plume.dll', 'rexgpu-xenos.dll')
+# DLLs of that list the runtime loads by name (no import table names them).
+$PluginDlls  = @('rexgpu-plume.dll', 'rexgpu-xenos.dll')
+# $GameId.ini: a repo file ('' = the one the staged exe writes on its first start).
+$IniFromRepo = 'daytona.ini'
+# Other files, repo path -> name in the bundle (all converted to CRLF).
+$RepoFiles   = [ordered]@{
+    'dist\RUN.release.txt'    = 'RUN.txt'
+    'extract_game.bat'        = 'extract_game.bat'
+    'scripts\extract_game.py' = 'extract_game.py'
+    'recomplauncher.json'     = 'recomplauncher.json'
+}
+$Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
+# ===================== END OF PER-GAME BLOCK =================================
+#
+# Everything below the END marker is shared by the ports that stage a Windows zip
+# with this script (daytona, zuma, gh) and is byte-identical in each of them;
+# everything above it (from line 1: the help text and parameters, which PowerShell
+# wants first, then the PER-GAME BLOCK) is the one place a game differs. Change
+# this part in every repo, or not at all.
+# The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
+# $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
+# $IniFromRepo, $Placeholder.
+
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $PSScriptRoot
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (-not ('StageUtil' -as [type])) {
+    Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+public static class StageUtil
+{
+    static uint U32(byte[] b, int o) { return BitConverter.ToUInt32(b, o); }
+    static ushort U16(byte[] b, int o) { return BitConverter.ToUInt16(b, o); }
+
+    static int RvaToOffset(byte[] b, int secTab, int nsec, uint rva)
+    {
+        for (int i = 0; i < nsec; i++)
+        {
+            int s = secTab + i * 40;
+            uint vsize = U32(b, s + 8), va = U32(b, s + 12), raw = U32(b, s + 16), ptr = U32(b, s + 20);
+            uint span = Math.Max(vsize, raw);
+            if (rva >= va && rva < va + span) return (int)(rva - va + ptr);
+        }
+        throw new Exception("RVA " + rva + " is in no section");
+    }
+
+    static string CStr(byte[] b, int o)
+    {
+        int e = o;
+        while (e < b.Length && b[e] != 0) e++;
+        return System.Text.Encoding.ASCII.GetString(b, o, e - o);
+    }
+
+    // The DLL names a PE file imports (import table + delay-load table).
+    public static string[] Imports(string path)
+    {
+        byte[] b = File.ReadAllBytes(path);
+        if (b.Length < 0x40 || b[0] != 'M' || b[1] != 'Z') throw new Exception("not a PE file: " + path);
+        int pe = (int)U32(b, 0x3C);
+        if (U32(b, pe) != 0x4550) throw new Exception("no PE signature: " + path);
+        int nsec = U16(b, pe + 6);
+        int optSize = U16(b, pe + 20);
+        int opt = pe + 24;
+        int dd = U16(b, opt) == 0x20b ? opt + 112 : opt + 96;
+        int secTab = opt + optSize;
+        var names = new List<string>();
+        uint imp = U32(b, dd + 1 * 8);
+        if (imp != 0)
+        {
+            for (int p = RvaToOffset(b, secTab, nsec, imp); ; p += 20)
+            {
+                uint n = U32(b, p + 12);
+                if (n == 0) break;
+                names.Add(CStr(b, RvaToOffset(b, secTab, nsec, n)));
+            }
+        }
+        uint del = U32(b, dd + 13 * 8);
+        if (del != 0)
+        {
+            for (int p = RvaToOffset(b, secTab, nsec, del); ; p += 32)
+            {
+                uint n = U32(b, p + 4);
+                if (n == 0) break;
+                names.Add(CStr(b, RvaToOffset(b, secTab, nsec, n)));
+            }
+        }
+        return names.ToArray();
+    }
+
+    // LF -> CRLF (a CRLF stays one CRLF), byte for byte: no encoding is assumed.
+    public static byte[] Crlf(byte[] b)
+    {
+        var ms = new MemoryStream(b.Length + b.Length / 16 + 16);
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (b[i] == 10 && (i == 0 || b[i - 1] != 13)) ms.WriteByte(13);
+            ms.WriteByte(b[i]);
+        }
+        return ms.ToArray();
+    }
+
+    // True when the file holds a line feed that no carriage return precedes.
+    public static bool HasBareLf(byte[] b)
+    {
+        for (int i = 0; i < b.Length; i++)
+            if (b[i] == 10 && (i == 0 || b[i - 1] != 13)) return true;
+        return false;
+    }
+}
+'@
+}
+
+# ---------------------------------------------------------------- helpers ---
+
+function Step([string]$m) { Write-Host "== $m" -ForegroundColor Cyan }
+function Info([string]$m) { Write-Host "   $m" }
+function Fail([string]$m) { throw "REFUSED: $m" }
+
+function Resolve-Under([string]$p) {
+    if (-not [System.IO.Path]::IsPathRooted($p)) { $p = Join-Path $Root $p }
+    return [System.IO.Path]::GetFullPath($p)
+}
+function Slash([string]$p) { return ($p -replace '\\', '/').TrimEnd('/') }
+function Latin1([byte[]]$b) { return [System.Text.Encoding]::GetEncoding(28591).GetString($b) }
+
+function Get-CacheValue([string]$cache, [string]$name) {
+    $m = [regex]::Match($cache, '(?m)^' + [regex]::Escape($name) + ':[A-Z]+=(.*?)\r?$')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+
+# Processes called <name> that run from inside this checkout (the build tree or a
+# stage). A same-named program elsewhere is not ours: gh.exe is also the GitHub CLI.
+function Get-OwnProcesses([string]$exeName) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($exeName)
+    $found = @()
+    foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+        $path = $null
+        try { $path = $p.Path } catch { }
+        if ($path -and (Slash $path).StartsWith((Slash $Root) + '/', [System.StringComparison]::OrdinalIgnoreCase)) { $found += $p }
+    }
+    return $found
+}
+
+# Text that ships in the Windows zip is CRLF (cmd.exe label lookup, Notepad).
+function Copy-AsCrlf([string]$src, [string]$dst) {
+    $b = [System.IO.File]::ReadAllBytes($src)
+    if ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) { Fail "$src starts with a UTF-8 byte order mark" }
+    [System.IO.File]::WriteAllBytes($dst, [StageUtil]::Crlf($b))
+}
+
+# Both of these must hold a user folder of whoever built the binaries: none.
+$UserPathRx = New-Object System.Text.RegularExpressions.Regex('[A-Za-z]:[\\/]+Users[\\/]|/Users/[^/\s]+/|/home/[^/\s]+/', 'IgnoreCase')
+function Find-UserPath([byte[]]$b) {
+    $hit = $UserPathRx.Match((Latin1 $b))
+    if ($hit.Success) { return $hit.Value }
+    # UTF-16LE strings, at both byte alignments
+    $even = $b.Length - ($b.Length % 2)
+    $hit = $UserPathRx.Match([System.Text.Encoding]::Unicode.GetString($b, 0, $even))
+    if ($hit.Success) { return $hit.Value }
+    if ($b.Length -gt 1) {
+        $odd = ($b.Length - 1) - (($b.Length - 1) % 2)
+        $hit = $UserPathRx.Match([System.Text.Encoding]::Unicode.GetString($b, 1, $odd))
+        if ($hit.Success) { return $hit.Value }
+    }
+    return $null
+}
+function Find-RootPath([byte[]]$b) {
+    $rx = New-Object System.Text.RegularExpressions.Regex(([regex]::Escape((Slash $Root)) -replace '/', '[\\/]+'), 'IgnoreCase')
+    $hit = $rx.Match((Latin1 $b))
+    if ($hit.Success) { return $hit.Value }
+    $even = $b.Length - ($b.Length % 2)
+    $hit = $rx.Match([System.Text.Encoding]::Unicode.GetString($b, 0, $even))
+    if ($hit.Success) { return $hit.Value }
+    return $null
+}
+
+# ------------------------------------------------------------ the checks ----
+
+try {
+    $startedAt = Get-Date
+    $Build = Resolve-Under $BuildDir
+    $Out = Resolve-Under $OutDir
+    $Name = "$BundleName-v$Version"
+    $Stage = Join-Path $Out $Name
+    $Zip = Join-Path $Out "$Name.zip"
+    $ProbeDir = Join-Path $Out '_probe'
+    $BootDir = Join-Path $Out '_boot'
+    $ScratchDir = Join-Path $Out '_userdata'
+
+    # --- the version: command line == CMakeLists.txt == build tree == exe ------
+    Step 'version'
+    if ($Version -notmatch '^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$') { Fail "version '$Version' is not X.Y.Z or X.Y.Z-suffix" }
+    $cml = [System.IO.File]::ReadAllText((Join-Path $Root 'CMakeLists.txt'))
+    $m = [regex]::Match($cml, '(?m)^\s*project\(\s*' + [regex]::Escape($GameId) + '\s+VERSION\s+([0-9][0-9.]*)')
+    if (-not $m.Success) { Fail "cannot read project($GameId VERSION ...) from $Root\CMakeLists.txt" }
+    $TreeVer = $m.Groups[1].Value
+    if ($Version -ne $TreeVer -and -not $Version.StartsWith("$TreeVer-")) {
+        Fail "asked for $Version, but CMakeLists.txt says $TreeVer"
+    }
+    Info "CMakeLists.txt project($GameId VERSION $TreeVer)"
+
+    $exe = Join-Path $Build $GameExe
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Fail "no $exe (build the win-amd64-release preset first)" }
+    $cachePath = Join-Path $Build 'CMakeCache.txt'
+    if (-not (Test-Path -LiteralPath $cachePath -PathType Leaf)) { Fail "no ${cachePath}: $Build is not a CMake build tree" }
+    $cache = [System.IO.File]::ReadAllText($cachePath)
+
+    # --- the build tree: a release build of THIS checkout ----------------------
+    $bt = Get-CacheValue $cache 'CMAKE_BUILD_TYPE'
+    if ($bt -ne 'Release') { Fail "$Build is a '$bt' build, not Release" }
+    $home_ = Get-CacheValue $cache 'CMAKE_HOME_DIRECTORY'
+    if (-not $home_ -or (Slash $home_) -ne (Slash $Root)) { Fail "$Build was configured for '$home_', not for $Root" }
+    $cacheVer = Get-CacheValue $cache 'CMAKE_PROJECT_VERSION'
+    if ($cacheVer -ne $TreeVer) { Fail "$Build was configured at version '$cacheVer', the tree is ${TreeVer}: reconfigure and rebuild" }
+    $sdkDir = Get-CacheValue $cache 'REXSDK_DIR'
+    if (-not $sdkDir -or (Slash $sdkDir) -ne ((Slash $Root) + '/thirdparty/rexglue-sdk')) {
+        Fail "$Build builds against '$sdkDir', not the pinned thirdparty/rexglue-sdk submodule (reconfigure without -DREXSDK_DIR)"
+    }
+    Info "build tree: Release, configured at $cacheVer for this checkout, SDK = the submodule"
+
+    # --- the exe: the version it was built with --------------------------------
+    $exeBytes = [System.IO.File]::ReadAllBytes($exe)
+    $exeText = Latin1 $exeBytes
+    $stamps = @([regex]::Matches($exeText, [regex]::Escape($TitleStamp) + '([0-9]+(?:\.[0-9]+)+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if ($stamps.Count -ne 1 -or $stamps[0] -ne $TreeVer) {
+        Fail "$GameExe carries the title stamp '$($stamps -join ', ')' (looked for '$TitleStamp$TreeVer'): it is stale, rebuild it"
+    }
+    $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+    if ($fvi.ProductVersion -ne $TreeVer) { Fail "$GameExe's VERSIONINFO says '$($fvi.ProductVersion)', the tree is ${TreeVer}: rebuild it" }
+    Info "$GameExe reports '$TitleStamp$($stamps[0])' (window title) and ProductVersion $($fvi.ProductVersion)"
+
+    # --- nothing is running from this checkout ---------------------------------
+    $running = @(Get-OwnProcesses $GameExe)
+    if ($running.Count -gt 0) { Fail "$GameExe is running from this checkout (pid $(($running | ForEach-Object { $_.Id }) -join ', ')): close it first" }
+
+    # --- every file the bundle takes from the build tree -----------------------
+    foreach ($f in $BuildFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Build $f) -PathType Leaf)) { Fail "no $Build\$f (build every target)" }
+    }
+    $rt = Join-Path $Build 'rexruntime.dll'
+    $sdkExe = [regex]::Match($exeText, 'rexglue-v([0-9][0-9.]*(?:-dev\.g[0-9a-f]+)?)')
+    $sdkRt = [regex]::Match((Latin1 ([System.IO.File]::ReadAllBytes($rt))), 'rexglue-v([0-9][0-9.]*(?:-dev\.g[0-9a-f]+)?)')
+    if (-not $sdkExe.Success -or -not $sdkRt.Success -or $sdkExe.Groups[1].Value -ne $sdkRt.Groups[1].Value) {
+        Fail "$GameExe and rexruntime.dll were built against different SDKs ('$($sdkExe.Groups[1].Value)' vs '$($sdkRt.Groups[1].Value)')"
+    }
+    Info "SDK stamp in the exe and rexruntime.dll: rexglue-v$($sdkExe.Groups[1].Value)"
+    $gm = [regex]::Match($sdkExe.Groups[1].Value, '-dev\.g([0-9a-f]+)$')
+    if ($gm.Success -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        $subHead = (& git -C (Join-Path $Root 'thirdparty\rexglue-sdk') rev-parse HEAD)
+        if ($LASTEXITCODE -eq 0 -and $subHead -and -not ([string]$subHead).StartsWith($gm.Groups[1].Value)) {
+            Fail "the binaries were built from SDK commit $($gm.Groups[1].Value), the submodule is at ${subHead}: rebuild"
+        }
+        Info "the submodule is at the commit the binaries were built from ($($gm.Groups[1].Value))"
+    }
+
+    # --- the output folder must be git-ignored ---------------------------------
+    if ((Slash $Out).StartsWith((Slash $Root) + '/', [System.StringComparison]::OrdinalIgnoreCase) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        & git -C $Root check-ignore -q -- (Join-Path $Out 'x.zip')
+        if ($LASTEXITCODE -ne 0) { Fail "$Out is not covered by .gitignore: a zip could be committed" }
+    }
+
+    # --- notices: the committed file must be what the generator writes now -----
+    Step 'THIRD-PARTY-NOTICES.txt is current'
+    $bash = $null
+    foreach ($c in "$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe") { if (Test-Path -LiteralPath $c) { $bash = $c; break } }
+    if (-not $bash) { Fail 'Git Bash (bash.exe) is needed to check THIRD-PARTY-NOTICES.txt against scripts\gen_third_party_notices.sh' }
+    New-Item -ItemType Directory -Force -Path $Out | Out-Null
+    $genOut = Join-Path $Out '_notices.tmp'
+    Push-Location $Root
+    try {
+        cmd /c "`"$bash`" scripts/gen_third_party_notices.sh > `"$genOut`""
+        if ($LASTEXITCODE -ne 0) { Fail 'gen_third_party_notices.sh failed' }
+    } finally { Pop-Location }
+    if ((Get-FileHash -Algorithm SHA256 $genOut).Hash -ne (Get-FileHash -Algorithm SHA256 (Join-Path $Root 'THIRD-PARTY-NOTICES.txt')).Hash) {
+        Fail 'THIRD-PARTY-NOTICES.txt is not what scripts\gen_third_party_notices.sh writes now (a submodule pin moved?): regenerate and commit it'
+    }
+    Remove-Item -LiteralPath $genOut -Force
+    Info 'identical to a fresh run of the generator'
+
+    # --- stage into a fresh folder ----------------------------------------------
+    Step "stage $Stage"
+    foreach ($p in @($Stage, $Zip, "$Zip.sha256", $ProbeDir, $BootDir, $ScratchDir)) {
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+    }
+    New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+
+    $expected = New-Object System.Collections.Generic.List[string]    # relative, forward slashes
+    foreach ($f in $BuildFiles) {
+        Copy-Item -LiteralPath (Join-Path $Build $f) -Destination (Join-Path $Stage $f)
+        $expected.Add($f)
+    }
+
+    # the default ini: the repo's, or what the staged exe writes on its first start
+    $iniName = "$GameId.ini"
+    if ($IniFromRepo) {
+        Copy-AsCrlf (Join-Path $Root $IniFromRepo) (Join-Path $Stage $iniName)
+        Info "$iniName from the repo ($IniFromRepo)"
+    } else {
+        New-Item -ItemType Directory -Force -Path $ProbeDir, (Join-Path $ProbeDir 'nodata') | Out-Null
+        foreach ($f in $BuildFiles) { Copy-Item -LiteralPath (Join-Path $Build $f) -Destination (Join-Path $ProbeDir $f) }
+        $probeIni = Join-Path $ProbeDir $iniName
+        $pp = Start-Process -FilePath (Join-Path $ProbeDir $GameExe) -WorkingDirectory $ProbeDir -PassThru `
+            -ArgumentList "--game_data_root=`"$ProbeDir\nodata`"", "--user_data_root=`"$ProbeDir\userdata`""
+        for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath $probeIni); $i++) { Start-Sleep -Milliseconds 500 }
+        Start-Sleep -Seconds 1
+        Get-Process -Id $pp.Id -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        [void]$pp.WaitForExit(15000)
+        foreach ($p in @(Get-OwnProcesses $GameExe)) {
+            $pth = $null
+            try { $pth = $p.Path } catch { }
+            if ($pth -and (Slash $pth).StartsWith((Slash $ProbeDir) + '/', [System.StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+        }
+        if (-not (Test-Path -LiteralPath $probeIni)) { Fail "the exe did not write $iniName on its first start" }
+        Copy-AsCrlf $probeIni (Join-Path $Stage $iniName)
+        for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $ProbeDir); $i++) {
+            Remove-Item -LiteralPath $ProbeDir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $ProbeDir) { Start-Sleep -Milliseconds 500 }
+        }
+        if (Test-Path -LiteralPath $ProbeDir) { Fail "cannot remove $ProbeDir (a process still holds it)" }
+        Info "$iniName as the staged exe writes it on its first start"
+    }
+    $expected.Add($iniName)
+
+    foreach ($k in $RepoFiles.Keys) {
+        Copy-AsCrlf (Join-Path $Root $k) (Join-Path $Stage $RepoFiles[$k])
+        $expected.Add($RepoFiles[$k])
+    }
+    Copy-AsCrlf (Join-Path $Root 'THIRD-PARTY-NOTICES.txt') (Join-Path $Stage 'THIRD-PARTY-NOTICES.txt')
+    $expected.Add('THIRD-PARTY-NOTICES.txt')
+
+    if ($Placeholder) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'assets') | Out-Null
+        $ph = "Put your $GameName game files here.`n`n" +
+              "This folder must hold the extracted contents of your own XBLA content package:`n" +
+              "default.xex plus every other file from the package, directly in this folder.`n" +
+              "The easiest way is to drag the package onto extract_game.bat one level up;`n" +
+              "RUN.txt explains. Nothing works until this folder is populated.`n"
+        [System.IO.File]::WriteAllBytes((Join-Path $Stage 'assets\PUT_GAME_FILES_HERE.txt'), [StageUtil]::Crlf([System.Text.Encoding]::ASCII.GetBytes($ph)))
+        $expected.Add('assets/PUT_GAME_FILES_HERE.txt')
+    }
+
+    # --- the staged tree: exactly the allow-list, nothing of the game ----------
+    Step 'check the staged tree'
+    $stageFull = (Resolve-Path -LiteralPath $Stage).Path
+    $files = @(Get-ChildItem -LiteralPath $Stage -Recurse -File)
+    $rel = @($files | ForEach-Object { (Slash $_.FullName).Substring((Slash $stageFull).Length + 1) })
+    $extra = @($rel | Where-Object { $expected -notcontains $_ })
+    $missing = @($expected | Where-Object { $rel -notcontains $_ })
+    if ($extra.Count -gt 0) { Fail "not on the allow-list: $($extra -join ', ')" }
+    if ($missing.Count -gt 0) { Fail "missing from the stage: $($missing -join ', ')" }
+
+    $badName = '(^|/)(assets|extracted|generated|dlc|game|logs|cache|shader_work|shader_capture)(/|$)|' +
+               '\.(xex|xexp|xpr|xsb|xwb|iso|god|log|bin|stamp|pdb|ilk|exp|lib|obj|dmp|dump|bak|trace)$|pipeline_list|TracyClient'
+    foreach ($r in $rel) {
+        if ($r -eq 'assets/PUT_GAME_FILES_HERE.txt' -and $Placeholder) { continue }
+        if ($r -match $badName) { Fail "game data, a log or a cache in the stage: $r" }
+    }
+    foreach ($f in $files) {
+        if ($f.Extension -in '.exe', '.dll') { continue }
+        $head = New-Object byte[] 4
+        $fs = [System.IO.File]::OpenRead($f.FullName)
+        try { [void]$fs.Read($head, 0, 4) } finally { $fs.Dispose() }
+        $magic = [System.Text.Encoding]::ASCII.GetString($head)
+        if ($magic -in 'LIVE', 'PIRS', 'CON ', 'XEX2', 'XEX1') { Fail "$($f.Name) starts with '$magic': it looks like an Xbox 360 package or executable" }
+    }
+    Info "$($rel.Count) files, all on the allow-list; none from assets/, extracted/, generated/, dlc/, no package, log or cache"
+
+    # text: CRLF throughout
+    foreach ($f in $files) {
+        if ($f.Extension -in '.exe', '.dll') { continue }
+        if ([StageUtil]::HasBareLf([System.IO.File]::ReadAllBytes($f.FullName))) { Fail "$($f.Name) has a line end that is not CRLF" }
+    }
+    Info 'text files are CRLF throughout'
+
+    # no path of the build machine in anything that ships
+    foreach ($f in $files) {
+        $b = [System.IO.File]::ReadAllBytes($f.FullName)
+        $hit = Find-UserPath $b
+        if ($hit) { Fail "a user folder of this machine is recorded in $($f.Name): '$hit'" }
+        if ($f.Extension -eq '.ini') {
+            $bad = @(Get-Content -LiteralPath $f.FullName | Where-Object { $_ -match '^\s*[A-Za-z_]+\s*=.*([A-Za-z]:[\\/]|^\s*/|/Users/|/home/)' })
+            if ($bad.Count -gt 0) { Fail "$($f.Name) holds a path: $($bad -join ' | ')" }
+            if (@(Get-Content -LiteralPath $f.FullName | Where-Object { $_ -match '^\s*log_level\s*=\s*(trace|debug)\s*$' }).Count -gt 0) {
+                Fail "$($f.Name) ships with log_level trace/debug"
+            }
+        }
+        if (($f.Extension -in '.exe', '.dll') -and -not $AllowBuildPaths) {
+            $hit = Find-RootPath $b
+            if ($hit) {
+                Fail ("the build folder is recorded in $($f.Name) ('$hit'): this build has no -ffile-prefix-map (see the CMakeLists.txt of daytona/zuma). " +
+                      'Fix the build, or pass -AllowBuildPaths to stage it anyway')
+            }
+        }
+    }
+    $pathNote = if ($AllowBuildPaths) { ' (build-folder paths allowed by -AllowBuildPaths)' } else { ', no build-folder path in the binaries' }
+    Info ('no user-folder path in any staged file' + $pathNote)
+
+    # DLLs: every one is imported by something staged (or is a plugin loaded by name),
+    # and everything the staged binaries import is staged or part of Windows / the VC runtime
+    $stagedBins = @($files | Where-Object { $_.Extension -in '.exe', '.dll' })
+    $stagedNames = @($stagedBins | ForEach-Object { $_.Name.ToLowerInvariant() })
+    $importedBy = @{}
+    foreach ($f in $stagedBins) {
+        foreach ($imp in [StageUtil]::Imports($f.FullName)) {
+            $n = $imp.ToLowerInvariant()
+            if (-not $importedBy.ContainsKey($n)) { $importedBy[$n] = @() }
+            $importedBy[$n] += $f.Name
+            if ($stagedNames -contains $n) { continue }
+            if ($n -like 'api-ms-win-*' -or $n -like 'ext-ms-win-*') { continue }
+            if (Test-Path -LiteralPath (Join-Path $env:WINDIR "System32\$imp")) { continue }
+            Fail "$($f.Name) imports $imp, which is neither staged nor part of Windows"
+        }
+    }
+    foreach ($f in @($stagedBins | Where-Object { $_.Extension -eq '.dll' })) {
+        if (-not $importedBy.ContainsKey($f.Name.ToLowerInvariant()) -and $PluginDlls -notcontains $f.Name) {
+            Fail "$($f.Name) is staged but nothing staged imports it and it is not a named plugin"
+        }
+    }
+    $dllNames = @($stagedBins | Where-Object { $_.Extension -eq '.dll' } | ForEach-Object { $_.Name })
+    Info ('DLLs: ' + ($dllNames -join ', ') + '; loaded by name rather than imported: ' + ($PluginDlls -join ', '))
+    $notShipped = @(Get-ChildItem -LiteralPath $Build -File | Where-Object { $_.Extension -eq '.dll' -and $BuildFiles -notcontains $_.Name })
+    foreach ($f in $notShipped) {
+        $by = $importedBy[$f.Name.ToLowerInvariant()]
+        if ($by) { Fail "$($f.Name) is imported by $($by -join ', ') but is not in the bundle" }
+        Info "not shipped: $($f.Name) (nothing staged imports it)"
+    }
+
+    # --- zip + sha256 -----------------------------------------------------------
+    Step "zip $Zip"
+    $order = @($rel | Sort-Object { ($_ -split '/').Count }, { $_ })
+    $fs = [System.IO.File]::Open($Zip, [System.IO.FileMode]::CreateNew)
+    try {
+        $za = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            [void]$za.CreateEntry("$Name/")
+            $dirs = @($rel | Where-Object { $_.Contains('/') } | ForEach-Object { $_.Substring(0, $_.LastIndexOf('/')) } | Sort-Object -Unique)
+            foreach ($d in $dirs) { [void]$za.CreateEntry("$Name/$d/") }
+            foreach ($r in $order) {
+                $e = $za.CreateEntry("$Name/$r", [System.IO.Compression.CompressionLevel]::Optimal)
+                $es = $e.Open()
+                try {
+                    $src = [System.IO.File]::OpenRead((Join-Path $Stage ($r -replace '/', '\')))
+                    try { $src.CopyTo($es) } finally { $src.Dispose() }
+                } finally { $es.Dispose() }
+            }
+        } finally { $za.Dispose() }
+    } finally { $fs.Dispose() }
+    $hash = (Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLowerInvariant()
+    [System.IO.File]::WriteAllBytes("$Zip.sha256", [System.Text.Encoding]::ASCII.GetBytes("$hash  $Name.zip`n"))
+    Info "sha256 $hash"
+
+    # what was zipped is what was staged: one root folder, forward slashes, same bytes
+    $z = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        foreach ($e in $z.Entries) {
+            if ($e.FullName.Contains('\')) { Fail "zip entry with a backslash: $($e.FullName)" }
+            if (-not $e.FullName.StartsWith("$Name/")) { Fail "zip entry outside the root folder: $($e.FullName)" }
+        }
+        $zf = @($z.Entries | Where-Object { -not $_.FullName.EndsWith('/') })
+        if ($zf.Count -ne $rel.Count) { Fail "the zip holds $($zf.Count) files, the stage $($rel.Count)" }
+        foreach ($e in $zf) {
+            $r = $e.FullName.Substring($Name.Length + 1)
+            if ($expected -notcontains $r) { Fail "zip entry not on the allow-list: $($e.FullName)" }
+            $s = $e.Open()
+            try {
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                $zh = [System.BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '')
+            } finally { $s.Dispose() }
+            if ($zh -ne (Get-FileHash -Algorithm SHA256 (Join-Path $Stage ($r -replace '/', '\'))).Hash) { Fail "zip entry differs from the staged file: $r" }
+        }
+        Info "re-read: $($zf.Count) files, one root folder, no backslashes, bytes identical to the stage"
+    } finally { $z.Dispose() }
+
+    # --- boot check, as a player has it minus game data -------------------------
+    if ($SkipBoot) {
+        Step 'boot check SKIPPED (-SkipBoot)'
+    } else {
+        Step "boot check ($BootSeconds s) on the unzipped zip"
+        if (-not $BootGameData) { $BootGameData = Join-Path $Root $DataRoot }
+        $BootGameData = Resolve-Under $BootGameData
+        if (-not (Test-Path -LiteralPath (Join-Path $BootGameData 'default.xex'))) {
+            Fail "no default.xex in $BootGameData for the boot check (pass -BootGameData <folder>, or -SkipBoot)"
+        }
+        New-Item -ItemType Directory -Force -Path $BootDir, $ScratchDir | Out-Null
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $BootDir)
+        $bootRoot = Join-Path $BootDir $Name
+        $proc = Start-Process -FilePath (Join-Path $bootRoot $GameExe) -WorkingDirectory $bootRoot -PassThru `
+            -ArgumentList "--game_data_root=`"$BootGameData`"", "--user_data_root=`"$ScratchDir`""
+        $alive = $false; $resp = $false; $title = ''
+        try {
+            for ($i = 0; $i -lt $BootSeconds; $i++) {
+                Start-Sleep -Seconds 1
+                if ($proc.HasExited) { break }
+            }
+            $proc.Refresh()
+            $alive = -not $proc.HasExited
+            if ($alive) { $resp = $proc.Responding; $title = $proc.MainWindowTitle }
+        } finally {
+            if (-not $proc.HasExited) {
+                [void]$proc.CloseMainWindow()
+                if (-not $proc.WaitForExit(20000)) { $proc.Kill(); [void]$proc.WaitForExit(10000) }
+            }
+        }
+        $exitCode = $proc.ExitCode
+        $logs = @(Get-ChildItem -LiteralPath (Join-Path $bootRoot 'logs') -Filter "$LogPrefix*.log" -ErrorAction SilentlyContinue)
+        $lines = @($logs | ForEach-Object { Get-Content -LiteralPath $_.FullName })
+        $nErr = @($lines | Where-Object { $_ -match '\[(error|critical)\]' }).Count
+        $nWarn = @($lines | Where-Object { $_ -match '\[warning\]' }).Count
+        Info "alive after $BootSeconds s: $alive; responding: $resp; window title: '$title'; exit code on close: $exitCode"
+        Info "$($logs.Count) log file(s), $($lines.Count) lines: [error]/[critical] = $nErr, [warning] = $nWarn"
+        if (-not $alive) { Fail "the staged exe was not running after $BootSeconds s (exit code $exitCode); see $bootRoot\logs" }
+        if (-not $resp) { Fail 'the staged exe did not respond' }
+        if (-not $title.StartsWith("$TitleStamp$TreeVer")) { Fail "the window title is '$title', expected it to start with '$TitleStamp$TreeVer'" }
+        if ($logs.Count -eq 0) { Fail 'the staged exe wrote no log' }
+        if ($nErr -gt 0) { Fail "$nErr [error]/[critical] line(s) in the boot log; compare with the same run from the build tree" }
+        Remove-Item -LiteralPath $BootDir, $ScratchDir -Recurse -Force
+    }
+
+    # --- done -------------------------------------------------------------------
+    Step 'done'
+    $zi = Get-Item -LiteralPath $Zip
+    Write-Host ''
+    Write-Host 'zip contents:'
+    foreach ($r in $order) {
+        Write-Host ('  {0,12:N0}  {1}/{2}' -f (Get-Item -LiteralPath (Join-Path $Stage ($r -replace '/', '\'))).Length, $Name, $r)
+    }
+    Write-Host ('  zip: {0:N0} bytes ({1:N1} MiB)  {2}' -f $zi.Length, ($zi.Length / 1MB), $Zip)
+    Write-Host "  sha256: $hash"
+    Write-Host ('  {0:N0} s' -f ((Get-Date) - $startedAt).TotalSeconds)
+} catch {
+    foreach ($p in @($ProbeDir, $BootDir, $ScratchDir)) {
+        if ($p -and (Test-Path -LiteralPath $p)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $msg = $_.Exception.Message
+    if ($msg -notlike 'REFUSED:*') { $msg = "FAILED: $msg (line $($_.InvocationInfo.ScriptLineNumber))" }
+    Write-Host $msg -ForegroundColor Red
+    exit 1
+}
