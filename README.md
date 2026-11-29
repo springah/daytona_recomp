@@ -238,7 +238,7 @@ thirdparty/smol-v       SPIR-V compression (Vulkan path)
 | Keyboard control mapping | Basic (WASD + Return/Space/Shift) |
 | Android port | Maybe |
 
-## Acknowledgements
+## Credits
 
 - [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) — Xbox 360 runtime + recompiler (Xenia-derived)
 - [Xenia](https://github.com/xenia-project) — the emulator ReXGlue's runtime is rooted in
