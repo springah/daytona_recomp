@@ -69,6 +69,65 @@ param(
     [switch]$Run
 )
 
+# ===================== PER-GAME BLOCK (the only part that differs) ===========
+# Everything from line 1 to the END marker is per-game: the help text and the
+# parameters above (PowerShell wants them first), then the data and hooks below.
+
+$GameId   = 'daytona'              # short name: <id>_recomp (repo), logs\<id>_NNN.log
+$GameExe  = 'daytona.exe'
+$DataRoot = 'extracted'            # --game_data_root, relative to the repo root
+# Files, relative to the repo root, that exist only once the submodules this
+# port builds from are checked out; $SubmoduleLabel names them in the message.
+$SubmoduleProbes = @('thirdparty\rexglue-sdk\thirdparty\fmt\CMakeLists.txt',
+                     'thirdparty\plume\contrib\volk\volk.h')
+$SubmoduleLabel  = 'SDK / plume'
+# Where the SDK build leaves rexglue.exe, relative to thirdparty\rexglue-sdk, first hit wins.
+$RexglueCandidates = @('out\win-amd64\Release\rexglue.exe')
+$RegenStep     = 'Generating the recompiled C++ (scripts\regen.sh)'
+$BuildStep     = 'Building daytona.exe, the SDK runtime and the two GPU plugins'
+$GameBuildArgs = @()               # extra arguments for the game's cmake --build
+# What the build must have produced next to the exe (wildcards allowed).
+$ExpectedFiles = @('daytona.exe', 'rexruntime*.dll', 'rexgpu-plume*.dll', 'rexgpu-xenos*.dll')
+
+# Game data step (the body prints the "Game data" heading, then calls this):
+# turn -GameSource, or what is on disk, into $DataRoot\ and assets\default.xex.
+function Invoke-GameData {
+    $dataOk = (Test-Path (Join-Path $Root 'assets\default.xex')) -and (Test-Path (Join-Path $Root 'extracted\default.xex'))
+    if ($GameSource) {
+        if (-not (Test-Path -LiteralPath $GameSource -PathType Leaf)) { Fail "GameSource not found (or not a file): $GameSource" }
+    } elseif (-not $dataOk) {
+        $gameDir = Join-Path $Root 'game'
+        $packages = @()
+        if (Test-Path $gameDir) { $packages = @(Get-ChildItem -Path $gameDir -File) }
+        if ($packages.Count -eq 1) {
+            $GameSource = $packages[0].FullName
+            Note "Using game\$($packages[0].Name)."
+        } elseif ($packages.Count -gt 1) {
+            Fail 'Several files are in game\; pass the content package with -GameSource.'
+        } else {
+            Fail ('No game data. Pass -GameSource <your XBLA content package> (or copy it into game\), or populate the data ' +
+                  'yourself so that assets\default.xex and extracted\default.xex exist. The README''s "Game files" ' +
+                  'section says which file on your console''s storage the package is.')
+        }
+    }
+    if ($GameSource) {
+        Invoke-Checked $pyExe ($pyPre + @('-I', 'scripts\extract_game.py', $GameSource, '--out', 'extracted', '--assets', 'assets'))
+    } else {
+        Note 'assets\default.xex and extracted\ already exist; skipping extraction.'
+    }
+}
+# ===================== END OF PER-GAME BLOCK =================================
+
+#
+# Everything below the END marker is shared by the recomp ports (daytona, zuma,
+# asura, gh) and is byte-identical in each of them; everything above it (from line
+# 1: the help text and parameters, which PowerShell wants first, then the
+# PER-GAME BLOCK) is the one place a game differs. Change this part in every
+# repo, or not at all.
+# The per-game block provides: $GameId, $GameExe, $SubmoduleProbes,
+# $SubmoduleLabel, $RexglueCandidates, $DataRoot, $RegenStep, $BuildStep,
+# $GameBuildArgs, $ExpectedFiles and the function Invoke-GameData.
+
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 # -GameSource is relative to where the user ran us from, not to the repo root
@@ -219,12 +278,12 @@ function Find-VsWithCpp {
 
 Step 'Checking the repository'
 if (-not (Test-Path (Join-Path $Root 'scripts\regen.sh'))) {
-    Fail 'Run this from the daytona_recomp checkout (scripts\regen.sh not found next to build.ps1).'
+    Fail "Run this from the ${GameId}_recomp checkout (scripts\regen.sh not found next to build.ps1)."
 }
 if (-not (Test-Path (Join-Path $Root '.git'))) {
     Fail ('This folder is not a git checkout (no .git), so the SDK''s dependency submodules cannot be fetched. ' +
           'A GitHub ZIP download does not work; clone instead: ' +
-          'git -c core.symlinks=true -c core.longpaths=true clone --recurse-submodules https://github.com/springah/daytona_recomp')
+          "git -c core.symlinks=true -c core.longpaths=true clone --recurse-submodules https://github.com/springah/${GameId}_recomp")
 }
 
 $git = Find-Exe 'git'
@@ -235,10 +294,9 @@ if (-not $git) { Fail 'git is still not on PATH after installing. Open a new ter
 & $git config core.longpaths true | Out-Null
 
 $sdk = Join-Path $Root 'thirdparty\rexglue-sdk'
-$plume = Join-Path $Root 'thirdparty\plume'
-if (-not (Test-Path (Join-Path $sdk 'thirdparty\fmt\CMakeLists.txt')) -or
-    -not (Test-Path (Join-Path $plume 'contrib\volk\volk.h'))) {
-    Note 'The SDK / plume submodules are not checked out; fetching them (about 1 GB of history, once).'
+$submodulesMissing = @($SubmoduleProbes | Where-Object { -not (Test-Path (Join-Path $Root $_)) })
+if ($submodulesMissing.Count -gt 0) {
+    Note "The $SubmoduleLabel submodules are not checked out; fetching them (about 1 GB of history, once)."
     Invoke-Checked $git @('-c', 'core.symlinks=true', '-c', 'core.longpaths=true',
                           'submodule', 'update', '--init', '--recursive')
 }
@@ -377,40 +435,18 @@ $sdkBuild = Join-Path $sdk 'out\build\win-amd64'
 $logDir = Join-Path $Root 'out\build'
 Invoke-Checked 'cmake' @('-S', $sdk, '--preset', 'win-amd64')
 Invoke-LoggedBuild 'SDK CLI build' @('--build', $sdkBuild, '--config', 'Release', '--target', 'rexglue') (Join-Path $logDir 'rexglue-cli-build.log')
-$rexglue = Join-Path $sdk 'out\win-amd64\Release\rexglue.exe'
-if (-not (Test-Path $rexglue)) { Fail "The SDK built but $rexglue is missing." }
+$rexglue = @($RexglueCandidates) | ForEach-Object { Join-Path $sdk $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $rexglue) { Fail "The SDK built but rexglue.exe is missing under $sdk\out\win-amd64." }
 
 # ----------------------------------------------------------- 5. game data ---
 
 Step 'Game data'
-$dataOk = (Test-Path (Join-Path $Root 'assets\default.xex')) -and (Test-Path (Join-Path $Root 'extracted\default.xex'))
-if ($GameSource) {
-    if (-not (Test-Path -LiteralPath $GameSource -PathType Leaf)) { Fail "GameSource not found (or not a file): $GameSource" }
-} elseif (-not $dataOk) {
-    $gameDir = Join-Path $Root 'game'
-    $packages = @()
-    if (Test-Path $gameDir) { $packages = @(Get-ChildItem -Path $gameDir -File) }
-    if ($packages.Count -eq 1) {
-        $GameSource = $packages[0].FullName
-        Note "Using game\$($packages[0].Name)."
-    } elseif ($packages.Count -gt 1) {
-        Fail 'Several files are in game\; pass the content package with -GameSource.'
-    } else {
-        Fail ('No game data. Pass -GameSource <your XBLA content package> (or copy it into game\), or populate the data ' +
-              'yourself so that assets\default.xex and extracted\default.xex exist. The README''s "Game files" ' +
-              'section says which file on your console''s storage the package is.')
-    }
-}
-if ($GameSource) {
-    Invoke-Checked $pyExe ($pyPre + @('-I', 'scripts\extract_game.py', $GameSource, '--out', 'extracted', '--assets', 'assets'))
-} else {
-    Note 'assets\default.xex and extracted\ already exist; skipping extraction.'
-}
+Invoke-GameData
 
 # -------------------------------------------------------------- 6. codegen ---
 
-Step 'Generating the recompiled C++ (scripts\regen.sh)'
-$env:REXGLUE = 'thirdparty/rexglue-sdk/out/win-amd64/Release/rexglue.exe'
+Step $RegenStep
+$env:REXGLUE = ($rexglue.Substring($Root.Length + 1)).Replace('\', '/')
 Invoke-Checked $bash @('--noprofile', '--norc', 'scripts/regen.sh')
 
 # ---------------------------------------------------- 7. configure + build ---
@@ -440,21 +476,22 @@ if (Test-Path $cache) {
 }
 Invoke-Checked 'cmake' @('--preset', $preset)
 
-Step 'Building daytona.exe, the SDK runtime and the two GPU plugins'
-Invoke-LoggedBuild 'Game build' @('--build', '--preset', $preset) (Join-Path $logDir "$preset.log")
+Step $BuildStep
+Invoke-LoggedBuild 'Game build' (@('--build', '--preset', $preset) + $GameBuildArgs) (Join-Path $logDir "$preset.log")
 
-$exe = Join-Path $buildDir 'daytona.exe'
-foreach ($name in @('daytona.exe', 'rexruntime.dll', 'rexgpu-plume.dll', 'rexgpu-xenos.dll')) {
-    if (-not (Test-Path (Join-Path $buildDir $name))) { Fail "Build finished but $buildDir\$name is missing." }
+$exe = Join-Path $buildDir $GameExe
+# Non-Release configs suffix the SDK DLLs (rexruntimerd.dll / rexruntimed.dll).
+foreach ($name in $ExpectedFiles) {
+    if (-not (Get-ChildItem -Path (Join-Path $buildDir $name) -ErrorAction SilentlyContinue)) { Fail "Build finished but $buildDir\$name is missing." }
 }
 
 Step 'Done'
 Note "Executable: $exe"
 Note "Version:    $((Get-Item $exe).VersionInfo.FileVersion)"
-Note "Run it with:  `"$exe`" --game_data_root=`"$Root\extracted`""
-Note 'Logs go to logs\daytona_NNN.log next to the exe.'
+Note "Run it with:  `"$exe`" --game_data_root=`"$Root\$DataRoot`""
+Note "Logs go to logs\${GameId}_NNN.log next to the exe."
 
 if ($Run) {
     Step 'Launching'
-    Start-Process -FilePath $exe -ArgumentList @("--game_data_root=`"$Root\extracted`"") -WorkingDirectory $buildDir
+    Start-Process -FilePath $exe -ArgumentList @("--game_data_root=`"$Root\$DataRoot`"") -WorkingDirectory $buildDir
 }
