@@ -64,11 +64,16 @@ jobs:
           else
             range="$BEFORE..$AFTER"
           fi
+          # First-parent only: the commits a merged pull request brings in are
+          # the contributor's own and keep their identity; what is checked is
+          # what the maintainer put on the branch, the merge commit included.
+          # A merge made on github.com is committed by GitHub itself.
+          web="noreply@github.com"
           fail=0
           while read -r sha ae ce; do
             [ -n "$sha" ] || continue
             if [ "$ae" != "$ok" ]; then echo "::error::$sha author '$ae' != $ok"; fail=1; fi
-            if [ "$ce" != "$ok" ]; then echo "::error::$sha committer '$ce' != $ok"; fail=1; fi
-          done <<< "$(git log --format='%H %ae %ce' $range)"
+            if [ "$ce" != "$ok" ] && [ "$ce" != "$web" ]; then echo "::error::$sha committer '$ce' != $ok"; fail=1; fi
+          done <<< "$(git log --first-parent --format='%H %ae %ce' $range)"
           [ "$fail" -eq 0 ] && echo "identity OK"
           exit $fail
