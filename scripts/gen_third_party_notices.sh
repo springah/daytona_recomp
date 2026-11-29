@@ -112,7 +112,8 @@ emit() {
   echo "    $REPO_URL"
   echo
   echo "The exact SDK this runtime was built from is the thirdparty/rexglue-sdk"
-  echo "submodule pinned at the release tag matching this build, with FFmpeg and"
+  echo "submodule (the springah/rexglue-sdk fork), at the commit this repository"
+  echo "records for this build -- a tagged SDK version plus fixes -- with FFmpeg and"
   echo "libmspack as its thirdparty/FFmpeg and thirdparty/libmspack submodules and the"
   echo "build files used to produce the runtime. If you cannot obtain them there, open"
   echo "an issue in that repository and they will be provided."
