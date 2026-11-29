@@ -6,6 +6,33 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.1.10 — 2026-11-29
+
+Setup without Python, and one-click setup from
+[RecompLauncher](https://recomplauncher.com/game/daytona-recomp). Both are the
+work of Xarishark (pull requests #9 and #10). The renderer and the game code
+are unchanged from v1.1.9, and a game started the old way reads and writes
+exactly where it did before.
+
+- **The game unpacks the XBLA package itself.**
+  `daytona --prepare --game=<package> --data_root=<folder>` unpacks your
+  package into `<folder>/game` without opening a window, and
+  `daytona --data_root=<folder>` then plays from there. No Python and no
+  `extract_game.py` needed (the script still ships and still works). It checks
+  first that the file is the Daytona USA Arcade package (title ID `58410B1D`)
+  and says so in one line if it is another game's, an update or not a package.
+  Run again it sees the game is already unpacked and exits at once; an unpack
+  that was interrupted is cleaned up and redone by the next run.
+- **`--data_root=<folder>` keeps everything in one folder:** `daytona.ini`,
+  `saves/`, `logs/`, `cache/` and the unpacked `game/`. Nothing is written
+  beside the program. `--game_data_root`, `--user_data_root` and `--log_file`
+  still win when given.
+- **Every bundle carries `recomplauncher.json`** at its top level. That is what
+  lets RecompLauncher set the game up: you pick your package, it runs the
+  unpack step, and Play starts the game.
+- `RUN.txt` now gives the Steam Deck bundle's real requirement, glibc 2.43 or
+  newer (SteamOS 3.9.7); it still said 2.38.
+
 ## v1.1.9 — 2026-11-27
 
 Bundles for all three platforms. It carries everything in v1.1.8, which was

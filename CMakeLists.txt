@@ -44,7 +44,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.1.9: two SDK fixes found while building 1.1.8 for macOS and the Deck: a
 # crash a few seconds into boot (two threads naming a new thread at once) and
 # guest memory left behind in /dev/shm by every run on Linux.
-project(daytona VERSION 1.1.9 LANGUAGES C CXX)
+# 1.1.10: `daytona --prepare` unpacks the XBLA package itself (no Python),
+# `--data_root` keeps everything the game writes in one folder, and the
+# bundles carry recomplauncher.json for RecompLauncher's one-click setup.
+project(daytona VERSION 1.1.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

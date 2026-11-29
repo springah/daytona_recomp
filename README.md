@@ -9,7 +9,7 @@
 
 > 📣 **Looking for a new maintainer.** This port is a hobby, and I would like
 > to hand it on to someone who wants to carry it: Windows, Steam Deck / Linux
-> and macOS, or any one of them. The port is in working order (v1.1.9 on all
+> and macOS, or any one of them. The port is in working order (v1.1.10 on all
 > three), and the build and release steps are written down in
 > [PORTS.md](PORTS.md). If you would like to take it over, as a maintainer here
 > or in a fork of your own, please reply on

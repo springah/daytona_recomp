@@ -57,8 +57,8 @@ macOS AND STEAM DECK / LINUX
     double-click and choose Execute). It resolves its own directory, so the
     folder can live anywhere. Needs a Vulkan driver and X11/XWayland (the
     renderer presents into an X11 window). On the Deck, add run.sh to Steam
-    as a non-Steam game to run it from Game Mode. Needs glibc 2.38+ (any
-    2025 or later SteamOS). If it will not start, run.sh writes
+    as a non-Steam game to run it from Game Mode. Needs glibc 2.43+ (SteamOS
+    3.9.7 or later). If it will not start, run.sh writes
     deck-report.txt next to itself - send that with your report.
 
 CONTROLS
