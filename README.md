@@ -35,8 +35,7 @@ supply your own legally obtained Daytona USA XBLA package. See
 [Legal](#legal) below for what the release bundles do and do not contain.
 
 This is one of a family of Xbox 360 recomps built on the ReXGlue SDK; daytona
-pins a tagged SDK release as a submodule, like its sibling ports (futari, gh,
-guwange, sdoj, sotn). Version history is in [CHANGELOG.md](CHANGELOG.md);
+pins its SDK fork at a recorded commit as a submodule. Version history is in [CHANGELOG.md](CHANGELOG.md);
 per-OS build and packaging notes are in [PORTS.md](PORTS.md).
 
 ## Just want to play?
@@ -47,7 +46,8 @@ tarball and a macOS app. They contain the port and the game's own program code
 recompiled, so they are **for people who own the game only**, and they contain
 no game *data*: you add your own XBLA content package after unpacking. The
 `RUN.txt` inside each bundle walks through it (on Windows: drag your package
-onto `extract_game.bat`, then double-click `daytona.exe`). Everything below is
+onto `extract_game.bat`, then double-click `daytona.exe`; the Deck / Linux
+tarball needs glibc 2.43 or newer). Everything below is
 for building from source.
 
 ## Prerequisites
@@ -166,14 +166,14 @@ cmake --build out/build/win-amd64-release --target daytona
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
 against a live SDK checkout instead. Runtime DLLs (`rexruntime.dll`,
-`TracyClient.dll`) are staged next to `daytona.exe` automatically.
+`rexgpu-plume.dll`, `rexgpu-xenos.dll`, `TracyClient.dll`) are staged next to `daytona.exe` automatically.
 
 ## Run
 
 A packaged build launches on a plain double-click: `daytona.exe` defaults its
 game data root to an `assets/` folder next to the executable, matching the
 sibling recomps. No launcher `.bat` or command-line flag is needed. To assemble
-one, put `daytona.exe` + `rexruntime.dll` + `TracyClient.dll` (+ optional
+one, put `daytona.exe` + `rexruntime.dll` + `rexgpu-plume.dll` + `rexgpu-xenos.dll` + `TracyClient.dll` (+ optional
 `daytona.ini`) next to a copy of the extracted game data renamed to `assets/`.
 
 To run the raw build-output exe (which has no `assets/` beside it), point it at
@@ -181,13 +181,13 @@ the extracted game directory with `--game_data_root`, which always overrides the
 default:
 
 ```bat
-out\build\win-amd64\Release\daytona.exe --game_data_root=extracted
+out\build\win-amd64-release\daytona.exe --game_data_root=extracted
 ```
 
 ```sh
 # Linux
 LD_LIBRARY_PATH="$PWD/thirdparty/rexglue-sdk/out/linux-amd64/Release" \
-  out/build/linux-amd64/Release/daytona --game_data_root="$PWD/extracted"
+  out/build/linux-amd64-release/daytona --game_data_root="$PWD/extracted"
 ```
 
 If neither an `assets/` folder beside the exe nor `--game_data_root` is present,
@@ -207,7 +207,7 @@ During a healthy run the log prints repeated
 
 ```text
 CMakeLists.txt          links rex::runtime via generated/rexglue.cmake
-CMakePresets.json       win-amd64 / linux-amd64 presets (SDK from the submodule)
+CMakePresets.json       win / linux / mac presets (SDK from the submodule)
 daytona_manifest.toml   ReXGlue codegen manifest
 daytona_functions.toml  function-entry seeds + analysis tuning
 src/                    host sources (main.cpp, stubs.cpp, dt_plume.cpp native renderer,
@@ -220,7 +220,7 @@ scripts/gen_third_party_notices.sh  regenerates THIRD-PARTY-NOTICES.txt from the
 dist/                   files that ship in a bundle: RUN.release.txt, run.sh (Deck launcher)
 mac-build/build_app.sh  assembles Daytona.app from the mac-arm64 build
 generated/              codegen output (gitignored, regenerate via regen.sh)
-thirdparty/rexglue-sdk  ReXGlue SDK submodule, pinned at a tagged release
+thirdparty/rexglue-sdk  ReXGlue SDK submodule, pinned at a recorded commit of the fork
 thirdparty/plume        plume rendering abstraction submodule
 thirdparty/smol-v       SPIR-V compression (Vulkan path)
 ```
