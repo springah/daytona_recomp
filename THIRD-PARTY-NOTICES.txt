@@ -25,7 +25,9 @@ submodule (the springah/rexglue-sdk fork), at the commit this repository
 records for this build -- a tagged SDK version plus fixes -- with FFmpeg and
 libmspack as its thirdparty/FFmpeg and thirdparty/libmspack submodules and the
 build files used to produce the runtime. If you cannot obtain them there, open
-an issue in that repository and they will be provided.
+an issue in that repository -- or, if you cannot reach the repository, ask the
+person who gave you this copy (the port's maintainer, GitHub user springah) --
+and they will be provided.
 
 COMPONENTS
 ----------

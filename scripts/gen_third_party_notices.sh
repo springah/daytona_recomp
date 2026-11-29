@@ -116,7 +116,9 @@ emit() {
   echo "records for this build -- a tagged SDK version plus fixes -- with FFmpeg and"
   echo "libmspack as its thirdparty/FFmpeg and thirdparty/libmspack submodules and the"
   echo "build files used to produce the runtime. If you cannot obtain them there, open"
-  echo "an issue in that repository and they will be provided."
+  echo "an issue in that repository -- or, if you cannot reach the repository, ask the"
+  echo "person who gave you this copy (the port's maintainer, GitHub user springah) --"
+  echo "and they will be provided."
   echo
   echo "COMPONENTS"
   echo "----------"
