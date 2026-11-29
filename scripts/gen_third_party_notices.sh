@@ -1,33 +1,60 @@
 #!/usr/bin/env bash
 # Assemble THIRD-PARTY-NOTICES.txt from the licence files vendored in the SDK
-# and renderer submodules, so the notices that ship in a bundle are the real
-# texts rather than a hand-maintained summary that drifts at every pin bump.
+# (and any renderer) submodules, so the notices that ship in a bundle are the
+# real texts rather than a hand-maintained summary that drifts at every pin bump.
 #
 # Why this file exists at all: the bundles ship rexruntime (statically linking
 # FFmpeg and libmspack -- both LGPL-2.1 -- plus a stack of permissive
-# components) and the plume GPU plugin; every one of those licences requires
-# the notice to travel with the binary.
+# components), and every one of those licences requires the notice to travel
+# with the binary.
 #
 # Usage: scripts/gen_third_party_notices.sh [> THIRD-PARTY-NOTICES.txt]
 #        SDK=<path> overrides the SDK tree (default: the pinned submodule).
+#
+# This file is shared by the recomp ports and is byte-identical in each of
+# them EXCEPT for the PER-GAME block below. Change anything else in every repo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# ===================== PER-GAME BLOCK (the only part that differs) ===========
+GAME_NAME="Daytona USA"                       # title line and "(recompiled)"
+GAME_OWNER="SEGA"                             # who owns the game's code, data, audio, artwork
+REPO_URL="https://github.com/springah/daytona_recomp"
+PORT_TERMS="NOTICE.md and LICENSE"            # files in the repo that state the port's own terms
+TITLE_RULE_LEN=46                             # length of the "====" line under the title
+SDK_PARTS="rexruntime, xenos GPU plugin"      # what the SDK entry says the bundle ships
+USE_TRACY=1                                   # 1 if TracyClient ships in the bundle
+# Repo-relative licence files that must exist (a submodule this port vendors itself).
+REQUIRED_FILES=(thirdparty/plume/LICENSE)
+# Extra components, "name|licence|upstream|licence path (relative to the SDK, else to the repo)".
+# AFTER_SDK entries are listed straight after the SDK entry, AT_END ones after the SDK's own list.
+COMPONENTS_AFTER_SDK=(
+  "plume (render interface behind the native renderer)|MIT|https://github.com/renderbag/plume|thirdparty/plume/LICENSE"
+  "smol-v (SPIR-V compression, Vulkan path)|MIT / public domain|https://github.com/aras-p/smol-v|thirdparty/smol-v/license.txt"
+)
+COMPONENTS_AT_END=()
+# ===================== END OF PER-GAME BLOCK =================================
+
 SDK="${SDK:-thirdparty/rexglue-sdk}"
 [ -f "$SDK/LICENSE" ] || { echo "ERROR: no SDK licence at $SDK/LICENSE (set SDK=<path>; did you clone with --recurse-submodules?)" >&2; exit 1; }
-[ -f thirdparty/plume/LICENSE ] || { echo "ERROR: thirdparty/plume is not checked out" >&2; exit 1; }
+for f in ${REQUIRED_FILES[@]+"${REQUIRED_FILES[@]}"}; do
+  [ -f "$f" ] || { echo "ERROR: $f is missing (is its submodule checked out?)" >&2; exit 1; }
+done
 
 # component | licence | upstream | path to licence text (relative to $SDK,
 # falling back to repo-relative for components vendored by this repo itself)
-COMPONENTS=(
-  "ReXGlue SDK (rexruntime, xenos GPU plugin; incl. Xenia-derived portions)|BSD-3-Clause|https://github.com/rexglue/rexglue-sdk|LICENSE"
-  "plume (render interface behind the native renderer)|MIT|https://github.com/renderbag/plume|thirdparty/plume/LICENSE"
-  "smol-v (SPIR-V compression, Vulkan path)|MIT / public domain|https://github.com/aras-p/smol-v|thirdparty/smol-v/license.txt"
+COMPONENTS=("ReXGlue SDK ($SDK_PARTS; incl. Xenia-derived portions)|BSD-3-Clause|https://github.com/rexglue/rexglue-sdk|LICENSE")
+COMPONENTS+=(${COMPONENTS_AFTER_SDK[@]+"${COMPONENTS_AFTER_SDK[@]}"})
+COMPONENTS+=(
   "FFmpeg (libavcodec, libavutil -- LGPL build, CONFIG_GPL=0)|LGPL-2.1-or-later|https://ffmpeg.org|thirdparty/FFmpeg/COPYING.LGPLv2.1"
   "libmspack|LGPL-2.1|https://www.cabextract.org.uk/libmspack/|thirdparty/libmspack/libmspack/COPYING.LIB"
   "SDL3|Zlib|https://www.libsdl.org|thirdparty/sdl3/LICENSE.txt"
   "Dear ImGui|MIT|https://github.com/ocornut/imgui|thirdparty/imgui/LICENSE.txt"
-  "Tracy Profiler (TracyClient)|BSD-3-Clause|https://github.com/wolfpld/tracy|thirdparty/tracy/LICENSE"
+)
+if [ "$USE_TRACY" = 1 ]; then
+  COMPONENTS+=("Tracy Profiler (TracyClient)|BSD-3-Clause|https://github.com/wolfpld/tracy|thirdparty/tracy/LICENSE")
+fi
+COMPONENTS+=(
   "fmt|MIT|https://github.com/fmtlib/fmt|thirdparty/fmt/LICENSE"
   "spdlog|MIT|https://github.com/gabime/spdlog|thirdparty/spdlog/LICENSE"
   "toml++|MIT|https://github.com/marzer/tomlplusplus|thirdparty/tomlplusplus/LICENSE"
@@ -47,6 +74,7 @@ COMPONENTS=(
   "volk|MIT|https://github.com/zeux/volk|thirdparty/volk/LICENSE.md"
   "DES implementation|see text|(vendored in the SDK)|thirdparty/crypto/des/LICENSE"
 )
+COMPONENTS+=(${COMPONENTS_AT_END[@]+"${COMPONENTS_AT_END[@]}"})
 
 # Components linked by the SDK that vendor no licence file. Named rather than
 # guessed at: quoting a licence text this tree does not contain would be worse
@@ -59,16 +87,18 @@ UNRESOLVED=(
 )
 
 emit() {
-  echo "THIRD-PARTY NOTICES -- Daytona USA (recompiled)"
-  echo "=============================================="
+  local title="THIRD-PARTY NOTICES -- $GAME_NAME (recompiled)" rule
+  rule="$(printf '%*s' "$TITLE_RULE_LEN" '' | tr ' ' '=')"
+  echo "$title"
+  echo "$rule"
   echo
   echo "This build of the port links the third-party components listed below. Their"
   echo "licences are reproduced in full, as those licences require when the software"
   echo "is distributed in binary form."
   echo
   echo "This file covers third-party code ONLY. It says nothing about the game:"
-  echo "Daytona USA and all of its code, data, audio and artwork belong to SEGA."
-  echo "See NOTICE.md and LICENSE in the source repository for the port's own terms"
+  echo "$GAME_NAME and all of its code, data, audio and artwork belong to $GAME_OWNER."
+  echo "See $PORT_TERMS in the source repository for the port's own terms"
   echo "and their limits."
   echo
   echo "LGPL-2.1 NOTICE AND WRITTEN OFFER"
@@ -79,7 +109,7 @@ emit() {
   echo "to the object code needed to relink the runtime against a modified version of"
   echo "them. Both are obtainable from this port's source repository:"
   echo
-  echo "    https://github.com/springah/daytona_recomp"
+  echo "    $REPO_URL"
   echo
   echo "The exact SDK this runtime was built from is the thirdparty/rexglue-sdk"
   echo "submodule pinned at the release tag matching this build, with FFmpeg and"
