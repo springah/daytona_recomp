@@ -85,6 +85,14 @@ SETTINGS AND LOGS
   game fails to start, that file is the first thing to look at, and the most
   useful thing to attach to a bug report.
 
+UPDATES (Windows)
+  Start "daytona.exe --update" (a shortcut with --update at the end of its
+  target, or from a command prompt). It asks GitHub for the newest release
+  and, when there is one, offers to download it, check its SHA-256 and put
+  it in place: the program files next to daytona.exe are replaced, your game
+  files, saved games and daytona.ini are not touched. Nothing is asked of the
+  network unless you start it this way.
+
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer and
   have been checked screen by screen against the emulated one. Known, and you

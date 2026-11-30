@@ -9,6 +9,8 @@
 #include "dt_prepare.h"
 #include "dt_shader_dump.h"
 
+#include "update/self_update.h"
+
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/graphics/flags.h>
@@ -724,6 +726,12 @@ private:
 
 }  // namespace
 
+REXCVAR_DEFINE_BOOL(update, false, "Daytona",
+                    "Check GitHub for a newer release and offer to install it, then quit (Windows)");
+// DAYTONA_VERSION is a bare 1.2.3 on the command line; the updater wants it as a string.
+#define DAYTONA_UPDATE_STR2(x) #x
+#define DAYTONA_UPDATE_STR(x) DAYTONA_UPDATE_STR2(x)
+
 class DaytonaApp : public rex::ReXApp {
 public:
     using rex::ReXApp::ReXApp;
@@ -742,6 +750,28 @@ public:
             std::fflush(stdout);
             std::fflush(stderr);
             std::_Exit(code);
+        }
+        // The updater shared with the sibling ports (src/update/self_update.h). What an earlier update left behind
+        // (the replaced files, moved aside) goes first. --update runs here, before any window or runtime exists: a
+        // few plain message boxes, then the program ends (the new one was started, or nothing was changed).
+        {
+            recomp::update::Config updater;
+            updater.owner = "springah";
+            updater.repo = "daytona_recomp";
+            updater.product = "daytona_recomp";
+            updater.title = "Daytona USA";
+            updater.current_version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+            updater.asset_prefix = "Daytona-USA-PC-";
+            updater.exe_name = "daytona.exe";
+            updater.keep = {"daytona.ini"};
+            const auto exe_dir = rex::filesystem::GetExecutableFolder();
+            recomp::update::CleanUp(updater, exe_dir);
+            if (REXCVAR_GET(update)) {
+                recomp::update::RunPrompt(updater, exe_dir);
+                std::fflush(stdout);
+                std::fflush(stderr);
+                std::_Exit(0);
+            }
         }
         return std::unique_ptr<DaytonaApp>(new DaytonaApp(ctx, "daytona", PPCImageConfig));
     }

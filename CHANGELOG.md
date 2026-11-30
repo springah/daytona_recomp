@@ -6,6 +6,17 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **Windows: `daytona.exe --update`.** A few plain message boxes: it asks GitHub for the newest release and, when
+  there is one, offers to download the Windows zip, check its SHA-256 and replace the program files next to
+  `daytona.exe` (files in use are moved aside as `<name>.old` and removed at the next start; if any file cannot be
+  replaced, everything goes back). `daytona.ini`, the game files and the saved games are not touched. Never
+  automatic. The code is `src/update/self_update.*`, shared with the sibling ports (it names no game); on other
+  platforms `--update` does nothing and quits.
+- A release must carry the bundle's `.zip.sha256` beside the zip (`scripts/stage_release.ps1` already writes it; v1.1.10 and earlier were published without it), or the prompt only offers to open the release page.
+- Tested: the check against GitHub ("You are up to date"). The install itself was tested in the sibling ports, not here. Not tested: a download from GitHub itself.
+
 ## v1.1.10 — 2026-11-29
 
 Setup without Python, and one-click setup from

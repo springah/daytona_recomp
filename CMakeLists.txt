@@ -99,6 +99,8 @@ include(generated/rexglue.cmake)
 # by rexglue_setup_target below).
 set(DAYTONA_SOURCES
     src/main.cpp
+    # Shared between the recomp ports (names no game): check for a newer release, download it, put it in place.
+    src/update/self_update.cpp
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
     src/stubs.cpp
@@ -212,6 +214,13 @@ target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${PROJECT_VERSION})
 # plume. Linked but inert unless DT_PLUME is set in the environment -- see
 # src/dt_plume.cpp.
 target_link_libraries(daytona PRIVATE plume smolv)
+
+# src/update/self_update.cpp includes "update/self_update.h"; on Windows it uses WinHTTP for the download, BCrypt for
+# its SHA-256 and the shell to open a page.
+target_include_directories(daytona PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(WIN32)
+    target_link_libraries(daytona PRIVATE winhttp bcrypt shell32)
+endif()
 
 # X11, for plume's Vulkan backend.
 #
