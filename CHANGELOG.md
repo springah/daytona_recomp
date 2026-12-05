@@ -16,6 +16,12 @@ per-platform build and packaging notes.
   platforms `--update` does nothing and quits.
 - A release must carry the bundle's `.zip.sha256` beside the zip (`scripts/stage_release.ps1` already writes it; v1.1.10 and earlier were published without it), or the prompt only offers to open the release page.
 - Tested: the check against GitHub ("You are up to date"). The install itself was tested in the sibling ports, not here. Not tested: a download from GitHub itself.
+- **The log now says how far an F4 press or the Start+Select chord got** (issue #12). Until now nothing between a
+  key press and the settings overlay wrote to the log, so a report that neither opens it could not be diagnosed.
+  New lines, all at the default log level: the first key press and every F4 press SDL delivers (with the window it
+  went to), the first pad button, the first Start and the first Back, each Start+Select chord, the settings bind
+  firing, and the overlay opening or closing. Which keys are pressed is not logged, only F4. Not built or run:
+  checked with a syntax-only compile on Linux.
 
 ## v1.1.10 — 2026-11-29
 

@@ -36,6 +36,7 @@
 // gamepad button events already flow through SDL's queue; an event watch sees
 // them without touching the driver, and a synthetic F4 key event walks the
 // same path a keyboard press would.
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_timer.h>
@@ -1106,7 +1107,19 @@ protected:
                     }
                 }
                 const int toggles = overlay_toggle_requests_.exchange(0);
-                if ((toggles & 1) == 0) return;
+                if (toggles == 0) return;
+                // Logged at warn (the default level), like the lines in the
+                // bind and the pad watch below: GitHub issue #12 could not be
+                // diagnosed because nothing between a key press and this
+                // point wrote to the log. A toggle is a rare, deliberate act.
+                if ((toggles & 1) == 0) {
+                    REXLOG_WARN("overlay: {} toggle requests since the last present cancel out -- "
+                                "settings dialog stays {}",
+                                toggles, overlay_settings_ ? "open" : "closed");
+                    return;
+                }
+                REXLOG_WARN("overlay: {} toggle request(s) -- settings dialog {}", toggles,
+                            overlay_settings_ ? "closing" : "opening");
                 if (overlay_settings_) {
                     overlay_settings_.reset();
                 } else {
@@ -1117,8 +1130,11 @@ protected:
                         [path = overlay_config_path_] { SaveDaytonaIni(path); });
                 }
             });
-            rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay",
-                                  [this] { overlay_toggle_requests_.fetch_add(1); });
+            rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
+                const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
+                REXLOG_WARN("overlay: settings bind fired ({} pending for the next present)",
+                            pending);
+            });
             // DT_OVERLAY_OPEN=1: open the settings dialog at boot. Unattended
             // drills verify the overlay from a screenshot without injecting a
             // keypress -- focus-stealing is exactly what modern Windows (and
@@ -1155,11 +1171,54 @@ protected:
                     }
                     return true;
                 }
+                // Where a press got to, for the log (GitHub issue #12: F4 and
+                // the chord both "did nothing" and the log could not say how
+                // far either had come). This watch sees every SDL event, so it
+                // can say whether SDL delivered a key or a pad button at all;
+                // the bind and the pre-draw hook above say the rest. Which key
+                // is never logged except F4 itself, and nothing here repeats
+                // per frame: one line for the first key, one per F4 press, one
+                // each for the first pad button, the first Start and the first
+                // Back, and one per chord.
+                if (e->type == SDL_EVENT_KEY_DOWN) {
+                    static bool key_seen = false;
+                    if (!e->key.repeat) {
+                        // Window id 0 means SDL had no window with keyboard
+                        // focus; the SDK routes keys by window and drops those.
+                        if (!key_seen) {
+                            key_seen = true;
+                            REXLOG_WARN("input: first key press reached SDL (window id {})",
+                                        e->key.windowID);
+                        }
+                        if (e->key.scancode == SDL_SCANCODE_F4) {
+                            REXLOG_WARN("input: F4 key down reached SDL (window id {})",
+                                        e->key.windowID);
+                        }
+                    }
+                    return true;
+                }
                 if (e->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
                     e->type != SDL_EVENT_GAMEPAD_BUTTON_UP) {
                     return true;
                 }
                 const bool down = (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+                if (down) {
+                    static bool pad_seen = false;
+                    static bool start_seen = false;
+                    static bool back_seen = false;
+                    if (!pad_seen) {
+                        pad_seen = true;
+                        REXLOG_WARN("input: first gamepad button press reached SDL");
+                    }
+                    if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START && !start_seen) {
+                        start_seen = true;
+                        REXLOG_WARN("input: first Start press seen on a pad");
+                    }
+                    if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK && !back_seen) {
+                        back_seen = true;
+                        REXLOG_WARN("input: first Back (Select) press seen on a pad");
+                    }
+                }
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
                 if (start_down && back_down) {
@@ -1171,9 +1230,14 @@ protected:
                         if (SDL_Window* const* w = SDL_GetWindows(nullptr)) {
                             if (w[0] != nullptr) key.key.windowID = SDL_GetWindowID(w[0]);
                         }
+                        REXLOG_WARN("input: Start+Back chord on a pad -- sending F4 to window id "
+                                    "{}; holding it 3 s quits",
+                                    key.key.windowID);
                         key.type = SDL_EVENT_KEY_DOWN;
                         key.key.down = true;
-                        SDL_PushEvent(&key);
+                        if (!SDL_PushEvent(&key)) {
+                            REXLOG_WARN("input: the chord's F4 was not queued: {}", SDL_GetError());
+                        }
                         key.type = SDL_EVENT_KEY_UP;
                         key.key.down = false;
                         SDL_PushEvent(&key);
