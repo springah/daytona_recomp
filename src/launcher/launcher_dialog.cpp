@@ -89,6 +89,11 @@ void LauncherDialog::OnDraw(ImGuiIO& io) {
     const bool covers_gamedata = std::filesystem::equivalent(env_.auto_source, env_.base_dir / "gamedata", ec) && !ec;
     StartInstall({env_.auto_source}, covers_gamedata, env_.auto_no_copy);
   }
+  if (env_.open_update && !update_opened_ && env_.auto_source.empty()) {
+    update_opened_ = true;
+    GoTo(Page::kUpdate);
+    StartUpdateCheck();
+  }
   PollPicker();
   PollWorker();
   {
@@ -366,6 +371,13 @@ void LauncherDialog::DrawSetup() {
     }
     ImGui::SameLine();
   }
+  if (env_.reason == Reason::kAsked && GameInPlace(env_.current_root)) {
+    // The window was asked for (--daytona_setup, --update) with a game already in place.
+    if (ImGui::Button("Play")) {
+      AfterRelease([this] { FinishPlay(); });
+    }
+    ImGui::SameLine();
+  }
   if (env_.reason == Reason::kNewFiles) {
     if (ImGui::Button("Skip")) {
       WriteGamedataStamp(env_.base_dir, env_.gamedata);
@@ -513,6 +525,14 @@ void LauncherDialog::DrawUpdate() {
     }
     if (ImGui::Button("Back") || BackPressed()) {
       AfterRelease([this] { GoTo(Page::kSetup); });
+    }
+    // Nothing to install (or the player chose not to): straight into the game that is in place. Not after an
+    // update went in: the files on disk are the new version's, so that one is started with "Restart now".
+    if (env_.reason == Reason::kAsked && !(update_installed_ && update_result_.ok) && GameInPlace(env_.current_root)) {
+      ImGui::SameLine();
+      if (ImGui::Button("Play")) {
+        AfterRelease([this] { FinishPlay(); });
+      }
     }
   }
 }

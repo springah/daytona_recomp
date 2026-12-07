@@ -1165,7 +1165,8 @@ private:
 }  // namespace
 
 REXCVAR_DEFINE_BOOL(update, false, "Daytona",
-                    "Check GitHub for a newer release and offer to install it, then quit (Windows)");
+                    "Open the set-up window on its Updates page and check GitHub for a newer release at once "
+                    "(Windows)");
 // DAYTONA_VERSION is a bare 1.2.3 on the command line; the updater wants it as a string.
 #define DAYTONA_UPDATE_STR2(x) #x
 #define DAYTONA_UPDATE_STR(x) DAYTONA_UPDATE_STR2(x)
@@ -1190,20 +1191,20 @@ public:
             std::_Exit(code);
         }
         // The updater shared with the sibling ports (src/update/self_update.h). What an earlier update left behind
-        // (the replaced files, moved aside) goes first. --update runs here, before any window or runtime exists: a
-        // few plain message boxes, then the program ends (the new one was started, or nothing was changed).
-        {
-            const recomp::update::Config updater = UpdaterConfig();
-            const auto exe_dir = rex::filesystem::GetExecutableFolder();
-            recomp::update::CleanUp(updater, exe_dir);
-            if (REXCVAR_GET(update)) {
-                recomp::update::RunPrompt(updater, exe_dir);
-                std::fflush(stdout);
-                std::fflush(stderr);
-                std::_Exit(0);
-            }
-        }
+        // (the replaced files, moved aside) goes first. --update itself is answered later, by the set-up window's
+        // Updates page (OnFinalizePaths).
+        recomp::update::CleanUp(UpdaterConfig(), rex::filesystem::GetExecutableFolder());
         return std::unique_ptr<DaytonaApp>(new DaytonaApp(ctx, "daytona", PPCImageConfig));
+    }
+
+    // --update when the set-up window cannot be shown: the same check, download and install as a
+    // few plain message boxes, then the program ends (the new one was started, or nothing was
+    // changed). Never returns.
+    [[noreturn]] static void UpdateByMessageBoxes() {
+        recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder());
+        std::fflush(stdout);
+        std::fflush(stderr);
+        std::_Exit(0);
     }
 
     // Which repository and bundle the updater asks about (--update, and the set-up window's
@@ -1302,7 +1303,8 @@ protected:
     //   b) --daytona_setup,
     //   c) --daytona_setup_source=<path> (scripted: installs from that path with no clicks, then
     //      plays),
-    //   d) the folder daytona.ini's game_path names is gone.
+    //   d) the folder daytona.ini's game_path names is gone,
+    //   e) --update: it opens on its Updates page and checks for a newer release at once.
     // Anything else goes straight into the game, as before. (The siblings also open it for new
     // files in gamedata\ beside an installed game, which is how they take DLC; this game has none.)
     std::optional<rex::PathConfig> OnFinalizePaths(
@@ -1312,7 +1314,8 @@ protected:
         const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
         const std::string auto_source = REXCVAR_GET(daytona_setup_source);
-        const bool asked = REXCVAR_GET(daytona_setup);
+        const bool update_asked = REXCVAR_GET(update);
+        const bool asked = REXCVAR_GET(daytona_setup) || update_asked;
         const bool game_missing = !g_missing_game_path.empty();
         const bool have_game = !game_missing && launcher::GameInPlace(defaults.game_data_root);
         if (have_game && !asked && auto_source.empty()) {
@@ -1330,6 +1333,7 @@ protected:
             drawer = overlay_imgui_.get();
         }
         if (drawer == nullptr) {
+            if (update_asked) UpdateByMessageBoxes();
             REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; the missing game data is "
                         "reported the old way");
             return defaults;
@@ -1356,6 +1360,7 @@ protected:
         env.auto_source = rex::to_path(auto_source);
         env.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
         env.update = UpdaterConfig();
+        env.open_update = update_asked;
         env.pick_font = &PickOverlayFont;
         env.reason = !auto_source.empty() || asked ? launcher::LauncherDialog::Reason::kAsked
                      : game_missing                ? launcher::LauncherDialog::Reason::kGameMissing
@@ -1364,6 +1369,7 @@ protected:
                     "drawn by {})",
                     !auto_source.empty() ? "scripted source"
                     : game_missing       ? "the folder in daytona.ini game_path is gone"
+                    : update_asked       ? "--update"
                     : asked              ? "asked for"
                                          : "no default.xex",
                     rex::path_to_utf8(defaults.game_data_root), env.gamedata.files.size(),
@@ -2043,6 +2049,7 @@ protected:
         // No frame yet: a window that has no size so far (X11 maps it late), or no device at
         // all. Give it five seconds, then start the old way, where the SDK says what is missing.
         if (++setup_frames_failed_ < 300) return;
+        if (setup_env_->open_update) UpdateByMessageBoxes();
         REXLOG_WARN("Launcher: the native renderer could not show the set-up window; starting "
                     "without it");
         auto resume = std::move(setup_env_->on_play);

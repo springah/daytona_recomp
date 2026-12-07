@@ -59,7 +59,8 @@ beside the executable are listed on their own. It only accepts the game this
 build was recompiled from: CMake bakes the SHA-1 of `assets/default.xex` into
 the executable at configure time. `--daytona_setup` opens the window even with
 a game in place; `--daytona_setup_source=<path>` installs from that path with no
-clicks and then plays (`--daytona_setup_no_copy` to play it in place instead).
+clicks and then plays (`--daytona_setup_no_copy` to play it in place instead);
+`--update` opens it on its Updates page (`src/update/`, Windows).
 Tried on Windows only so far.
 
 The package this tree was prepared against: title/media `XA-2845`, media ID

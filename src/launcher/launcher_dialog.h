@@ -57,6 +57,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     std::filesystem::path auto_source;  // --daytona_setup_source: install from this at once, then play
     bool auto_no_copy = false;          // --daytona_setup_no_copy: the scripted route plays from where it is
     recomp::update::Config update;      // which repository and bundle the Updates page asks about
+    bool open_update = false;           // --update: open on the Updates page and check at once
     ImFont* (*pick_font)(float display_height) = nullptr;  // the overlay font for a window this tall; may be null
     std::function<void(const std::filesystem::path& game_root)>
         on_play;  // UI thread; the dialog closes itself right after
@@ -108,6 +109,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   Env env_;
   Page page_ = Page::kSetup;
   bool auto_started_ = false;
+  bool update_opened_ = false;
   bool focus_pending_ = true;
   std::function<void()> after_release_;
   bool back_pressed_ = false;

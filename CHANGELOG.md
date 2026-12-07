@@ -27,7 +27,7 @@ there.
   "Play from where it is" copies nothing and writes the folder to `[Storage] game_path` in `daytona.ini`; if that
   folder later goes missing, the window opens and says so. Sources are recognised by content, and a
   `default.xex` other than the one the build was recompiled from is refused (its SHA-1 is baked in at configure
-  time). The window also has the "Check for updates" page. Switches: `--daytona_setup` (open it even with a game
+  time). The window also has the "Check for updates" page (the updater, below). Switches: `--daytona_setup` (open it even with a game
   in place), `--daytona_setup_source=<path>` (install from that path with no clicks, then play),
   `--daytona_setup_no_copy` (with the former: play it in place). It is the design the sibling ports use
   (`src/launcher/`), with the install step written for this game around `daytona --prepare`'s unpacker. Under
@@ -39,7 +39,7 @@ there.
   extractor's); play in place and the remembered folder at the next start; a remembered folder that is gone;
   `--daytona_setup`; `--gpu_plugin=xenos`; `--prepare` twice; a normal start. Not checked: the file and folder
   pickers, drag and drop, pad navigation, Cancel during an install, a wrong-version executable, a full disk,
-  the Updates page from this window, Linux, macOS (not built there; the pickers and archive opening are
+  Linux, macOS (not built there; the pickers and archive opening are
   Windows-only so far).
 - **Ultrawide: a wider picture, not a stretched one** (native renderer). `aspect_ratio` under `[Graphics]` in
   `daytona.ini`: `16:9` (the default, as on the console), `21:9`, `32:9`, any `width:height`, or a number such as
@@ -203,14 +203,22 @@ there.
 - Tested (Windows, 2026-12-07): Return+Tab held together opens and closes the overlay, and held for 3 s quits;
   F4, a click on "Save to config" and a click on "Quit game" then "Quit" work. Not tested: a real pad.
 
-- **Windows: `daytona.exe --update`.** A few plain message boxes: it asks GitHub for the newest release and, when
-  there is one, offers to download the Windows zip, check its SHA-256 and replace the program files next to
-  `daytona.exe` (files in use are moved aside as `<name>.old` and removed at the next start; if any file cannot be
-  replaced, everything goes back). `daytona.ini`, the game files and the saved games are not touched. Never
-  automatic. The code is `src/update/self_update.*`, shared with the sibling ports (it names no game); on other
-  platforms `--update` does nothing and quits.
-- A release must carry the bundle's `.zip.sha256` beside the zip (`scripts/stage_release.ps1` already writes it; v1.1.10 and earlier were published without it), or the prompt only offers to open the release page.
-- Tested: the check against GitHub ("You are up to date"). The install itself was tested in the sibling ports, not here. Not tested: a download from GitHub itself.
+- **Windows: the updater (`daytona.exe --update`, or "Check for updates" in the set-up window).** The set-up
+  window's Updates page asks GitHub for the newest release and, when there is one, offers to download the Windows
+  zip, check its SHA-256 and replace the program files next to `daytona.exe` (files in use are moved aside as
+  `<name>.old` and removed at the next start; if any file cannot be replaced, everything goes back), then
+  "Restart now" starts the new program. `daytona.ini`, the game files and the saved games are not touched. Never
+  automatic: nothing is asked of the network unless you open that page. `--update` opens the window straight on
+  that page and checks at once; with a game in place the page also has Play. (The first v1.1.11 zip did the same
+  with plain message boxes; those are now only the fallback when the window cannot be shown.) The code is
+  `src/update/self_update.*`, shared with the sibling ports (it names no game); on other platforms the page says
+  update checks are not available.
+- A release must carry the bundle's `.zip.sha256` beside the zip (`scripts/stage_release.ps1` already writes it; v1.1.10 and earlier were published without it), or the page only offers to open the release page.
+- Tested: the check against GitHub ("You are up to date"); and, against a local stand-in for GitHub serving a
+  "v1.1.12" bundle (the module's `RECOMP_UPDATE_TEST_URL` hook), the whole chain by mouse clicks: found,
+  downloaded, checksum checked, program files replaced, `daytona.ini` kept, Restart now, the new program in the
+  game, the `.old` files gone by the start after. Not tested: a download from GitHub itself, a failed or
+  cancelled download, the message-box fallback after this change.
 - **The log now says how far an F4 press or the Start+Select chord got** (issue #12). Until now nothing between a
   key press and the settings overlay wrote to the log, so a report that neither opens it could not be diagnosed.
   New lines, all at the default log level, on every platform: the settings bind firing, the overlay opening or
