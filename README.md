@@ -8,11 +8,11 @@ Steam Deck / Linux and macOS, built on the
 by a native renderer (D3D12 or Vulkan) instead of GPU emulation. No game files
 are included: you bring your own copy.
 
-> 📣 **Looking for a new maintainer.** This port is a hobby and I would like to
+> **Looking for a new maintainer.** This port is a hobby and I would like to
 > hand it on, for all three systems or any one of them: see
 > [#11](https://github.com/springah/daytona_recomp/issues/11).
 
-> ⚠️ **Built with heavy use of AI coding tools.** A hobby project: expect rough
+> **Built with heavy use of AI coding tools.** A hobby project: expect rough
 > edges. No warranty.
 
 ## Play
@@ -49,14 +49,15 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 
 | Feature | Status |
 |---------|--------|
-| Native renderer (D3D12 / Vulkan), no GPU emulation | ✅ Done |
-| Windows, Steam Deck / Linux and macOS builds | ✅ Done (beta) |
-| Settings overlay: rebinding, display, save, quit | ✅ Done |
-| Any window size, fullscreen | ✅ Done |
-| Render above 720p, up to 4K | ✅ Windows, v1.1.11 |
-| Ultrawide: a wider picture, not a stretched one | ✅ Windows, v1.1.11 |
-| One `daytona.exe` with no DLLs, and `daytona.exe --update` | ✅ Windows, v1.1.11 |
-| Steering wheel and force feedback | 🧪 Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
+| Native renderer (D3D12 / Vulkan), no GPU emulation | Done |
+| Windows, Steam Deck / Linux and macOS builds | Done (beta) |
+| Settings overlay: rebinding, display, save, quit | Done |
+| Any window size, fullscreen | Done |
+| Render above 720p, up to 4K | Windows, v1.1.11 |
+| Ultrawide: a wider picture, not a stretched one | Windows, v1.1.11 |
+| One `daytona.exe` with no DLLs, and `daytona.exe --update` | Windows, v1.1.11 |
+| Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
+| Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | The v1.1.11 features on Steam Deck / Linux and macOS | Not built yet |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |

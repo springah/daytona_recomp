@@ -7,9 +7,9 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | ✅ v1.1.10 (SDK v0.9.2 + 5 changes, D3D12); pre-release v1.1.11 (SDK v0.9.3.1 + 25 changes, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | ✅ v1.1.10 (Vulkan; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; booted on a Steam Deck in desktop mode) |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | ✅ v1.1.10 (Vulkan over MoltenVK) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.1.10 (SDK v0.9.2 + 5 changes, D3D12); pre-release v1.1.11 (SDK v0.9.3.1 + 25 changes, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.1.10 (Vulkan; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; booted on a Steam Deck in desktop mode) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.1.10 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC
@@ -50,7 +50,7 @@ run on every platform that ships, commit the gitlink, and regenerate the notices
 (below). A pin must stay reachable from a branch or tag on its remote, or
 `--recurse-submodules` clones break.
 
-⚠️ Check what a build directory is pinned to before shipping from it —
+Check what a build directory is pinned to before shipping from it —
 `grep REXSDK_DIR out/build/<dir>/CMakeCache.txt`. A directory configured with an
 explicit `-DREXSDK_DIR` keeps pointing at that checkout, not the submodule,
 until it is reconfigured.
@@ -130,7 +130,7 @@ sibling futari port):
    go in a bundle that leaves your machine. Grep the staged tree for `.xex`
    before zipping.
 
-   ⚠️ Note what "no game data" does and does not mean: the executable *is* the
+   Note what "no game data" does and does not mean: the executable *is* the
    game's own program code, recompiled (daytona is a single-module title, so it
    is all in the exe). That is unavoidable in a binary port, and it is why
    `RUN.txt` and the README say the bundles are for owners only — do not

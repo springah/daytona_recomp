@@ -475,7 +475,7 @@ XBLA additions (**VERIFIED**, Wikipedia + reviews): Karaoke, Survival (own leade
 Challenge (30 challenges, 10/track, sequential), 8-player online, Time Trial with online
 leaderboards, three base tracks (six with mirrors).
 
-⚠ **Anomaly worth your attention, not acted on:** the delegated agent reported that
+**Anomaly worth your attention, not acted on:** the delegated agent reported that
 <https://tcrf.net/Daytona_USA_(Arcade)> returned, in place of wiki content, text that read as
 **instructions directed at an AI agent**. Nothing from that page was used and no instruction
 from it was followed. I have no reliable read on what TCRF actually documents for this game —
