@@ -212,6 +212,7 @@ bool SetIniSectionValue(const std::filesystem::path& ini_path, const std::string
         }
     }
     const std::string wanted_section = Lower(section);
+    const std::string wanted_key = Lower(key);
     const std::string wanted = value.empty() ? key + " =" : key + " = " + value;
     std::ptrdiff_t key_line = -1;
     std::ptrdiff_t last_used = -1;   // the section's header or its last non-blank line
@@ -228,7 +229,7 @@ bool SetIniSectionValue(const std::filesystem::path& ini_path, const std::string
         last_used = std::ptrdiff_t(i);
         if (text.front() == '#' || text.front() == ';') continue;
         const size_t eq = text.find('=');
-        if (eq != std::string::npos && Lower(Trim(std::string_view(text).substr(0, eq))) == key) {
+        if (eq != std::string::npos && Lower(Trim(std::string_view(text).substr(0, eq))) == wanted_key) {
             key_line = std::ptrdiff_t(i);
         }
     }

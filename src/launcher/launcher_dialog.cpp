@@ -12,6 +12,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -48,6 +49,9 @@ bool RawDown(ImGuiKey key) { return ImGui::GetIO().KeysData[key - ImGuiKey_Named
 
 LauncherDialog::LauncherDialog(rex::ui::ImGuiDrawer* drawer, Env env) : ImGuiDialog(drawer), env_(std::move(env)) {
   instance_ = this;
+  // The window was asked for (--daytona_setup, --update) with a game already in place: the Setup and Updates pages
+  // then have a Play button for it.
+  play_existing_ = env_.reason == Reason::kAsked && GameInPlace(env_.current_root);
   if (!env_.auto_source.empty()) {
     return;  // the scripted route builds its own list in OnDraw
   }
@@ -96,6 +100,18 @@ void LauncherDialog::OnDraw(ImGuiIO& io) {
   }
   PollPicker();
   PollWorker();
+  // DT_SETUP_INPUT_LOG=1: what the window saw of the mouse, for "I clicked and nothing happened" reports.
+  static const bool log_input = std::getenv("DT_SETUP_INPUT_LOG") != nullptr;
+  if (log_input) {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      REXLOG_WARN("Launcher: input: mouse down at {:.0f},{:.0f} (frame {})", io.MousePos.x, io.MousePos.y,
+                  ImGui::GetFrameCount());
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+      REXLOG_WARN("Launcher: input: mouse up at {:.0f},{:.0f} (frame {}){}", io.MousePos.x, io.MousePos.y,
+                  ImGui::GetFrameCount(), after_release_ ? ", an action is waiting" : "");
+    }
+  }
   {
     const bool back_down = RawDown(ImGuiKey_GamepadFaceRight) || RawDown(ImGuiKey_Escape);
     back_pressed_ = back_down && !back_was_down_ && !ImGui::IsAnyItemActive();
@@ -176,6 +192,10 @@ void LauncherDialog::FocusHere() {
 bool LauncherDialog::BackPressed() const { return !after_release_ && back_pressed_; }
 
 void LauncherDialog::AfterRelease(std::function<void()> action) {
+  if (std::getenv("DT_SETUP_INPUT_LOG") != nullptr) {
+    REXLOG_WARN("Launcher: input: a button was pressed (frame {}){}", ImGui::GetFrameCount(),
+                after_release_ ? "; ignored, an earlier action is still waiting" : "");
+  }
   if (!after_release_) {
     after_release_ = std::move(action);
   }
@@ -371,8 +391,7 @@ void LauncherDialog::DrawSetup() {
     }
     ImGui::SameLine();
   }
-  if (env_.reason == Reason::kAsked && GameInPlace(env_.current_root)) {
-    // The window was asked for (--daytona_setup, --update) with a game already in place.
+  if (play_existing_) {
     if (ImGui::Button("Play")) {
       AfterRelease([this] { FinishPlay(); });
     }
@@ -528,7 +547,7 @@ void LauncherDialog::DrawUpdate() {
     }
     // Nothing to install (or the player chose not to): straight into the game that is in place. Not after an
     // update went in: the files on disk are the new version's, so that one is started with "Restart now".
-    if (env_.reason == Reason::kAsked && !(update_installed_ && update_result_.ok) && GameInPlace(env_.current_root)) {
+    if (play_existing_ && !(update_installed_ && update_result_.ok)) {
       ImGui::SameLine();
       if (ImGui::Button("Play")) {
         AfterRelease([this] { FinishPlay(); });

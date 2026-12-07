@@ -110,6 +110,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   Page page_ = Page::kSetup;
   bool auto_started_ = false;
   bool update_opened_ = false;
+  bool play_existing_ = false;  // asked-for window with a game in place: offer Play
   bool focus_pending_ = true;
   std::function<void()> after_release_;
   bool back_pressed_ = false;

@@ -49,8 +49,9 @@ cmake_minimum_required(VERSION 3.25)
 # bundles carry recomplauncher.json for RecompLauncher's one-click setup.
 # 1.1.11: one daytona.exe on Windows (no DLLs), ultrawide, internal
 # resolution up to 4K, tear-free vsync, a reworked settings overlay, the
-# pad's Start+Select chord on Windows, and a steering wheel with force
-# feedback (built, not yet tried on a wheel).
+# pad's Start+Select chord on Windows, a steering wheel with force
+# feedback (built, not yet tried on a wheel), and the set-up window of the
+# sibling ports (takes the game package; holds the updater).
 project(daytona VERSION 1.1.11 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
