@@ -2,6 +2,11 @@
 
 <a href="https://recomplauncher.com/game/daytona-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
+![Daytona USA in a 21:9 window: the race shows more of the track to the sides, and the HUD stays in the middle](docs/ultrawide-21x9.jpg)
+
+*v1.1.11 on Windows in a 21:9 window (2580x1080, drawn at twice the console's
+resolution): a wider picture, not a stretched one.*
+
 > ⚠️ **Disclaimer — built with heavy use of AI.** The recompilation, port code,
 > tooling, and documentation in this repo were developed largely with the assistance
 > of AI coding tools (large language models). It's a hobby project: verify things
@@ -38,11 +43,29 @@ This is one of a family of Xbox 360 recomps built on the ReXGlue SDK; daytona
 pins its SDK fork at a recorded commit as a submodule. Version history is in [CHANGELOG.md](CHANGELOG.md);
 per-OS build and packaging notes are in [PORTS.md](PORTS.md).
 
+## What the port adds
+
+| | Windows | Steam Deck / Linux | macOS |
+|---|---|---|---|
+| Native renderer, no GPU emulation | D3D12 | Vulkan | Vulkan over MoltenVK |
+| Any window size, fullscreen (F11) | ✅ | ✅ | ✅ |
+| Settings overlay in the game (F4, or Start+Select on a pad) | ✅ | ✅ | ✅ |
+| Render above 720p, up to 4K | ✅ v1.1.11 | not built yet | not built yet |
+| Ultrawide (21:9, 32:9, or the shape of the window) | ✅ v1.1.11 | not built yet | not built yet |
+| `vsync` without tearing | ✅ v1.1.11 | — | — |
+| Steering wheel and force feedback | 🧪 v1.1.11, not yet tried on a real wheel ([#8](https://github.com/springah/daytona_recomp/issues/8)) | not built yet | not built yet |
+| One executable, no DLLs; `daytona.exe --update` | ✅ v1.1.11 | — | — |
+
+v1.1.10 is the current release on all three systems. **v1.1.11 is a Windows
+pre-release**: a test build for the rows that name it. [Settings](#settings)
+says where each one is switched, and the [Roadmap](#roadmap) what has and has
+not been tested.
+
 ## Just want to play?
 
 Each [GitHub Release](https://github.com/springah/daytona_recomp/releases)
 carries a prebuilt bundle per platform: a Windows zip, a Steam Deck / Linux
-tarball and a macOS app. They contain the port and the game's own program code
+tarball and a macOS app (the v1.1.11 pre-release: the Windows zip only). They contain the port and the game's own program code
 recompiled, so they are **for people who own the game only**, and they contain
 no game *data*: you add your own XBLA content package after unpacking. The
 `RUN.txt` inside each bundle walks through it (on Windows: drag your package
@@ -259,8 +282,8 @@ thirdparty/smol-v       SPIR-V compression (Vulkan path)
 | Native rendering (D3D12/Vulkan through plume, replacing GPU emulation) | **Done** -- the default on this branch |
 | Arbitrary window size / resolution scaling | **Done** (aspect-fit blit; `resolution` in daytona.ini; F11 fullscreen) |
 | Render above 720p (1440p, 4K) | **Done** on Windows (`internal_resolution_scale` = 2 or 3 in `daytona.ini`); not yet run on Linux / Steam Deck or macOS |
-| Ultrawide (a wider picture, not a stretched one) | **Working** on Windows, native renderer (`aspect_ratio = auto`, `21:9` or `32:9` under `[Graphics]` in `daytona.ini`; `auto` takes the shape of the window or, fullscreen, the monitor): the game is given a wider display mode, so the race shows more to the sides; the HUD and the menus' text stay in a 16:9 block in the middle, and the menus' bars and panels are continued to the screen's edges. The default is still `16:9`. Not yet run on Linux / Steam Deck or macOS, or with `--gpu_plugin=xenos`, and not yet played by hand; a few screens (Records, Save Data, Achievements, name entry, replays, split screen) have not been looked at |
-| Steering wheel and force feedback | **Built, not yet tried on a wheel.** A wheel SDL finds becomes player 1's and is reported to the game as an Xbox 360 wheel, so the game's own wheel code reads steering, pedals and shifter, and its six force-feedback effects are played as SDL haptic effects (`[Wheel]` in `daytona.ini`: `enabled`, `rotation`, `force_feedback`, `force_feedback_strength`, `force_feedback_reverse`, axis and button numbers, `device`, `log`). Checked only from logs of unattended runs with no device (`DT_WHEEL_PROBE`): a pad or keyboard plays exactly as before, and the game's wheel and force-feedback calls arrive and are translated. Axis and button defaults, force direction and strength, and every call to a real device are unverified; reports from wheel owners are wanted (issue #8). Not run on Linux / Steam Deck or macOS |
+| Ultrawide (a wider picture, not a stretched one) | **Working** on Windows, native renderer (`aspect_ratio` under `[Graphics]`; the default is still `16:9`). The race shows more to the sides; the HUD and the menus' text stay in a 16:9 block in the middle, and the menus' bars and panels run to the screen's edges. Not yet run on Linux / Steam Deck or macOS, or with `--gpu_plugin=xenos`; not yet played by hand; Records, Save Data, Achievements, name entry, replays and split screen have not been looked at |
+| Steering wheel and force feedback | **Built, not yet tried on a wheel** (`[Wheel]` in `daytona.ini`). A wheel SDL recognises becomes player 1's and is reported to the game as an Xbox 360 wheel, so the game's own wheel code reads it and sends its own force feedback. Checked only from logs of unattended runs with no device: a pad or keyboard plays as before, and the game's wheel calls arrive and are translated. Axis and button defaults, force direction and strength are unverified; reports from wheel owners are wanted ([#8](https://github.com/springah/daytona_recomp/issues/8)). Not built on Linux / Steam Deck or macOS |
 | In-game settings overlay (rebinding, resolution, save-to-config, quit) | **Done** (F4, or Start+Select on a pad; hold Start+Select 3 s to quit) |
 | Windows build | **Done** (beta) |
 | Linux / Steam Deck build (native Vulkan, no Proton) | **Done** (beta) |
@@ -286,8 +309,9 @@ Nothing here is a substitute for owning the game:
 - **No game data is distributed.** No content package, no game executable, no
   textures, no audio, no artwork off the console — not here and not in the
   release bundles. The port is inert without a package you provide. The only
-  game-derived file in this repository is the application icon, for
-  identification; see [NOTICE.md](NOTICE.md).
+  game-derived files in this repository are the application icon, for
+  identification, and one screenshot of the port running, to show what it
+  does; see [NOTICE.md](NOTICE.md).
 - **The recompiled C++ is produced on your machine, from your own package.** It
   is a translation of SEGA's executable code, so it belongs to you no more than
   the game does. Don't redistribute it. The release bundles necessarily contain

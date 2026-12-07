@@ -8,7 +8,7 @@ grant, and adds no conditions to the BSD 3-Clause licence itself.
 The contents of this repository — the host application and native renderer
 (`src/`), the tooling (`scripts/`, `extract_game.bat`, `mac-build/`, `dist/`),
 the codegen inputs (`*.toml`), the shaders, the build files, and the
-documentation — **except for the game-derived file listed below**.
+documentation — **except for the game-derived files listed below**.
 
 ## Not covered
 
@@ -30,6 +30,10 @@ The licence does NOT cover, and this project does not grant any rights to:
     `src/`, but it is **not** licensed by this project; if you fork this
     repository for anything beyond building the port for yourself, replace it
     with your own mark.
+  * **`docs/ultrawide-21x9.jpg`** — one screenshot of the port running, shown
+    in the README to illustrate what the port does. What it pictures is the
+    game's artwork, which is SEGA's; it is **not** licensed by this project,
+    and it is not part of any release bundle.
 
 ## Third-party components
 
