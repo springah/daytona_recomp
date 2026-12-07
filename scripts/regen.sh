@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 
 # SDK CLI built from the pinned submodule (thirdparty/rexglue-sdk), falling back
 # to the shared sibling checkout (../rexglue-sdk). The standalone single-config
-# build (README step 2) lands at out/<plat>/rexglue.exe; the Ninja Multi-Config
+# build (BUILDING.md step 2) lands at out/<plat>/rexglue.exe; the Ninja Multi-Config
 # preset build adds a Release/ subdir. Try both, or override with REXGLUE=<path>.
 if [ -z "${REXGLUE:-}" ]; then
   for cand in \
@@ -35,7 +35,7 @@ fi
 
 if [ -z "${REXGLUE:-}" ] || { [ ! -x "$REXGLUE" ] && [ ! -f "$REXGLUE" ]; }; then
   echo "[regen] rexglue CLI not found under thirdparty/rexglue-sdk/out/ or ../rexglue-sdk/out/." >&2
-  echo "[regen] build it first (see README step 2) or set REXGLUE=<path>." >&2
+  echo "[regen] build it first (see BUILDING.md step 2) or set REXGLUE=<path>." >&2
   exit 1
 fi
 echo "[regen] using $REXGLUE"

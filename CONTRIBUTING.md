@@ -23,7 +23,7 @@ on its own. Useful reports include:
 
 - the release version or commit you built from, and your OS;
 - the SDK the binary reports — `strings <binary> | grep rexglue-v`;
-- confirmation that your package matches the one in the README's "Game files"
+- confirmation that your package matches the one in BUILDING.md's "Game files"
   section (a different revision behaves differently, and that is by far the
   most common cause of odd reports);
 - the tail of the log around the failure, and which screen or course you were

@@ -1,7 +1,7 @@
 # Daytona USA — Ports
 
 Per-OS build and release notes. Build prerequisites and the Windows walkthrough
-live in the [README](README.md); version history is in [CHANGELOG.md](CHANGELOG.md).
+live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Platforms
 

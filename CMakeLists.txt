@@ -115,7 +115,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/rexglue.cmake")
         "generated/rexglue.cmake not found -- the recompiled sources have not "
         "been generated yet.\n"
         "  Run:  scripts/regen.sh\n"
-        "(it needs the rexglue CLI built from thirdparty/rexglue-sdk; see README step 2)")
+        "(it needs the rexglue CLI built from thirdparty/rexglue-sdk; see BUILDING.md step 2)")
 endif()
 
 include(generated/rexglue.cmake)

@@ -30,7 +30,7 @@ The licence does NOT cover, and this project does not grant any rights to:
     `src/`, but it is **not** licensed by this project; if you fork this
     repository for anything beyond building the port for yourself, replace it
     with your own mark.
-  * **`docs/ultrawide-21x9.jpg`** — one screenshot of the port running, shown
+  * **`docs/title-21x9.jpg`** — one screenshot of the port running, shown
     in the README to illustrate what the port does. What it pictures is the
     game's artwork, which is SEGA's; it is **not** licensed by this project,
     and it is not part of any release bundle.

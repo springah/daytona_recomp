@@ -3,7 +3,7 @@
     One-shot Windows build of daytona_recomp.
 
 .DESCRIPTION
-    Does what the README's "Build" section does by hand, in order:
+    Does what BUILDING.md's "Build" section does by hand, in order:
 
       1. checks out the SDK's and plume's submodules if they are missing, and
          fixes libmspack's git symlinks if they were checked out as text stubs;
@@ -29,7 +29,7 @@
     progress and a summary, and the error lines if a build fails.
 
     Nothing here downloads game data. You supply the LIVE/STFS content package
-    copied off your own Xbox 360's storage -- the README's "Game files" section
+    copied off your own Xbox 360's storage -- BUILDING.md's "Game files" section
     explains which file that is.
 
 .PARAMETER GameSource
@@ -107,7 +107,7 @@ function Invoke-GameData {
             Fail 'Several files are in game\; pass the content package with -GameSource.'
         } else {
             Fail ('No game data. Pass -GameSource <your XBLA content package> (or copy it into game\), or populate the data ' +
-                  'yourself so that assets\default.xex and extracted\default.xex exist. The README''s "Game files" ' +
+                  'yourself so that assets\default.xex and extracted\default.xex exist. BUILDING.md''s "Game files" ' +
                   'section says which file on your console''s storage the package is.')
         }
     }
@@ -427,7 +427,7 @@ Note "Ninja (in dev shell): $(Find-Exe 'ninja')"
 # ------------------------------------------------------------ 4. SDK CLI ---
 
 Step 'Building the ReXGlue CLI (codegen tool) from the vendored SDK'
-# The SDK's own win-amd64 preset (README step 2): Ninja Multi-Config, bare
+# The SDK's own win-amd64 preset (BUILDING.md step 2): Ninja Multi-Config, bare
 # clang/clang++ from PATH, -march=x86-64-v3. The SSSE3 byte-swap intrinsics in
 # its core need that -march; a plain single-config configure without it fails
 # in memory.cpp ("always_inline function '_mm_shuffle_epi8' requires target
