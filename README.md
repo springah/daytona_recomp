@@ -126,7 +126,7 @@ git clone -c core.symlinks=true --recurse-submodules <repo-url> daytona_recomp
 The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) is a submodule at
 `thirdparty/rexglue-sdk`, **pinned at a recorded commit** of the
 [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk) fork (currently
-v0.9.3.1 plus 24 changes, on its `unified/main` branch; [PORTS.md](PORTS.md)
+v0.9.3.1 plus 25 changes, on its `unified/main` branch; [PORTS.md](PORTS.md)
 says which) so every build links a recorded SDK SHA. To develop against a live SDK checkout
 instead, set `REXSDK_DIR` to it at configure time (step 4) — when unset, the
 build uses the submodule.
