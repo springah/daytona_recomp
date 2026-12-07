@@ -236,11 +236,11 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "safe_area_y = 100\n"
         << "\n"
         << "[Graphics]\n"
-        << "# internal_resolution_scale and anisotropic_filtering apply to the\n"
-        << "# emulated renderer only (--gpu_plugin=xenos). The default native\n"
-        << "# renderer draws a 1280x720 frame and scales it to the window.\n"
+        << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
+        << "# 1 = 1280x720 (as on the console), 2 = 2560x1440, 3 = 3840x2160 (4K),\n"
+        << "# up to 6. The picture stays 16:9 at every setting.\n"
         << "internal_resolution_scale = 1\n"
-        << "# off, app, 1, 2, 4, 8, 16\n"
+        << "# Emulated renderer only (--gpu_plugin=xenos). off, app, 1, 2, 4, 8, 16\n"
         << "anisotropic_filtering = app\n"
         << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
         << "upscaler = bilinear\n"
@@ -413,9 +413,14 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         }
     }
 
+    // One key, both renderers. The native renderer takes it directly (it sizes
+    // its frame target from it, and steps down by itself if the device cannot
+    // make one that large); the Xenos plugin has a cvar of its own for the same
+    // idea, set as before for a --gpu_plugin=xenos run.
     if (auto it = values.find("graphics.internal_resolution_scale"); it != values.end()) {
         if (auto value = ParseInt(it->second)) {
             const int32_t scale = ClampInt(*value, 1, 8);
+            dt_plume::SetInternalResolutionScale(uint32_t(scale));
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
                              std::to_string(scale), scale == 1);
         }
@@ -877,6 +882,9 @@ protected:
 
         if (config.gpu_plugin == "plume") {
             for (const GpuPluginIniSetting& setting : g_ini_gpu_plugin_only) {
+                // The one key of these the native renderer has its own answer
+                // to; it says what it made of it when it creates its frame target.
+                if (setting.cvar == "resolution_scale") continue;
                 REXLOG_WARN("daytona.ini: {} has no effect on the native renderer (it belongs "
                             "to the Xenos GPU plugin, --gpu_plugin=xenos only)", setting.text);
             }

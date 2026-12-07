@@ -73,6 +73,9 @@ Edit daytona.ini next to the exe, then restart -- settings are read at startup.
 
   resolution      the window size. The game renders at 1280x720 and is scaled
                   to fit whatever you set, keeping its aspect ratio.
+  internal_resolution_scale
+                  under [Graphics]: draw the game at 1280x720 times this.
+                  2 is 2560x1440, 3 is 3840x2160. 1 is the console's own.
   fullscreen      or just press F11 while playing.
   vsync, monitor, letterbox, safe_area
   log_level       under [Diagnostics]; leave at warn unless asked.

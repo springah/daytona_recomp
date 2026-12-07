@@ -146,6 +146,13 @@ bool PipelinesDirty();
 // after launch. Must win over the env default, hence a call and not a setenv.
 void ForceDisable();
 
+// daytona.ini's [Graphics] internal_resolution_scale: the frame target is
+// 1280x720 times this (2 = 2560x1440, 3 = 3840x2160), and the present scales
+// it to the window as before. Read once, when the frame target is created at
+// the first draw, so call it before the guest starts; later calls do nothing.
+// Values above what the renderer or the device can make are stepped down.
+void SetInternalResolutionScale(uint32_t scale);
+
 // Create the swapchain if it does not exist yet. Safe and cheap to call every
 // guest Swap; returns immediately once there is one.
 //

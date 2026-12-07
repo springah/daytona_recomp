@@ -967,6 +967,14 @@ void ForceDisable() {
     g_force_disabled = true;
 }
 
+// Declared here because the setter below is called before anything else in
+// this file runs; the frame-target code that reads it is further down.
+static std::atomic<uint32_t> g_internal_scale_request{1};
+
+void SetInternalResolutionScale(uint32_t scale) {
+    g_internal_scale_request.store(std::max(scale, 1u));
+}
+
 bool Enabled() {
     if (g_force_disabled) return false;
     static const bool on = [] {
@@ -2234,8 +2242,40 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
 // a headless run (DT_PLUME_WINDOW=0) still has to be able to say what
 // happened, and a window nobody is looking at proves nothing on its own.
 
-constexpr uint32_t kFrameW = 1280;
-constexpr uint32_t kFrameH = 720;
+// The console's frame. The guest's video mode is 1280x720, and this is the
+// size the frame target had, fixed, until internal_resolution_scale existed.
+constexpr uint32_t kBaseFrameW = 1280;
+constexpr uint32_t kBaseFrameH = 720;
+
+// ── The frame target's size is a setting ─────────────────────────────────────
+// g_frame_w x g_frame_h is kBaseFrame times a whole number, chosen once in
+// EnsureOffscreen from daytona.ini's [Graphics] internal_resolution_scale
+// (DT_PLUME_SCALE overrides it for an A/B): 2 is 2560x1440, 3 is 3840x2160.
+//
+// Nothing the guest submits has to change for that. Its vertex shaders take
+// positions in 0..1 of the SCREEN and map them to clip space with the constant
+// matrix at c72..c75 ({2,0,0,0 / 0,2,0,0 / 0,0,-1,0 / -1,-1,0,1}, see "Shader
+// constants" above), so no pixel count ever reaches a shader: the viewport is
+// the whole target at whatever size the target is, and the same triangles
+// rasterise over more pixels. The resolve destinations are sampled with
+// normalized coordinates for the same reason (see "The resolve mirror").
+//
+// What this does NOT do is change the picture's SHAPE. The guest has already
+// projected its 3D scene onto a 16:9 screen on the CPU before a vertex gets
+// here (positions arrive in screen space with w patched to 1.0), so a wider
+// target would only stretch that picture; the present blit keeps it 16:9 and
+// bars the rest of a wider window. A wider VIEW has to come from the guest's
+// projection. Whether the guest also discards what falls outside 16:9 is not
+// measured; DT_PLUME_MESHDUMP's per-draw bounding boxes would say.
+//
+// A whole multiple, and not the window's size, for two reasons: 1280 * N * 4 is
+// a multiple of 256 bytes for every N, which is the row pitch D3D12 demands of
+// the readback copy below; and the targets are then made once, so nothing that
+// points at them (the framebuffer, the mirror's views in the texture heap) has
+// to be rebuilt when the window changes shape.
+constexpr uint32_t kMaxInternalScale = 6;   // 7680x4320
+uint32_t g_frame_w = kBaseFrameW;           // as created
+uint32_t g_frame_h = kBaseFrameH;
 // A safety ceiling, not a sampling limit: the census peak is ~885 draws/frame,
 // so this only ever trips if something loops.
 constexpr uint32_t kMaxDrawsPerFrame = 8192;
@@ -2948,7 +2988,7 @@ uint32_t EnsureMirrorSlot(uint64_t key, const DecodedTexture& t) {
     g_mirror_slots[key] = slot;
     REXLOG_WARN("plume: resolve destination {:08X} {}x{} swizzle {} -> mirror heap slot {} "
                 "({}x{} frame target, sampled instead of re-uploaded)",
-                t.base_address, t.width, t.height, SwizzleName(t.swizzle), slot, kFrameW, kFrameH);
+                t.base_address, t.width, t.height, SwizzleName(t.swizzle), slot, g_frame_w, g_frame_h);
     return slot;
 }
 
@@ -3272,8 +3312,10 @@ bool EnsureWindow() {
 
     // Fixed size: the frame is copied 1:1 into the backbuffer, and the
     // swapchain takes its size from the client rect, so the two must agree.
+    // (The console's size, not the frame target's: at internal_resolution_scale
+    // 3 the latter is larger than most screens, and the blit scales anyway.)
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, LONG(kFrameW), LONG(kFrameH)};
+    RECT r = {0, 0, LONG(kBaseFrameW), LONG(kBaseFrameH)};
     AdjustWindowRect(&r, style, FALSE);
     g_window = CreateWindowExW(0, wc.lpszClassName, L"Daytona USA -- plume native renderer",
                                style, CW_USEDEFAULT, CW_USEDEFAULT,
@@ -3499,9 +3541,10 @@ bool BuildBlit() {
 
     g_blit_tex_set = tex.create(g_device.get());
     g_blit_smp_set = smp.create(g_device.get());
-    // LINEAR, because this is a scale: the frame is 1280x720 and the window is
-    // whatever the player made it. Nearest would alias badly at non-integer
-    // ratios, which is most of them.
+    // LINEAR, because this is a scale: the frame is 1280x720 times
+    // internal_resolution_scale and the window is whatever the player made
+    // it. Nearest would alias badly at non-integer ratios, which is most of
+    // them.
     plume::RenderSamplerDesc sd;
     sd.minFilter = plume::RenderFilter::LINEAR;
     sd.magFilter = plume::RenderFilter::LINEAR;
@@ -3897,7 +3940,7 @@ bool TrySwapchain(const char* reason) {
     g_swapchain->setVsyncEnabled(false);
     RebuildSwapchainTargets();
     REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, 2 buffers, vsync off",
-                reason, g_swapchain->getWidth(), g_swapchain->getHeight(), kFrameW, kFrameH);
+                reason, g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h);
     return true;
 }
 
@@ -3954,7 +3997,7 @@ bool EnsureSwapchainSized() {
     g_swapchain->resize();
     RebuildSwapchainTargets();
     REXLOG_WARN("plume: swapchain resized to {}x{} (frame is {}x{})",
-                g_swapchain->getWidth(), g_swapchain->getHeight(), kFrameW, kFrameH);
+                g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h);
 #ifdef __APPLE__
     // The acquire that follows this call must see the fresh extent on the
     // layer, not whatever a layout event left there.
@@ -3987,9 +4030,9 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     // where the viewport is not, and the arithmetic stays somewhere readable.
     const float dst_w = float(g_swapchain->getWidth());
     const float dst_h = float(g_swapchain->getHeight());
-    const float scale = std::min(dst_w / float(kFrameW), dst_h / float(kFrameH));
-    const float w = float(kFrameW) * scale;
-    const float h = float(kFrameH) * scale;
+    const float scale = std::min(dst_w / float(g_frame_w), dst_h / float(g_frame_h));
+    const float w = float(g_frame_w) * scale;
+    const float h = float(g_frame_h) * scale;
     const float x = (dst_w - w) * 0.5f;
     const float y = (dst_h - h) * 0.5f;
 
@@ -4075,16 +4118,38 @@ bool EnsureOffscreen() {
         return false;
     }
 
-    g_color_target = g_device->createTexture(
-        plume::RenderTextureDesc::ColorTarget(kFrameW, kFrameH, kRenderTargetFormat));
-    // The pixel shaders write SV_Depth, so the pipelines were compiled against a
-    // depth target; the framebuffer must supply one or the draw is invalid.
-    g_depth_target = g_device->createTexture(
-        plume::RenderTextureDesc::DepthTarget(kFrameW, kFrameH, kDepthTargetFormat));
-    if (g_color_target == nullptr || g_depth_target == nullptr) {
-        REXLOG_WARN("plume: offscreen targets failed -- color={} depth={}",
-                    g_color_target != nullptr, g_depth_target != nullptr);
-        return false;
+    // The size is decided here, once: see "The frame target's size is a
+    // setting". A scale the device cannot make targets for steps down rather
+    // than leaving the run with no picture at all -- a 4K frame is three
+    // 33 MB textures and a 33 MB readback buffer, and an integrated GPU that
+    // refuses that is not a reason to refuse 1280x720 as well.
+    uint32_t asked = std::min(g_internal_scale_request.load(), kMaxInternalScale);
+    if (const char* p = std::getenv("DT_PLUME_SCALE")) {
+        asked = uint32_t(std::clamp(std::atoi(p), 1, int(kMaxInternalScale)));
+    }
+    uint32_t scale = asked;
+    const uint64_t max_size = g_device->getCapabilities().maxTextureSize;
+    while (scale > 1 && max_size != 0 && uint64_t(kBaseFrameW) * scale > max_size) --scale;
+    for (;; --scale) {
+        g_frame_w = kBaseFrameW * scale;
+        g_frame_h = kBaseFrameH * scale;
+        g_color_target = g_device->createTexture(
+            plume::RenderTextureDesc::ColorTarget(g_frame_w, g_frame_h, kRenderTargetFormat));
+        // The pixel shaders write SV_Depth, so the pipelines were compiled against a
+        // depth target; the framebuffer must supply one or the draw is invalid.
+        g_depth_target = g_device->createTexture(
+            plume::RenderTextureDesc::DepthTarget(g_frame_w, g_frame_h, kDepthTargetFormat));
+        if (g_color_target != nullptr && g_depth_target != nullptr) break;
+        REXLOG_WARN("plume: offscreen targets failed at {}x{} -- color={} depth={}{}",
+                    g_frame_w, g_frame_h, g_color_target != nullptr, g_depth_target != nullptr,
+                    scale > 1 ? "; trying the next scale down" : "");
+        if (scale == 1) return false;
+        g_color_target.reset();
+        g_depth_target.reset();
+    }
+    if (scale != asked) {
+        REXLOG_WARN("plume: internal_resolution_scale = {} was asked for; this device gets a "
+                    "{}x{} frame target (scale {})", asked, g_frame_w, g_frame_h, scale);
     }
 
     // The resolve mirror: same size and same format as the frame target, so the
@@ -4093,7 +4158,7 @@ bool EnsureOffscreen() {
     // still correct, only slower.
     if (g_gpuloop) {
         g_resolve_mirror = g_device->createTexture(
-            plume::RenderTextureDesc::Texture2D(kFrameW, kFrameH, 1, kRenderTargetFormat));
+            plume::RenderTextureDesc::Texture2D(g_frame_w, g_frame_h, 1, kRenderTargetFormat));
         if (g_resolve_mirror == nullptr) {
             REXLOG_WARN("plume: resolve mirror failed -- resolve destinations will re-upload");
         }
@@ -4108,11 +4173,12 @@ bool EnsureOffscreen() {
     }
 
     // 1280 * 4 = 5120 bytes/row, already a multiple of the 256 bytes D3D12
-    // requires of a texture->buffer copy footprint. A width that is not would
-    // need a padded pitch here and an unpadding read below.
-    static_assert((kFrameW * 4) % 256 == 0, "frame width needs a padded readback pitch");
+    // requires of a texture->buffer copy footprint, and so is every whole
+    // multiple of it -- which is all g_frame_w can be. A width that is not
+    // would need a padded pitch here and an unpadding read below.
+    static_assert((kBaseFrameW * 4) % 256 == 0, "frame width needs a padded readback pitch");
     g_readback = g_device->createBuffer(
-        plume::RenderBufferDesc::ReadbackBuffer(uint64_t(kFrameW) * kFrameH * 4));
+        plume::RenderBufferDesc::ReadbackBuffer(uint64_t(g_frame_w) * g_frame_h * 4));
     if (g_readback == nullptr) {
         REXLOG_WARN("plume: readback buffer failed");
         return false;
@@ -4211,8 +4277,9 @@ bool EnsureOffscreen() {
     TrySwapchain("first frame");
 
     g_offscreen = OffscreenState::kReady;
-    REXLOG_WARN("plume: frame target ready -- {}x{} format {} + depth, readback, {}",
-                kFrameW, kFrameH, static_cast<uint32_t>(kRenderTargetFormat),
+    REXLOG_WARN("plume: frame target ready -- {}x{} (internal_resolution_scale {}) format {} + "
+                "depth, readback, {}",
+                g_frame_w, g_frame_h, scale, static_cast<uint32_t>(kRenderTargetFormat),
                 g_swapchain != nullptr ? "presenting to a window" : "headless");
     return true;
 }
@@ -4774,8 +4841,8 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
         return;
     }
 
-    const plume::RenderViewport viewport(0.0f, 0.0f, float(kFrameW), float(kFrameH));
-    const plume::RenderRect scissor(0, 0, int32_t(kFrameW), int32_t(kFrameH));
+    const plume::RenderViewport viewport(0.0f, 0.0f, float(g_frame_w), float(g_frame_h));
+    const plume::RenderRect scissor(0, 0, int32_t(g_frame_w), int32_t(g_frame_h));
 
     // From here it is pure recording into the frame's already-open list. No
     // clear: the frame was cleared once in BeginFrame, and clearing per draw is
@@ -4915,7 +4982,7 @@ void EndFrame(bool present) {
     // any ImGui frame state, and the dialog list cannot be non-empty before
     // the first warm because open/close only happens in the pre-draw hook.
     if (g_imgui_drawer != nullptr && !g_imgui_font_warmed && BuildImGuiPass()) {
-        rex::ui::AppUIDrawContext warm(kFrameW, kFrameH);
+        rex::ui::AppUIDrawContext warm(kBaseFrameW, kBaseFrameH);
         g_imgui_drawer->Draw(warm);
     }
     ++g_frame_index;
@@ -5024,7 +5091,7 @@ void EndFrame(bool present) {
     if (report) {
         g_cmd->copyTextureRegion(
             plume::RenderTextureCopyLocation::PlacedFootprint(g_readback.get(), kRenderTargetFormat,
-                                                              kFrameW, kFrameH, 1, kFrameW),
+                                                              g_frame_w, g_frame_h, 1, g_frame_w),
             plume::RenderTextureCopyLocation::Subresource(g_color_target.get()));
     }
     g_cmd->end();
@@ -5126,7 +5193,7 @@ void EndFrame(bool present) {
     // The resolve path wants this frame's pixels CPU-side, to hand back to the
     // guest. Grabbed here because the readback is already mapped.
     if (g_capture_resolve && g_guest_writeback) {
-        g_resolve_pixels.assign(pixels, pixels + size_t(kFrameW) * kFrameH * 4);
+        g_resolve_pixels.assign(pixels, pixels + size_t(g_frame_w) * g_frame_h * 4);
     }
 
     // DT_PLUME_DUMP=<frame> writes that reported frame out as a BMP. A pixel
@@ -5147,7 +5214,7 @@ void EndFrame(bool present) {
         }
         if (path != nullptr) {
             if (FILE* f = std::fopen(path, "wb")) {
-                const uint32_t image = kFrameW * kFrameH * 4;
+                const uint32_t image = g_frame_w * g_frame_h * 4;
                 const uint32_t offset = 14 + 40;
                 uint8_t header[54] = {};
                 header[0] = 'B'; header[1] = 'M';
@@ -5158,8 +5225,8 @@ void EndFrame(bool present) {
                 put32(2, offset + image);
                 put32(10, offset);
                 put32(14, 40);
-                put32(18, kFrameW);
-                put32(22, uint32_t(-int32_t(kFrameH)));   // negative = top-down
+                put32(18, g_frame_w);
+                put32(22, uint32_t(-int32_t(g_frame_h)));   // negative = top-down
                 header[26] = 1; header[28] = 32;          // 1 plane, 32 bpp
                 put32(34, image);
                 std::fwrite(header, 1, sizeof(header), f);
@@ -5173,7 +5240,7 @@ void EndFrame(bool present) {
     // The pixel census and the FRAME log below are diagnostics: skip them on
     // frames that only reached this path because the resolve wanted the pixels
     // (g_capture_resolve is true on essentially EVERY frame now), or a 921600-
-    // pixel scan plus a log line runs 60 times a second for nobody.
+    // sample scan plus a log line runs 60 times a second for nobody.
     const bool periodic = g_frame_index <= kReportedFrames ||
         (g_frame_index % kReportInterval) == 0;
     if (!periodic) {
@@ -5187,16 +5254,25 @@ void EndFrame(bool present) {
     // The clear channels are exact 8-bit values on purpose (kClearR/G/B), so
     // this is an equality test and not a float-rounding guess. The stored order
     // is B, G, R, A -- kRenderTargetFormat is B8G8R8A8_UNORM.
+    //
+    // One sample per CONSOLE pixel, whatever the target's size: this runs on the
+    // render thread every kReportInterval frames for as long as the game does,
+    // and at 3840x2160 a scan of every pixel is nine times the work for a count
+    // that answers the same question. `step` is the internal resolution scale.
+    const uint32_t step = g_frame_w / kBaseFrameW;
     uint32_t touched = 0, coloured = 0, sample = 0;
-    for (uint32_t i = 0; i < kFrameW * kFrameH; ++i) {
-        const uint8_t b = pixels[i * 4 + 0], g = pixels[i * 4 + 1], r = pixels[i * 4 + 2];
-        if (b == kClearB8 && g == kClearG8 && r == kClearR8) continue;
-        ++touched;
-        if ((b | g | r) != 0) {
-            if (coloured == 0) {
-                sample = (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
+    for (uint32_t y = 0; y < g_frame_h; y += step) {
+        const uint8_t* row = pixels + size_t(y) * g_frame_w * 4;
+        for (uint32_t x = 0; x < g_frame_w; x += step) {
+            const uint8_t b = row[x * 4 + 0], g = row[x * 4 + 1], r = row[x * 4 + 2];
+            if (b == kClearB8 && g == kClearG8 && r == kClearR8) continue;
+            ++touched;
+            if ((b | g | r) != 0) {
+                if (coloured == 0) {
+                    sample = (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
+                }
+                ++coloured;
             }
-            ++coloured;
         }
     }
     g_readback->unmap();
@@ -5205,7 +5281,7 @@ void EndFrame(bool present) {
                 "pipeline so far), {} buffers; "
                 "{} of {} pixels touched, {} with colour, first {:08X}{}",
                 g_frame_index, g_frame_draws, g_frame_skipped, g_draws_nopipe, buffers,
-                touched, kFrameW * kFrameH, coloured, sample,
+                touched, kBaseFrameW * kBaseFrameH, coloured, sample,
                 // What THIS EndFrame did, not what the swapchain is capable of.
                 // Half of them close a frame mid-guest-frame and do not present,
                 // and a label that said "presented" on those would be the kind
@@ -6260,7 +6336,7 @@ void OnResolve(uint32_t dest_texture_ea, const uint8_t* base) {
         map.needed = needed;
         map.tiled = t.tiled;
         map.sx.resize(t.width);
-        for (uint32_t x = 0; x < t.width; ++x) map.sx[x] = x * kFrameW / t.width;
+        for (uint32_t x = 0; x < t.width; ++x) map.sx[x] = x * g_frame_w / t.width;
         map.off.assign(size_t(t.width) * t.height, UINT32_MAX);
         for (uint32_t y = 0; y < t.height; ++y) {
             uint32_t* orow = map.off.data() + size_t(y) * t.width;
@@ -6314,8 +6390,8 @@ void OnResolve(uint32_t dest_texture_ea, const uint8_t* base) {
         const bool full = full_permutation;
         const uint32_t w = width, h = height;
         for (uint32_t y = y0; y < y1; ++y) {
-            const uint32_t sy = y * kFrameH / h;
-            const uint8_t* srow = px + size_t(sy) * kFrameW * 4;
+            const uint32_t sy = y * g_frame_h / h;
+            const uint8_t* srow = px + size_t(sy) * g_frame_w * 4;
             const uint32_t* orow = off_base + size_t(y) * w;
             for (uint32_t x = 0; x < w; ++x) {
                 const uint32_t off = orow[x];

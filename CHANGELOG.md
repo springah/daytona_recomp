@@ -8,6 +8,14 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Render above 720p.** `internal_resolution_scale` under `[Graphics]` in `daytona.ini` now applies to the native
+  renderer: the game is drawn at 1280x720 times it (2 = 2560x1440, 3 = 3840x2160, up to 6) and scaled to the window
+  as before. The default stays 1, the console's own 720p. A scale the graphics device cannot make a frame for steps
+  down to one it can, and the log says so. `DT_PLUME_SCALE=<n>` overrides the ini for one run. RecompLauncher has it
+  as "Render resolution". The picture is still 16:9: an ultrawide window gets bars at the sides, as before.
+- Tested: `src/dt_plume.cpp` compiles (Linux, syntax only). Not tested: anything running. This was written where
+  there is no game and no GPU, so it has not been seen to draw a frame at any scale, 1 included.
+
 - **Windows: `daytona.exe --update`.** A few plain message boxes: it asks GitHub for the newest release and, when
   there is one, offers to download the Windows zip, check its SHA-256 and replace the program files next to
   `daytona.exe` (files in use are moved aside as `<name>.old` and removed at the next start; if any file cannot be

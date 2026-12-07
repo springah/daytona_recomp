@@ -75,9 +75,11 @@ SETTINGS AND LOGS
   Or edit daytona.ini next to the executable by hand, then restart - the file
   is read at startup, not live. It covers window size, fullscreen, monitor,
   vsync, letterbox and safe area under [Display]; filtering and upscaler under
-  [Graphics]; and log level under [Diagnostics]. Leave game_resolution at
-  1280x720 for authentic output - it is the guest render resolution, not the
-  window size. The game runs at a fixed 60 Hz internally; refresh_rate is
+  [Graphics]; and log level under [Diagnostics]. internal_resolution_scale
+  under [Graphics] draws the game above 720p: 2 is 2560x1440, 3 is
+  3840x2160. Leave game_resolution at 1280x720 - it is the video mode the
+  game is told it has, not the window size and not how sharply it is drawn.
+  The game runs at a fixed 60 Hz internally; refresh_rate is
   ignored on purpose, because honouring it would change GAME SPEED rather
   than smoothness.
 

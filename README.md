@@ -231,6 +231,8 @@ thirdparty/smol-v       SPIR-V compression (Vulkan path)
 |---------|--------|
 | Native rendering (D3D12/Vulkan through plume, replacing GPU emulation) | **Done** -- the default on this branch |
 | Arbitrary window size / resolution scaling | **Done** (aspect-fit blit; `resolution` in daytona.ini; F11 fullscreen) |
+| Render above 720p (1440p, 4K) | Written, not yet run: `internal_resolution_scale` = 2 or 3 in `daytona.ini` |
+| Ultrawide (a wider picture, not a stretched one) | Not started. The game hands the renderer vertices it has already projected onto a 16:9 screen, so a wider view has to come from the game's own projection; the renderer cannot add it |
 | In-game settings overlay (rebinding, resolution, save-to-config, quit) | **Done** (F4, or Start+Select on a pad; hold Start+Select 3 s to quit) |
 | Windows build | **Done** (beta) |
 | Linux / Steam Deck build (native Vulkan, no Proton) | **Done** (beta) |
