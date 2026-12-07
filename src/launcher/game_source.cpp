@@ -1,0 +1,761 @@
+/**
+ * @file        game_source.cpp
+ * @brief       What the set-up window does behind its screens (see the header). Progress, the gamedata stamp and the
+ *              archive step follow the sibling ports' game_source (BSD 3-Clause); the package reader is dt_prepare's.
+ */
+#include "launcher/game_source.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <fstream>
+#include <map>
+#include <set>
+#include <system_error>
+
+#include <rex/filesystem.h>
+#include <rex/logging.h>
+
+#include "dt_prepare.h"
+#include "launcher/sha1.h"
+#include "launcher/tar_extract.h"
+
+namespace fs = std::filesystem;
+
+namespace daytona::launcher {
+
+namespace {
+
+constexpr int kMaxArchiveDepth = 2;
+constexpr int kMaxFolderDepth = 6;
+constexpr size_t kMaxFolderEntries = 20000;  // a folder scan stops looking past this many entries
+constexpr uint64_t kSpareBytes = 64u << 20;  // kept free beyond what an operation needs
+constexpr size_t kChunk = 1u << 20;
+constexpr size_t kMaxIgnoredShown = 6;
+
+std::string Utf8(const fs::path& p) { return rex::path_to_utf8(p); }
+
+std::string Lower(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+  return s;
+}
+
+bool IEquals(const std::string& a, const std::string& b) { return Lower(a) == Lower(b); }
+
+std::string Hex(const uint8_t* data, size_t n) {
+  static const char kDigits[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(n * 2);
+  for (size_t i = 0; i < n; ++i) {
+    out += kDigits[data[i] >> 4];
+    out += kDigits[data[i] & 15];
+  }
+  return out;
+}
+
+std::string OneLine(std::string s) {
+  for (char& c : s) {
+    if (c == '\r' || c == '\n') {
+      c = ' ';
+    }
+  }
+  return s;
+}
+
+// Free bytes on the volume that holds `path` (or the nearest ancestor that exists).
+uint64_t FreeBytes(fs::path path) {
+  std::error_code ec;
+  path = fs::absolute(path, ec);
+  while (!path.empty() && !fs::exists(path, ec) && path.has_parent_path() && path.parent_path() != path) {
+    path = path.parent_path();
+  }
+  const auto info = fs::space(path, ec);
+  return ec ? 0 : uint64_t(info.available);
+}
+
+bool SamePlace(const fs::path& a, const fs::path& b) {
+  std::error_code ec;
+  if (fs::equivalent(a, b, ec) && !ec) {
+    return true;
+  }
+  return fs::absolute(a, ec).lexically_normal() == fs::absolute(b, ec).lexically_normal();
+}
+
+struct CancelledError {};
+
+std::string HashFile(const fs::path& path, const std::atomic<bool>* cancel) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return {};
+  }
+  Sha1 sha;
+  std::vector<char> buf(kChunk);
+  for (;;) {
+    if (cancel && cancel->load()) {
+      throw CancelledError();
+    }
+    in.read(buf.data(), std::streamsize(buf.size()));
+    const std::streamsize got = in.gcount();
+    if (got <= 0) {
+      break;
+    }
+    sha.Update(reinterpret_cast<const uint8_t*>(buf.data()), size_t(got));
+  }
+  const auto digest = sha.Finish();
+  return Hex(digest.data(), digest.size());
+}
+
+// What the first bytes of a file say it is.
+enum class FileKind { kOther, kLivePackage, kOtherPackage, kArchive, kXex };
+
+FileKind Sniff(const fs::path& path) {
+  std::array<uint8_t, 8> head{};
+  std::ifstream in(path, std::ios::binary);
+  in.read(reinterpret_cast<char*>(head.data()), std::streamsize(head.size()));
+  const size_t got = size_t(in.gcount());
+  const auto starts = [&head, got](std::initializer_list<uint8_t> magic) {
+    return got >= magic.size() && std::equal(magic.begin(), magic.end(), head.begin());
+  };
+  if (starts({'L', 'I', 'V', 'E'})) {
+    return FileKind::kLivePackage;
+  }
+  if (starts({'P', 'I', 'R', 'S'}) || starts({'C', 'O', 'N', ' '})) {
+    return FileKind::kOtherPackage;
+  }
+  if (starts({'P', 'K', 3, 4}) || starts({'7', 'z', 0xBC, 0xAF, 0x27, 0x1C}) ||
+      starts({'R', 'a', 'r', '!', 0x1A, 0x07})) {
+    return FileKind::kArchive;
+  }
+  if (starts({'X', 'E', 'X', '2'})) {
+    return FileKind::kXex;
+  }
+  return FileKind::kOther;
+}
+
+// A game a scan found.
+struct Item {
+  bool is_package = false;
+  fs::path path;  // the package file, or the folder holding default.xex
+  std::string label;
+  std::string xex_sha1;           // folders: hashed in the scan
+  dt_prepare::Identity identity;  // packages
+  bool temporary = false;         // inside a folder an archive was opened into: cannot be played where it is
+};
+
+class Runner {
+ public:
+  Runner(const InstallOptions& options, Progress& progress, bool preview = false)
+      : opt_(options), progress_(progress), preview_(preview) {}
+
+  InstallResult Run() {
+    result_.play_root = !opt_.current_root.empty() ? opt_.current_root : opt_.assets_dir;
+    partial_ = opt_.assets_dir.parent_path() / (Utf8(opt_.assets_dir.filename()) + ".partial");
+    try {
+      // What a run that was cut short left behind.
+      std::error_code ec;
+      fs::remove_all(partial_, ec);
+      Scan();
+      Decide();
+    } catch (const CancelledError&) {
+      Cancelled();
+    } catch (const dt_prepare::Cancelled&) {
+      Cancelled();
+    } catch (const std::exception& e) {
+      // dt_prepare::Failure (words for the player) and filesystem errors (a full disk, a folder that cannot be
+      // written).
+      result_.status = InstallResult::Status::kFailed;
+      result_.headline = std::string("The install stopped: ") + OneLine(e.what());
+      progress_.Say(result_.headline);
+    }
+    CleanUp();
+    for (auto& note : notes_) {
+      result_.lines.push_back(std::move(note));
+    }
+    if (!ignored_.empty()) {
+      std::string text = std::to_string(ignored_.size()) + " other file(s) are not game files and were left alone: ";
+      for (size_t i = 0; i < ignored_.size() && i < kMaxIgnoredShown; ++i) {
+        text += (i ? ", " : "") + ignored_[i];
+      }
+      if (ignored_.size() > kMaxIgnoredShown) {
+        text += ", ...";
+      }
+      result_.lines.emplace_back(Level::kInfo, std::move(text));
+    }
+    return result_;
+  }
+
+  InPlaceGame Preview() {
+    InPlaceGame found;
+    try {
+      Scan();
+    } catch (...) {
+      return found;
+    }
+    for (const Item& item : items_) {
+      if (!item.is_package && !item.temporary && Known(item.xex_sha1)) {
+        found.available = true;
+        found.path = item.path;
+        found.label = item.label;
+        break;
+      }
+    }
+    return found;
+  }
+
+ private:
+  void CheckCancel() const {
+    if (progress_.cancel.load()) {
+      throw CancelledError();
+    }
+  }
+
+  void Note(Level level, std::string text) {
+    progress_.Say(text);
+    notes_.emplace_back(level, std::move(text));
+  }
+
+  bool Known(const std::string& sha) const {
+    if (opt_.images.empty()) {
+      return !sha.empty();
+    }
+    return std::any_of(opt_.images.begin(), opt_.images.end(),
+                       [&sha](const KnownImage& image) { return image.xex_sha1 == sha; });
+  }
+
+  // --- the scan -------------------------------------------------------------------------------------------------------
+
+  void Scan() {
+    for (const fs::path& source : opt_.sources) {
+      CheckCancel();
+      std::error_code ec;
+      const std::string label = Utf8(source.filename().empty() ? source : source.filename());
+      if (fs::is_directory(source, ec)) {
+        ScanDir(source, label, 0, 0, false);
+      } else if (fs::is_regular_file(source, ec)) {
+        ScanFile(source, label, 0, false);
+      } else {
+        Note(Level::kWarn, Utf8(source) + " was not found.");
+      }
+    }
+  }
+
+  void ScanDir(const fs::path& dir, const std::string& label, int archive_depth, int depth, bool temporary) {
+    CheckCancel();
+    std::error_code ec;
+    if (fs::is_regular_file(dir / "default.xex", ec)) {
+      AddFolder(dir, label, temporary);
+      return;  // a game folder is one item, whatever else it holds
+    }
+    if (depth >= kMaxFolderDepth) {
+      return;
+    }
+    std::vector<fs::path> entries;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      entries.push_back(it->path());
+      if (++entries_seen_ > kMaxFolderEntries) {
+        if (!entries_warned_) {
+          entries_warned_ = true;
+          Note(Level::kWarn, label + " holds a great many files; not all of them were looked at. Add the game "
+                                     "package or the game folder itself.");
+        }
+        break;
+      }
+    }
+    std::sort(entries.begin(), entries.end());
+    for (const fs::path& entry : entries) {
+      const std::string name = Utf8(entry.filename());
+      const std::string entry_label = label + "/" + name;
+      if (fs::is_directory(entry, ec)) {
+        ScanDir(entry, entry_label, archive_depth, depth + 1, temporary);
+      } else if (fs::is_regular_file(entry, ec)) {
+        if (depth == 0 && IEquals(name, "README.txt")) {
+          continue;
+        }
+        ScanFile(entry, entry_label, archive_depth, temporary);
+      }
+    }
+  }
+
+  void ScanFile(const fs::path& path, const std::string& label, int archive_depth, bool temporary) {
+    CheckCancel();
+    switch (Sniff(path)) {
+      case FileKind::kLivePackage: {
+        try {
+          Item item;
+          item.is_package = true;
+          item.path = path;
+          item.label = label;
+          item.identity = dt_prepare::ReadIdentity(path);
+          item.temporary = temporary;
+          progress_.Say("found the Daytona USA package: " + label + " (" + FormatBytes(item.identity.size) + ")");
+          items_.push_back(std::move(item));
+        } catch (const dt_prepare::Failure& why) {
+          Note(Level::kWarn, label + ": " + why.what());
+        }
+        break;
+      }
+      case FileKind::kOtherPackage:
+        Note(Level::kWarn, label + " is a console package, but not an Arcade game (a saved game, an add-on or a "
+                                   "disc install).");
+        break;
+      case FileKind::kArchive:
+        HandleArchive(path, label, archive_depth);
+        break;
+      case FileKind::kXex:
+        // The game's executable itself was added: the game is the folder it is in.
+        if (IEquals(Utf8(path.filename()), "default.xex")) {
+          AddFolder(path.parent_path(), label, temporary);
+          break;
+        }
+        [[fallthrough]];
+      case FileKind::kOther:
+        ignored_.push_back(label);
+        break;
+    }
+  }
+
+  void AddFolder(const fs::path& dir, const std::string& label, bool temporary) {
+    for (const Item& item : items_) {
+      if (!item.is_package && SamePlace(item.path, dir)) {
+        return;
+      }
+    }
+    Item item;
+    item.path = dir;
+    item.label = label;
+    item.xex_sha1 = HashFile(dir / "default.xex", &progress_.cancel);
+    item.temporary = temporary;
+    progress_.Say("found a game folder: " + label + (Known(item.xex_sha1) ? "" : " (another version)"));
+    items_.push_back(std::move(item));
+  }
+
+  void HandleArchive(const fs::path& path, const std::string& label, int archive_depth) {
+    if (preview_) {
+      return;  // the quick look does not open archives
+    }
+    if (archive_depth >= kMaxArchiveDepth) {
+      ignored_.push_back(label);
+      return;
+    }
+    const std::string by_hand = ": unzip it by hand and add what is inside";
+    if (!TarAvailable()) {
+      Note(Level::kWarn, label + " could not be opened (Windows' tar.exe was not found)" + by_hand + ".");
+      return;
+    }
+    progress_.SetCurrent("Opening " + label);
+    progress_.SetFraction(-1.0f);
+    uint64_t unpacked = 0;
+    std::string error;
+    if (!TarListBytes(path, unpacked, error, progress_.cancel)) {
+      CheckCancel();
+      Note(Level::kWarn, label + " could not be opened (" + OneLine(error) + ")" + by_hand + ".");
+      return;
+    }
+    std::error_code ec;
+    unpacked = std::max<uint64_t>(unpacked, uint64_t(fs::file_size(path, ec)));
+    const fs::path work = opt_.assets_dir.parent_path();
+    const uint64_t free_bytes = FreeBytes(work);
+    if (free_bytes < unpacked + kSpareBytes) {
+      Note(Level::kWarn, label + " could not be opened: not enough free disk space (" + FormatBytes(unpacked) +
+                             " needed in " + Utf8(work) + ", " + FormatBytes(free_bytes) + " free)" + by_hand + ".");
+      return;
+    }
+    const fs::path dest = work / ("daytona_unpack_" + std::to_string(++unpack_counter_));
+    fs::remove_all(dest, ec);
+    fs::create_directories(dest, ec);
+    temp_dirs_.push_back(dest);
+    progress_.Say("opening archive " + label + " (" + FormatBytes(unpacked) + " unpacked) with tar.exe");
+    if (!TarExtract(path, dest, error, progress_.cancel)) {
+      CheckCancel();
+      Note(Level::kWarn, label + " could not be opened (" + OneLine(error) + ")" + by_hand + ".");
+      return;
+    }
+    ScanDir(dest, label + " >", archive_depth + 1, 0, true);
+  }
+
+  // --- decisions ------------------------------------------------------------------------------------------------------
+
+  void Decide() {
+    CheckCancel();
+    using Status = InstallResult::Status;
+    if (items_.empty()) {
+      const bool recognised = !notes_.empty();
+      result_.status = recognised ? Status::kNoGame : Status::kNothing;
+      result_.headline = GameInPlace(result_.play_root)
+                             ? "No game files were found in what you added. The game that is already set up is "
+                               "unchanged."
+                             : "No Daytona USA game files were found in what you added. Add the game package (the "
+                               "file with a long hexadecimal name, copied off your console) or a folder that holds "
+                               "default.xex.";
+      progress_.Say(result_.headline);
+      return;
+    }
+
+    // "Play from where it is" needs a folder of the player's with the right executable.
+    if (opt_.no_copy) {
+      for (const Item& item : items_) {
+        if (!item.is_package && !item.temporary && Known(item.xex_sha1)) {
+          PlayInPlace(item);
+          return;
+        }
+      }
+      progress_.Say("nothing here can be played from where it is; installing instead");
+    }
+
+    // Install: the first thing found that this build has code for. A package is only known once it is unpacked.
+    const Item* chosen = nullptr;
+    for (const Item& item : items_) {
+      if (item.is_package || Known(item.xex_sha1)) {
+        chosen = &item;
+        break;
+      }
+    }
+    if (chosen == nullptr) {
+      Refuse(items_.front().xex_sha1, items_.front().label);
+      return;
+    }
+    if (items_.size() > 1) {
+      Note(Level::kInfo, "More than one copy of the game was found; " + chosen->label + " is the one used.");
+    }
+    if (chosen->is_package) {
+      InstallPackage(*chosen);
+    } else {
+      InstallFolder(*chosen);
+    }
+  }
+
+  void Refuse(const std::string& sha, const std::string& label) {
+    result_.status = InstallResult::Status::kRefused;
+    result_.headline = "These game files are another version than the one this program was made for. Nothing was "
+                       "installed.";
+    progress_.Say(result_.headline);
+    Note(Level::kError, label + ": default.xex has SHA-1 " + (sha.empty() ? std::string("(unreadable)") : sha) + ".");
+    for (const KnownImage& image : opt_.images) {
+      Note(Level::kInfo, "This program runs: " + image.label + " (default.xex SHA-1 " + image.xex_sha1 + ").");
+    }
+  }
+
+  void PlayInPlace(const Item& item) {
+    result_.status = InstallResult::Status::kOk;
+    result_.play_root = item.path;
+    result_.remember = SamePlace(item.path, opt_.assets_dir) ? InstallResult::Remember::kClear
+                                                             : InstallResult::Remember::kSet;
+    result_.headline = "Ready to play from " + Utf8(item.path) + ". Nothing was copied; that folder must stay where "
+                       "it is.";
+    progress_.Say(result_.headline);
+  }
+
+  void NeedSpace(uint64_t bytes) {
+    const uint64_t free_bytes = FreeBytes(opt_.assets_dir.parent_path());
+    if (free_bytes < bytes + kSpareBytes) {
+      throw dt_prepare::Failure("not enough free disk space in " + Utf8(opt_.assets_dir.parent_path()) + " (" +
+                                FormatBytes(bytes + kSpareBytes) + " needed, " + FormatBytes(free_bytes) + " free)");
+    }
+  }
+
+  void InstallPackage(const Item& item) {
+    NeedSpace(item.identity.size);
+    progress_.Say("unpacking " + item.label + " into " + Utf8(opt_.assets_dir));
+    const size_t files = dt_prepare::UnpackPackage(
+        item.path, partial_,
+        [this](double fraction, const std::string& text) {
+          progress_.SetFraction(float(fraction));
+          progress_.SetCurrent(text);
+        },
+        &progress_.cancel);
+    progress_.SetCurrent("Checking the game's executable");
+    const std::string sha = HashFile(partial_ / "default.xex", &progress_.cancel);
+    if (!Known(sha)) {
+      Refuse(sha, item.label);
+      return;
+    }
+    dt_prepare::WriteMarker(partial_, item.identity);
+    Finish(files, item.identity.size);
+  }
+
+  void InstallFolder(const Item& item) {
+    if (SamePlace(item.path, opt_.assets_dir)) {
+      result_.status = InstallResult::Status::kOk;
+      result_.play_root = opt_.assets_dir;
+      result_.remember = InstallResult::Remember::kClear;
+      result_.headline = "The game is already in " + Utf8(opt_.assets_dir) + ".";
+      progress_.Say(result_.headline);
+      return;
+    }
+    // What there is to copy.
+    struct Entry {
+      fs::path rel;
+      uint64_t size = 0;
+    };
+    std::vector<Entry> files;
+    uint64_t total = 0;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(item.path, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      CheckCancel();
+      std::error_code e2;
+      if (!it->is_regular_file(e2)) {
+        continue;
+      }
+      Entry entry;
+      entry.rel = it->path().lexically_relative(item.path);
+      entry.size = uint64_t(it->file_size(e2));
+      total += entry.size;
+      files.push_back(std::move(entry));
+    }
+    NeedSpace(total);
+    progress_.Say("copying " + item.label + " (" + std::to_string(files.size()) + " files, " + FormatBytes(total) +
+                  ") into " + Utf8(opt_.assets_dir));
+    uint64_t done = 0;
+    std::vector<char> buf(kChunk);
+    for (const Entry& entry : files) {
+      CheckCancel();
+      progress_.SetCurrent("Copying " + entry.rel.generic_string());
+      progress_.SetFraction(total ? float(0.97 * double(done) / double(total)) : -1.0f);
+      const fs::path to = partial_ / entry.rel;
+      fs::create_directories(to.parent_path());
+      std::ifstream in(item.path / entry.rel, std::ios::binary);
+      std::ofstream out(to, std::ios::binary | std::ios::trunc);
+      if (!in || !out) {
+        throw dt_prepare::Failure("could not copy " + entry.rel.generic_string());
+      }
+      for (;;) {
+        CheckCancel();
+        in.read(buf.data(), std::streamsize(buf.size()));
+        const std::streamsize got = in.gcount();
+        if (got <= 0) {
+          break;
+        }
+        out.write(buf.data(), got);
+        done += uint64_t(got);
+        progress_.SetFraction(total ? float(0.97 * double(done) / double(total)) : -1.0f);
+      }
+      if (!out.flush()) {
+        throw dt_prepare::Failure("could not write " + Utf8(to) + " (is the disk full?)");
+      }
+    }
+    Finish(files.size(), total);
+  }
+
+  // The finished .partial folder becomes the game folder. One that is already there keeps what is not ours.
+  void Finish(size_t files, uint64_t bytes) {
+    CheckCancel();
+    progress_.SetCurrent("Finishing");
+    progress_.SetFraction(0.98f);
+    std::error_code ec;
+    if (!fs::exists(opt_.assets_dir, ec)) {
+      fs::rename(partial_, opt_.assets_dir);
+    } else {
+      for (const auto& entry : fs::directory_iterator(partial_)) {
+        const fs::path target = opt_.assets_dir / entry.path().filename();
+        fs::remove_all(target);
+        fs::rename(entry.path(), target);
+      }
+      fs::remove(partial_, ec);
+    }
+    progress_.SetFraction(1.0f);
+    result_.status = InstallResult::Status::kOk;
+    result_.game_files = files;
+    result_.play_root = opt_.assets_dir;
+    result_.remember = InstallResult::Remember::kClear;
+    result_.headline = "Daytona USA is installed in " + Utf8(opt_.assets_dir) + " (" + std::to_string(files) +
+                       " files, " + FormatBytes(bytes) + ").";
+    progress_.Say(result_.headline);
+  }
+
+  void Cancelled() {
+    result_.status = InstallResult::Status::kCancelled;
+    result_.headline = "Cancelled. Nothing was changed.";
+    progress_.Say(result_.headline);
+  }
+
+  void CleanUp() {
+    std::error_code ec;
+    for (const fs::path& dir : temp_dirs_) {
+      fs::remove_all(dir, ec);
+    }
+    fs::remove_all(partial_, ec);
+  }
+
+  const InstallOptions& opt_;
+  Progress& progress_;
+  const bool preview_;
+  InstallResult result_;
+  fs::path partial_;
+  std::vector<Item> items_;
+  std::vector<std::pair<Level, std::string>> notes_;
+  std::vector<std::string> ignored_;
+  std::vector<fs::path> temp_dirs_;
+  int unpack_counter_ = 0;
+  size_t entries_seen_ = 0;
+  bool entries_warned_ = false;
+};
+
+}  // namespace
+
+// --- public ---------------------------------------------------------------------------------------------------------
+
+void Progress::Log(std::string line) {
+  std::lock_guard<std::mutex> lock(mutex);
+  lines.push_back(std::move(line));
+}
+
+void Progress::Say(std::string line) {
+  if (!quiet) {
+    // At warn, the level a shipped daytona.ini logs at: a set-up that went wrong is read from the log.
+    REXLOG_WARN("Launcher: {}", line);
+  }
+  Log(std::move(line));
+}
+
+void Progress::SetFraction(float f) {
+  std::lock_guard<std::mutex> lock(mutex);
+  fraction = f;
+}
+
+void Progress::SetCurrent(std::string text) {
+  std::lock_guard<std::mutex> lock(mutex);
+  current = std::move(text);
+}
+
+std::vector<std::string> Progress::Snapshot(float& fraction_out, std::string& current_out) {
+  std::lock_guard<std::mutex> lock(mutex);
+  fraction_out = fraction;
+  current_out = current;
+  return lines;
+}
+
+InstallResult RunInstall(const InstallOptions& options, Progress& progress) {
+  Runner runner(options, progress);
+  return runner.Run();
+}
+
+bool GameInPlace(const fs::path& root) {
+  std::error_code ec;
+  return !root.empty() && fs::is_regular_file(root / "default.xex", ec);
+}
+
+InPlaceGame FindInPlaceGame(const std::vector<fs::path>& sources, const std::vector<KnownImage>& images) {
+  InstallOptions options;
+  options.sources = sources;
+  options.images = images;
+  Progress progress;
+  progress.quiet = true;
+  Runner runner(options, progress, true);
+  return runner.Preview();
+}
+
+std::string Sha1OfFile(const fs::path& path, const std::atomic<bool>* cancel) {
+  try {
+    return HashFile(path, cancel);
+  } catch (const CancelledError&) {
+    return {};
+  }
+}
+
+std::string FormatBytes(uint64_t bytes) {
+  char buf[48];
+  if (bytes >= (1ull << 30)) {
+    std::snprintf(buf, sizeof(buf), "%.1f GB", double(bytes) / double(1ull << 30));
+  } else if (bytes >= (1ull << 20)) {
+    std::snprintf(buf, sizeof(buf), "%.1f MB", double(bytes) / double(1ull << 20));
+  } else {
+    std::snprintf(buf, sizeof(buf), "%.0f KB", double(bytes) / 1024.0);
+  }
+  return buf;
+}
+
+// --- gamedata\ ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr char kStampHeader[] = "daytona gamedata stamp 1";
+
+std::map<std::string, std::pair<uint64_t, int64_t>> ReadStamp(const fs::path& path) {
+  std::map<std::string, std::pair<uint64_t, int64_t>> out;
+  std::ifstream in(path, std::ios::binary);
+  std::string line;
+  if (!in || !std::getline(in, line) || line.rfind(kStampHeader, 0) != 0) {
+    return out;
+  }
+  while (std::getline(in, line)) {
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    const size_t a = line.find('|'), b = a == std::string::npos ? a : line.find('|', a + 1);
+    if (b == std::string::npos) {
+      continue;
+    }
+    try {
+      out[line.substr(b + 1)] = {std::stoull(line.substr(0, a)), std::stoll(line.substr(a + 1, b - a - 1))};
+    } catch (...) {
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+GamedataScan ScanGamedata(const fs::path& base_dir) {
+  GamedataScan scan;
+  scan.dir = base_dir / "gamedata";
+  std::error_code ec;
+  if (!fs::is_directory(scan.dir, ec)) {
+    return scan;
+  }
+  fs::recursive_directory_iterator it(scan.dir, fs::directory_options::skip_permission_denied, ec);
+  const fs::recursive_directory_iterator end;
+  for (; !ec && it != end && scan.files.size() < kMaxFolderEntries; it.increment(ec)) {
+    std::error_code e2;
+    if (!it->is_regular_file(e2)) {
+      continue;
+    }
+    GamedataFile f;
+    f.rel = it->path().lexically_relative(scan.dir).generic_string();
+    if (IEquals(f.rel, "README.txt")) {
+      continue;
+    }
+    f.size = uint64_t(it->file_size(e2));
+    f.mtime = int64_t(it->last_write_time(e2).time_since_epoch().count());
+    scan.bytes += f.size;
+    scan.files.push_back(std::move(f));
+  }
+  std::sort(scan.files.begin(), scan.files.end(),
+            [](const GamedataFile& a, const GamedataFile& b) { return a.rel < b.rel; });
+  const auto stamp = ReadStamp(base_dir / "gamedata.stamp");
+  for (const auto& f : scan.files) {
+    const auto found = stamp.find(f.rel);
+    if (found == stamp.end() || found->second.first != f.size || found->second.second != f.mtime) {
+      scan.fresh.push_back(f.rel);
+    }
+  }
+  return scan;
+}
+
+bool WriteGamedataStamp(const fs::path& base_dir, const GamedataScan& scan) {
+  const fs::path path = base_dir / "gamedata.stamp";
+  const fs::path tmp = base_dir / "gamedata.stamp.tmp";
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) {
+      return false;
+    }
+    out << kStampHeader << "\n";
+    for (const auto& f : scan.files) {
+      out << f.size << "|" << f.mtime << "|" << f.rel << "\n";
+    }
+    if (!out) {
+      return false;
+    }
+  }
+  std::error_code ec;
+  fs::remove(path, ec);
+  fs::rename(tmp, path, ec);
+  return !ec;
+}
+
+}  // namespace daytona::launcher

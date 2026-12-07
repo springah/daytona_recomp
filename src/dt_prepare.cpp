@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -52,11 +53,6 @@ constexpr uint32_t kDaytonaTitleId = 0x58410B1D;
 // unpacked again.
 constexpr const char* kMarkerName = "daytona-prepared.txt";
 constexpr int kFormat = 1;
-
-// Why the step stopped, in words for the player.
-struct Failure : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
 
 void Progress(double fraction, const std::string& text) {
     std::printf("progress %.3f %s\n", std::clamp(fraction, 0.0, 1.0), text.c_str());
@@ -193,7 +189,7 @@ fs::path EntryPath(const Entry& entry, const std::vector<Entry>& entries) {
 // Copies one file out of its block chain. `on_bytes` is told every block.
 template <typename OnBytes>
 void ExtractFile(const fs::path& package, const Entry& entry, const fs::path& destination,
-                 OnBytes on_bytes) {
+                 const std::atomic<bool>* cancel, OnBytes on_bytes) {
     fs::create_directories(destination.parent_path());
     uint64_t remaining = entry.size;
     const uint64_t blocks_to_copy =
@@ -206,6 +202,7 @@ void ExtractFile(const fs::path& package, const Entry& entry, const fs::path& de
     std::array<char, BLOCK_SIZE> chunk{};
     for (uint64_t block_index = 0; block_index < blocks_to_copy; ++block_index) {
         if (remaining == 0) break;
+        if (cancel != nullptr && cancel->load()) throw Cancelled{};
         if (logical_block == END_OF_CHAIN) {
             throw Failure("unexpected end of block chain while extracting " + entry.name);
         }
@@ -227,13 +224,15 @@ void ExtractFile(const fs::path& package, const Entry& entry, const fs::path& de
     if (!output.flush()) throw Failure("could not write " + Utf8(destination) + " (is the disk full?)");
 }
 
-// Which copy game/ was unpacked from: its size and the id in its header.
-struct Identity {
-    uint64_t size = 0;
-    std::string content_id;   // hex
+}  // namespace
 
-    bool operator==(const Identity&) const = default;
-};
+bool LooksLikePackage(const std::filesystem::path& file) {
+    std::array<char, 4> magic{};
+    std::ifstream f(file, std::ios::binary);
+    if (!f.read(magic.data(), magic.size())) return false;
+    const std::string_view text(magic.data(), magic.size());
+    return text == "LIVE" || text == "PIRS" || text == "CON ";
+}
 
 Identity ReadIdentity(const fs::path& package) {
     std::error_code ec;
@@ -279,6 +278,56 @@ Identity ReadIdentity(const fs::path& package) {
     return identity;
 }
 
+void WriteMarker(const fs::path& game, const Identity& identity) {
+    std::ofstream out(game / kMarkerName, std::ios::binary | std::ios::trunc);
+    out << "# Written once the game was unpacked in full (daytona --prepare, or the set-up window).\n"
+        << "format = " << kFormat << "\n"
+        << "package_size = " << identity.size << "\n"
+        << "content_id = " << identity.content_id << "\n";
+    if (!out.flush()) throw Failure("could not write " + Utf8(game / kMarkerName));
+}
+
+size_t UnpackPackage(const fs::path& package, const fs::path& out, const ProgressFn& progress,
+                     const std::atomic<bool>* cancel) {
+    const auto report = [&progress](double fraction, const std::string& text) {
+        if (progress) progress(fraction, text);
+    };
+    const std::vector<Entry> entries = ParseEntries(package);
+    uint64_t total = 0;
+    for (const Entry& entry : entries) {
+        if (!entry.is_directory()) total += entry.size;
+    }
+
+    uint64_t done = 0;
+    size_t extracted = 0;
+    bool root_xex = false;
+    fs::create_directories(out);
+    for (const Entry& entry : entries) {
+        const fs::path relative = EntryPath(entry, entries);
+        const fs::path destination = out / relative;
+        if (entry.is_directory()) {
+            fs::create_directories(destination);
+            continue;
+        }
+        const std::string label = "Unpacking " + relative.generic_string();
+        report(total ? 0.97 * double(done) / double(total) : 0.0, label);
+        uint64_t next_report = done + (16u << 20);
+        ExtractFile(package, entry, destination, cancel, [&](size_t bytes) {
+            done += bytes;
+            if (done >= next_report) {
+                report(0.97 * double(done) / double(total), label);
+                next_report = done + (16u << 20);
+            }
+        });
+        ++extracted;
+        if (entry.name == "default.xex" && entry.parent == ROOT_PARENT) root_xex = true;
+    }
+    if (!root_xex) throw Failure("extracted package did not contain root default.xex");
+    return extracted;
+}
+
+namespace {
+
 // The identity game/ was unpacked from, when it is unpacked in full by this
 // format; nothing otherwise.
 std::optional<Identity> ReadMarker(const fs::path& game) {
@@ -304,15 +353,6 @@ std::optional<Identity> ReadMarker(const fs::path& game) {
     }
     if (format != kFormat || identity.content_id.empty()) return std::nullopt;
     return identity;
-}
-
-void WriteMarker(const fs::path& game, const Identity& identity) {
-    std::ofstream out(game / kMarkerName, std::ios::binary | std::ios::trunc);
-    out << "# Written by daytona --prepare once game/ was unpacked in full.\n"
-        << "format = " << kFormat << "\n"
-        << "package_size = " << identity.size << "\n"
-        << "content_id = " << identity.content_id << "\n";
-    if (!out.flush()) throw Failure("could not write " + Utf8(game / kMarkerName));
 }
 
 // Held for as long as the step runs. The OS lets go of it when the process
@@ -371,43 +411,6 @@ void UseParentConsole() {
 #endif
 }
 
-// Every file and folder of the package into `out`, in file table order, as
-// extract_game.py writes them. Returns how many files it wrote.
-size_t UnpackInto(const fs::path& package, const fs::path& out) {
-    const std::vector<Entry> entries = ParseEntries(package);
-    uint64_t total = 0;
-    for (const Entry& entry : entries) {
-        if (!entry.is_directory()) total += entry.size;
-    }
-
-    uint64_t done = 0;
-    size_t extracted = 0;
-    bool root_xex = false;
-    fs::create_directories(out);
-    for (const Entry& entry : entries) {
-        const fs::path relative = EntryPath(entry, entries);
-        const fs::path destination = out / relative;
-        if (entry.is_directory()) {
-            fs::create_directories(destination);
-            continue;
-        }
-        const std::string label = "Unpacking " + relative.generic_string();
-        Progress(total ? 0.97 * double(done) / double(total) : 0.0, label);
-        uint64_t next_report = done + (16u << 20);
-        ExtractFile(package, entry, destination, [&](size_t bytes) {
-            done += bytes;
-            if (done >= next_report) {
-                Progress(0.97 * double(done) / double(total), label);
-                next_report = done + (16u << 20);
-            }
-        });
-        ++extracted;
-        if (entry.name == "default.xex" && entry.parent == ROOT_PARENT) root_xex = true;
-    }
-    if (!root_xex) throw Failure("extracted package did not contain root default.xex");
-    return extracted;
-}
-
 int Unpack(const fs::path& package, const fs::path& data_root) {
     const fs::path game = data_root / "game";
     const fs::path partial = data_root / "game.partial";
@@ -452,7 +455,7 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
 
     size_t extracted = 0;
     try {
-        extracted = UnpackInto(package, partial);
+        extracted = UnpackPackage(package, partial, &Progress);
         Progress(0.98, "Finishing");
         WriteMarker(partial, identity);
     } catch (...) {

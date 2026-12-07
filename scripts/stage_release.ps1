@@ -432,8 +432,8 @@ try {
         $ph = "Put your $GameName game files here.`n`n" +
               "This folder must hold the extracted contents of your own XBLA content package:`n" +
               "default.xex plus every other file from the package, directly in this folder.`n" +
-              "The easiest way is to drag the package onto extract_game.bat one level up;`n" +
-              "RUN.txt explains. Nothing works until this folder is populated.`n"
+              "The easiest way is to start daytona.exe one level up: its set-up window asks for`n" +
+              "the package and unpacks it here. RUN.txt explains the other ways.`n"
         [System.IO.File]::WriteAllBytes((Join-Path $Stage 'assets\PUT_GAME_FILES_HERE.txt'), [StageUtil]::Crlf([System.Text.Encoding]::ASCII.GetBytes($ph)))
         $expected.Add('assets/PUT_GAME_FILES_HERE.txt')
     }

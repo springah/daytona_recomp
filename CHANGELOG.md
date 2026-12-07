@@ -17,6 +17,30 @@ item says what was and was not tested. There is no Linux / Steam Deck or macOS
 build of this version: those stay on v1.1.10 until it has been built and run
 there.
 
+- **Set-up window: the port takes your game itself** (added to v1.1.11 later the same day; a v1.1.11 zip built
+  before it does not have it). Started with no game to play, `daytona.exe` now opens a
+  set-up window instead of failing: add the XBLA package with a file picker, by dropping it on the window, by
+  typing its path, or by putting it in a `gamedata\` folder next to the executable. A zip / 7z / rar file that
+  holds the package is opened too (with Windows' own `tar.exe`), and a folder the package was already unpacked
+  to is accepted. Install unpacks the game (162 files, about 230 MB) into `assets\` beside the executable (or
+  `<folder>\game` with `--data_root`) and Play starts it in the same run; no Python and no `extract_game.bat`.
+  "Play from where it is" copies nothing and writes the folder to `[Storage] game_path` in `daytona.ini`; if that
+  folder later goes missing, the window opens and says so. Sources are recognised by content, and a
+  `default.xex` other than the one the build was recompiled from is refused (its SHA-1 is baked in at configure
+  time). The window also has the "Check for updates" page. Switches: `--daytona_setup` (open it even with a game
+  in place), `--daytona_setup_source=<path>` (install from that path with no clicks, then play),
+  `--daytona_setup_no_copy` (with the former: play it in place). It is the design the sibling ports use
+  (`src/launcher/`), with the install step written for this game around `daytona --prepare`'s unpacker. Under
+  the native renderer the port draws the window itself before the game exists (`dt_plume::PresentOverlayOnly`);
+  with `--gpu_plugin=xenos` the SDK's presenter draws it. `extract_game.bat`, a hand-filled `assets\` and
+  `daytona --prepare` work as before. Checked on one Windows PC by unattended runs with window captures and
+  logs: no game; a zip by switch, from `gamedata\` with mouse clicks, into an `assets\` that held only the
+  bundle's placeholder file, and with `--data_root` (the unpacked files compared equal to the Python
+  extractor's); play in place and the remembered folder at the next start; a remembered folder that is gone;
+  `--daytona_setup`; `--gpu_plugin=xenos`; `--prepare` twice; a normal start. Not checked: the file and folder
+  pickers, drag and drop, pad navigation, Cancel during an install, a wrong-version executable, a full disk,
+  the Updates page from this window, Linux, macOS (not built there; the pickers and archive opening are
+  Windows-only so far).
 - **Ultrawide: a wider picture, not a stretched one** (native renderer). `aspect_ratio` under `[Graphics]` in
   `daytona.ini`: `16:9` (the default, as on the console), `21:9`, `32:9`, any `width:height`, or a number such as
   `2.37`. It takes effect at the next start. The game keeps a table of display modes and always picks 1920x1080;

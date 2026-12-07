@@ -10,6 +10,8 @@
 #include "dt_plume.h"
 #include "dt_prepare.h"
 #include "dt_shader_dump.h"
+#include "launcher/game_source.h"
+#include "launcher/launcher_dialog.h"
 
 #include "update/self_update.h"
 
@@ -81,6 +83,17 @@ REXCVAR_DEFINE_STRING(data_root, "", "Daytona",
 REXCVAR_DEFINE_BOOL(prepare, false, "Daytona",
                     "Unpack --game into --data_root's game/ folder without a window, then exit");
 REXCVAR_DEFINE_STRING(game, "", "Daytona", "Your Daytona USA XBLA package, for --prepare");
+
+// The set-up window (src/launcher), the same one the sibling ports have. It opens by itself when
+// the game data root holds no default.xex; these are the other ways in.
+REXCVAR_DEFINE_BOOL(daytona_setup, false, "Daytona",
+                    "Open the set-up window at start even when the game is installed");
+REXCVAR_DEFINE_STRING(daytona_setup_source, "", "Daytona",
+                      "Set up from this file or folder with no clicks (your package, a folder or an "
+                      "archive), then play");
+REXCVAR_DEFINE_BOOL(daytona_setup_no_copy, false, "Daytona",
+                    "With --daytona_setup_source: play the game from where it is instead of copying "
+                    "it");
 
 namespace {
 
@@ -170,6 +183,78 @@ std::filesystem::path ResolveIniPath(const std::filesystem::path& exe_dir,
         return {};
     }
     return path.is_absolute() ? path : exe_dir / path;
+}
+
+// [Storage] game_path from daytona.ini: the folder the game is played from when the set-up window
+// was told "Play from where it is". Empty: the port's own folder (assets beside the executable, or
+// --data_root's game/). What OnConfigurePaths made of it is in g_root_source; a remembered folder
+// that is gone is kept in g_missing_game_path for the set-up window to say so.
+std::filesystem::path g_ini_game_path;
+std::filesystem::path g_missing_game_path;
+enum class RootSource { kDefault, kExplicit, kIni };
+RootSource g_root_source = RootSource::kDefault;
+
+// Sets (or adds) one key of a [Section] of the ini and keeps every other line as it was. An empty
+// value writes "key =". False when the file could not be written.
+bool SetIniSectionValue(const std::filesystem::path& ini_path, const std::string& section,
+                        const std::string& key, const std::string& value) {
+    std::vector<std::string> lines;
+    bool crlf = false;
+    {
+        std::ifstream in(ini_path, std::ios::binary);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                crlf = true;
+                line.pop_back();
+            }
+            lines.push_back(std::move(line));
+        }
+    }
+    const std::string wanted_section = Lower(section);
+    const std::string wanted = value.empty() ? key + " =" : key + " = " + value;
+    std::ptrdiff_t key_line = -1;
+    std::ptrdiff_t last_used = -1;   // the section's header or its last non-blank line
+    bool in_section = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const std::string text = Trim(lines[i]);
+        if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
+            in_section = last_used < 0 &&
+                         Lower(Trim(std::string_view(text).substr(1, text.size() - 2))) == wanted_section;
+            if (in_section) last_used = std::ptrdiff_t(i);
+            continue;
+        }
+        if (!in_section || text.empty()) continue;
+        last_used = std::ptrdiff_t(i);
+        if (text.front() == '#' || text.front() == ';') continue;
+        const size_t eq = text.find('=');
+        if (eq != std::string::npos && Lower(Trim(std::string_view(text).substr(0, eq))) == key) {
+            key_line = std::ptrdiff_t(i);
+        }
+    }
+    if (key_line >= 0) {
+        lines[size_t(key_line)] = wanted;
+    } else if (last_used >= 0) {
+        lines.insert(lines.begin() + last_used + 1, wanted);
+    } else {
+        if (!lines.empty() && !lines.back().empty()) lines.emplace_back();
+        lines.push_back("[" + section + "]");
+        lines.push_back(wanted);
+    }
+    std::ofstream out(ini_path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
+    return bool(out.flush());
+}
+
+// What goes after "game_path =": relative to the ini's folder when the game sits under it, else
+// the full path. UTF-8, as LoadDaytonaIni reads it back.
+std::string IniGamePathText(const std::filesystem::path& base_dir, const std::filesystem::path& game) {
+    const auto rel = game.lexically_relative(base_dir);
+    std::filesystem::path shown = game;
+    if (!rel.empty() && *rel.begin() != "..") shown = rel;
+    shown.make_preferred();
+    return rex::path_to_utf8(shown);
 }
 
 void SetCvar(std::string_view name, std::string_view value) {
@@ -316,6 +401,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "cache_path = cache\n"
         << "# Leave empty to use the platform save folder.\n"
         << "user_data_path =\n"
+        << "# Where the game is played from when the set-up window was told \"Play\n"
+        << "# from where it is\". Leave empty for the assets folder beside daytona.exe.\n"
+        << "game_path =\n"
         << "\n"
         << "[Diagnostics]\n"
         << "debug_overlay = false\n"
@@ -555,6 +643,13 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("storage.user_data_path"); it != values.end()) {
         if (auto path = ResolveIniPath(exe_dir, it->second); !path.empty()) {
             paths.user_data_root = path;
+        }
+    }
+    if (auto it = values.find("storage.game_path"); it != values.end()) {
+        // UTF-8 (the set-up window writes it), so not through ResolveIniPath's narrow string.
+        if (const std::string text = Trim(it->second); !text.empty()) {
+            const std::filesystem::path path = rex::to_path(text);
+            g_ini_game_path = path.is_absolute() ? path : exe_dir / path;
         }
     }
 
@@ -1098,15 +1193,7 @@ public:
         // (the replaced files, moved aside) goes first. --update runs here, before any window or runtime exists: a
         // few plain message boxes, then the program ends (the new one was started, or nothing was changed).
         {
-            recomp::update::Config updater;
-            updater.owner = "springah";
-            updater.repo = "daytona_recomp";
-            updater.product = "daytona_recomp";
-            updater.title = "Daytona USA";
-            updater.current_version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
-            updater.asset_prefix = "Daytona-USA-PC-";
-            updater.exe_name = "daytona.exe";
-            updater.keep = {"daytona.ini"};
+            const recomp::update::Config updater = UpdaterConfig();
             const auto exe_dir = rex::filesystem::GetExecutableFolder();
             recomp::update::CleanUp(updater, exe_dir);
             if (REXCVAR_GET(update)) {
@@ -1119,7 +1206,24 @@ public:
         return std::unique_ptr<DaytonaApp>(new DaytonaApp(ctx, "daytona", PPCImageConfig));
     }
 
+    // Which repository and bundle the updater asks about (--update, and the set-up window's
+    // Updates page).
+    static recomp::update::Config UpdaterConfig() {
+        recomp::update::Config updater;
+        updater.owner = "springah";
+        updater.repo = "daytona_recomp";
+        updater.product = "daytona_recomp";
+        updater.title = "Daytona USA";
+        updater.current_version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+        updater.asset_prefix = "Daytona-USA-PC-";
+        updater.exe_name = "daytona.exe";
+        updater.keep = {"daytona.ini"};
+        return updater;
+    }
+
     ~DaytonaApp() override {
+        // The set-up window's frame ticker posts to the UI thread; it goes first.
+        StopSetupFrames();
         // Detach from the renderer BEFORE the overlay members destruct: it
         // holds raw pointers to them (the drawer, and `this` inside the
         // pre-draw hook), and its setters serialize against a present in
@@ -1173,9 +1277,149 @@ protected:
         // executable when no --game_data_root was provided, so the game runs on
         // a plain double-click (no launcher .bat needed), matching the sibling
         // recomps (futari/gh/guwange/sotn). An explicit --game_data_root (cvar
-        // non-empty) still takes precedence.
+        // non-empty) still takes precedence; then the folder daytona.ini
+        // remembers ("Play from where it is" in the set-up window), if it is
+        // still there.
+        if (!paths.game_data_root.empty()) {
+            g_root_source = RootSource::kExplicit;
+        } else if (!g_ini_game_path.empty()) {
+            std::error_code ec;
+            if (std::filesystem::exists(g_ini_game_path, ec)) {
+                paths.game_data_root = g_ini_game_path;
+                g_root_source = RootSource::kIni;
+            } else {
+                g_missing_game_path = g_ini_game_path;
+            }
+        }
         if (paths.game_data_root.empty()) {
             paths.game_data_root = data_root.empty() ? exe_dir / "assets" : data_root / "game";
+        }
+    }
+
+    // UI thread; the window exists, the game has not started. The set-up window (src/launcher, the
+    // one the sibling ports have) decides here. It opens when:
+    //   a) the game data root holds no default.xex (a fresh copy of the port),
+    //   b) --daytona_setup,
+    //   c) --daytona_setup_source=<path> (scripted: installs from that path with no clicks, then
+    //      plays),
+    //   d) the folder daytona.ini's game_path names is gone.
+    // Anything else goes straight into the game, as before. (The siblings also open it for new
+    // files in gamedata\ beside an installed game, which is how they take DLC; this game has none.)
+    std::optional<rex::PathConfig> OnFinalizePaths(
+        const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {
+        namespace launcher = daytona::launcher;
+        const std::filesystem::path exe_dir = rex::filesystem::GetExecutableFolder();
+        const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+        const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
+        const std::string auto_source = REXCVAR_GET(daytona_setup_source);
+        const bool asked = REXCVAR_GET(daytona_setup);
+        const bool game_missing = !g_missing_game_path.empty();
+        const bool have_game = !game_missing && launcher::GameInPlace(defaults.game_data_root);
+        if (have_game && !asked && auto_source.empty()) {
+            return defaults;
+        }
+
+        // Who draws it. With the emulated renderer the SDK has a drawer and a presenter that
+        // repaints by itself. Under the native renderer the app owns the overlay and nothing
+        // presents before the game runs, so this app shows the frames itself (SetupTick).
+        rex::ui::ImGuiDrawer* drawer = imgui_drawer();
+        const bool own_frames = drawer == nullptr && g_native_renderer;
+        if (own_frames) {
+            AttachRendererToWindow();
+            EnsureOverlayStack();
+            drawer = overlay_imgui_.get();
+        }
+        if (drawer == nullptr) {
+            REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; the missing game data is "
+                        "reported the old way");
+            return defaults;
+        }
+
+        launcher::LauncherDialog::Env env;
+        env.exe_dir = exe_dir;
+        env.base_dir = base_dir;
+        // Install puts the game in the port's own folder: the game data root, unless that is a
+        // folder the player chose to play from (never written to).
+        env.assets_dir = g_root_source != RootSource::kIni
+                             ? defaults.game_data_root
+                             : (data_root.empty() ? exe_dir / "assets" : data_root / "game");
+        env.current_root = defaults.game_data_root;
+        env.current_is_in_place = g_root_source == RootSource::kIni;
+        env.missing_game_path = g_missing_game_path;
+        env.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+        env.native_window = window() ? window()->GetNativeWindowHandle() : nullptr;
+        env.gamedata = launcher::ScanGamedata(base_dir);
+#ifdef DAYTONA_XEX_SHA1
+        // The executable this build's code was made from (CMakeLists.txt hashes assets/default.xex).
+        env.images.push_back({"Daytona USA (Xbox Live Arcade)", DAYTONA_XEX_SHA1});
+#endif
+        env.auto_source = rex::to_path(auto_source);
+        env.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
+        env.update = UpdaterConfig();
+        env.pick_font = &PickOverlayFont;
+        env.reason = !auto_source.empty() || asked ? launcher::LauncherDialog::Reason::kAsked
+                     : game_missing                ? launcher::LauncherDialog::Reason::kGameMissing
+                                                   : launcher::LauncherDialog::Reason::kNoGame;
+        REXLOG_WARN("Launcher: set-up window opens ({}; game data root {}; gamedata has {} file(s); "
+                    "drawn by {})",
+                    !auto_source.empty() ? "scripted source"
+                    : game_missing       ? "the folder in daytona.ini game_path is gone"
+                    : asked              ? "asked for"
+                                         : "no default.xex",
+                    rex::path_to_utf8(defaults.game_data_root), env.gamedata.files.size(),
+                    own_frames ? "the native renderer" : "the SDK's presenter");
+        env.on_quit = [this] { RequestQuit("set-up window"); };
+        env.on_remember_game = [ini = overlay_config_path_, base_dir](const std::filesystem::path& game) {
+            std::string text = game.empty() ? std::string() : IniGamePathText(base_dir, game);
+            if (text.find_first_of("#;") != std::string::npos) {
+                REXLOG_WARN("Launcher: '{}' has a # or ; in it, which daytona.ini cannot hold; it is "
+                            "played now but not remembered",
+                            text);
+                text.clear();
+            }
+            if (SetIniSectionValue(ini, "Storage", "game_path", text)) {
+                REXLOG_WARN("Launcher: daytona.ini game_path = {}",
+                            text.empty() ? "(empty: the port's own folder)" : text);
+            } else {
+                REXLOG_WARN("Launcher: daytona.ini could not be updated");
+            }
+        };
+        // Play hands the paths to the SDK. Deferred, so the runtime is constructed outside the
+        // ImGui frame that pressed the button; the game starts in this same process.
+        env.on_play = [this, resume = std::move(resume), defaults,
+                       own_frames](const std::filesystem::path& game_root) {
+            REXLOG_WARN("Launcher: Play; starting the game from {}",
+                        rex::path_to_utf8(game_root.empty() ? defaults.game_data_root : game_root));
+            rex::PathConfig paths = defaults;
+            if (!game_root.empty()) paths.game_data_root = game_root;
+            app_context().CallInUIThreadDeferred([this, resume, paths, own_frames] {
+                // One more frame, now with no dialog on it: the window is cleared while the
+                // game loads, instead of showing the set-up window's last frame.
+                if (own_frames) dt_plume::PresentOverlayOnly();
+                StopSetupFrames();
+                resume(paths);
+            });
+        };
+        if (rex::ui::Window* w = window()) {
+            w->SetTitle("Daytona USA v" DAYTONA_UPDATE_STR(DAYTONA_VERSION) " - set-up");
+        }
+        ArmQuitAfter();
+        if (own_frames) {
+            // The dialog is made by the first tick that gets a frame on screen (the font atlas is
+            // uploaded by a frame with no dialog in it; see dt_plume::PresentOverlayOnly).
+            setup_env_ = std::make_unique<launcher::LauncherDialog::Env>(std::move(env));
+            StartSetupFrames();
+        } else {
+            new launcher::LauncherDialog(drawer, std::move(env));
+        }
+        return std::nullopt;
+    }
+
+    // A file dropped on the window goes into the set-up window's list (one file per event).
+    void OnFileDrop(rex::ui::FileDropEvent& e) override {
+        if (auto* dialog = daytona::launcher::LauncherDialog::instance()) {
+            REXLOG_WARN("Launcher: file dropped: {}", rex::path_to_utf8(e.filename()));
+            dialog->AddSource(e.filename());
         }
     }
 
@@ -1483,13 +1727,9 @@ protected:
         // Here rather than in OnPreSetup because the window does not exist until
         // SetupPresentation has run, and before the first frame because the
         // swapchain is built from whatever handle the renderer has by then.
-        if (rex::ui::Window* w = window()) {
-            dt_plume::SetHostWindow(w->GetNativeWindowHandle());
-            // For `aspect_ratio = auto`: the window as it opened (the monitor's
-            // size when the game starts fullscreen). The game has not run yet,
-            // so this is in place before it first asks for its display mode.
-            dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
-        }
+        // (Already done when the set-up window was shown first: it draws
+        // through the renderer.)
+        AttachRendererToWindow();
 
         // The GPU plugin is loaded by now, so its cvars exist if it has them.
         // Under plume OnPreSetup has already said these keys do nothing.
@@ -1532,11 +1772,8 @@ protected:
         // stack: its own ImGuiDrawer + the renderer's ImmediateDrawer, its own
         // settings dialog, its own binds; dt_plume composites it every present.
         if (imgui_drawer() == nullptr) {
-            overlay_immediate_ = dt_plume::CreateImmediateDrawer();
-            overlay_imgui_ =
-                std::make_unique<rex::ui::ImGuiDrawer>(window(), 64, &AddOverlayFonts);
-            overlay_imgui_->SetImmediateDrawer(overlay_immediate_.get());
-            dt_plume::SetImGuiDrawer(overlay_imgui_.get());
+            // (Already made when the set-up window was shown first.)
+            EnsureOverlayStack();
             // The dialog list is mutated on the RENDER thread (pre-draw hook),
             // never in the key callback: AddDialog/RemoveDialog from the UI
             // thread would race the Draw that iterates the list. The bind just
@@ -1712,9 +1949,16 @@ protected:
             this);
 #endif
 
-        // DT_QUIT_AFTER=<seconds>: quit through RequestQuit after that long.
-        // An unattended run ends by the real quit path instead of being killed,
-        // which is also how that path is checked without a click or a pad.
+        ArmQuitAfter();
+    }
+
+    // DT_QUIT_AFTER=<seconds>: quit through RequestQuit after that long, counted
+    // from the game's start or from the set-up window opening, whichever comes
+    // first. An unattended run ends by the real quit path instead of being
+    // killed, which is also how that path is checked without a click or a pad.
+    void ArmQuitAfter() {
+        if (quit_after_armed_) return;
+        quit_after_armed_ = true;
         if (const char* after = std::getenv("DT_QUIT_AFTER")) {
             if (const int seconds = std::atoi(after); seconds > 0) {
                 SDL_AddTimer(
@@ -1726,6 +1970,84 @@ protected:
                     this);
             }
         }
+    }
+
+    // One window, not two: hand the native renderer this window's handle so it
+    // presents into it (see the note in OnPostSetup). Safe to call twice.
+    void AttachRendererToWindow() {
+        if (rex::ui::Window* w = window()) {
+            dt_plume::SetHostWindow(w->GetNativeWindowHandle());
+            // For `aspect_ratio = auto`: the window as it opened (the monitor's
+            // size when the game starts fullscreen). The game has not run yet,
+            // so this is in place before it first asks for its display mode.
+            dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
+        }
+    }
+
+    // The app-owned overlay stack of the native renderer (see "The overlay" in
+    // OnPostSetup): its own ImGuiDrawer on the renderer's ImmediateDrawer. Made
+    // once, by whichever needs it first: the set-up window or the game's start.
+    void EnsureOverlayStack() {
+        if (overlay_imgui_ != nullptr || imgui_drawer() != nullptr) return;
+        overlay_immediate_ = dt_plume::CreateImmediateDrawer();
+        overlay_imgui_ = std::make_unique<rex::ui::ImGuiDrawer>(window(), 64, &AddOverlayFonts);
+        overlay_imgui_->SetImmediateDrawer(overlay_immediate_.get());
+        dt_plume::SetImGuiDrawer(overlay_imgui_.get());
+    }
+
+    // ── The set-up window's frames under the native renderer ───────────────
+    // The set-up window is an overlay dialog, and the native renderer only
+    // composites the overlay when the guest presents; before the game runs
+    // nothing does. So while it is up, a small thread asks the UI thread for a
+    // frame about sixty times a second and the UI thread shows one
+    // (dt_plume::PresentOverlayOnly). Everything the dialog does therefore
+    // happens on the UI thread, as in the sibling ports, where the SDK's
+    // presenter does this job. (A function that re-posts itself would not do:
+    // the UI loop runs its queue until it is empty and would never get back
+    // to the window's own events.)
+    void StartSetupFrames() {
+        if (setup_frames_thread_.joinable()) return;
+        setup_frames_stop_.store(false);
+        setup_frames_active_ = true;
+        setup_frames_thread_ = std::thread([this] {
+            while (!setup_frames_stop_.load()) {
+                if (!setup_tick_queued_.exchange(true)) {
+                    app_context().CallInUIThreadDeferred([this] {
+                        setup_tick_queued_.store(false);
+                        SetupTick();
+                    });
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            }
+        });
+    }
+
+    // UI thread (or the destructor). After this no tick shows a frame, so the
+    // renderer is the guest's alone from the game's first frame on.
+    void StopSetupFrames() {
+        setup_frames_active_ = false;
+        setup_frames_stop_.store(true);
+        if (setup_frames_thread_.joinable()) setup_frames_thread_.join();
+    }
+
+    // UI thread, one per frame while the set-up window is up.
+    void SetupTick() {
+        if (!setup_frames_active_) return;
+        const bool shown = dt_plume::PresentOverlayOnly();
+        if (setup_env_ == nullptr) return;   // the dialog is up; that was its frame
+        if (shown) {
+            new daytona::launcher::LauncherDialog(overlay_imgui_.get(), std::move(*setup_env_));
+            setup_env_.reset();
+            return;
+        }
+        // No frame yet: a window that has no size so far (X11 maps it late), or no device at
+        // all. Give it five seconds, then start the old way, where the SDK says what is missing.
+        if (++setup_frames_failed_ < 300) return;
+        REXLOG_WARN("Launcher: the native renderer could not show the set-up window; starting "
+                    "without it");
+        auto resume = std::move(setup_env_->on_play);
+        setup_env_.reset();
+        if (resume) resume({});
     }
 
     std::unique_ptr<rex::ui::ImmediateDrawer> OnCreateImmediateDrawer() override {
@@ -1792,6 +2114,16 @@ private:
 #endif
     std::filesystem::path overlay_config_path_;
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;
+    bool quit_after_armed_ = false;
+
+    // The set-up window's frames (StartSetupFrames). setup_env_ holds the dialog's
+    // settings until the first frame is on screen and the dialog is made.
+    std::unique_ptr<daytona::launcher::LauncherDialog::Env> setup_env_;
+    std::thread setup_frames_thread_;
+    std::atomic<bool> setup_frames_stop_{false};
+    std::atomic<bool> setup_tick_queued_{false};
+    bool setup_frames_active_ = false;   // UI thread only
+    int setup_frames_failed_ = 0;
 };
 
 REX_DEFINE_APP(daytona, DaytonaApp::Create)

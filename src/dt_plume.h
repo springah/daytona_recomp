@@ -128,6 +128,15 @@ std::unique_ptr<rex::ui::ImmediateDrawer> CreateImmediateDrawer();
 // would race the Draw that iterates it.
 void SetOverlayPreDraw(std::function<void()> fn);
 
+// One frame of the overlay alone on a cleared window, for the time before the
+// game runs: the set-up window (src/launcher) is an overlay dialog, and with
+// no guest there is no Swap to composite it on. Brings the device, the queue
+// and the swapchain up if they are not (SetHostWindow and SetImGuiDrawer
+// first); the frame target is left for the first guest frame. Call it from
+// one thread at a time and stop before the game starts. False when nothing
+// could be shown (no device, no window yet, no drawer).
+bool PresentOverlayOnly();
+
 void BuildPipelines(const char* reason);
 
 // True when a combination has been discovered that has no pipeline yet.

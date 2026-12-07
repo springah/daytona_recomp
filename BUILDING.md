@@ -49,6 +49,19 @@ without opening a window; `daytona --data_root=<folder>` then plays from there.
 This is RecompLauncher's setup step. Run again, it sees the game is already
 unpacked and stops, even without `--game`.
 
+A player needs none of this: started with no game to play, `daytona` opens a
+set-up window (`src/launcher/`, the same design as the sibling ports) that takes
+the package, a zip / 7z / rar file holding it, or an unpacked folder, and
+installs it into `assets/` beside the executable (`<folder>/game` with
+`--data_root`), or plays an unpacked folder where it is and remembers it as
+`[Storage] game_path` in `daytona.ini`. Files dropped into a `gamedata/` folder
+beside the executable are listed on their own. It only accepts the game this
+build was recompiled from: CMake bakes the SHA-1 of `assets/default.xex` into
+the executable at configure time. `--daytona_setup` opens the window even with
+a game in place; `--daytona_setup_source=<path>` installs from that path with no
+clicks and then plays (`--daytona_setup_no_copy` to play it in place instead).
+Tried on Windows only so far.
+
 The package this tree was prepared against: title/media `XA-2845`, media ID
 `3CA562D4`, 240058368 bytes, sha256
 `db2381451a15a4e537154712213a0309e9ddc33d20bdc03421d80c9939893cef`.
@@ -152,8 +165,9 @@ LD_LIBRARY_PATH="$PWD/thirdparty/rexglue-sdk/out/linux-amd64/Release" \
   out/build/linux-amd64-release/daytona --game_data_root="$PWD/extracted"
 ```
 
-If neither an `assets/` folder beside the exe nor `--game_data_root` is present,
-startup exits with `[ERROR] --game_data_root was not provided.`
+If there is no game in the `assets/` folder beside the exe, no `game_path` in
+`daytona.ini` and no `--game_data_root`, the set-up window opens (see
+[Game files](#game-files)).
 
 `--data_root=<folder>` keeps everything in one folder instead, for launchers
 that keep a game's files with it (RecompLauncher passes its own): `daytona.ini`,

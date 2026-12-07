@@ -10,24 +10,32 @@ ADD YOUR GAME
   Daytona USA is an XBLA title, so there is no disc. What you need is the
   LIVE / STFS content package for the game, copied off your OWN Xbox 360's
   storage (it is a file with no extension and a long hexadecimal name; its
-  first four bytes are the letters LIVE). Then, with Python 3 installed:
+  first four bytes are the letters LIVE).
 
-    Windows:  drag the package onto extract_game.bat
-              (or copy it into this folder and double-click extract_game.bat)
-    Others:   python3 extract_game.py "<path to your package>"
+  Start daytona.exe. With no game beside it, it opens a set-up window:
+    - press "Add a file..." and pick the package, or drop the package on the
+      window, or type its path. A zip / 7z / rar file that holds the package
+      works too, and so does a folder the package was already unpacked to.
+    - or, before you start, put the package in a folder named gamedata next
+      to daytona.exe: it is then listed for you.
+    - press Install. The game (about 230 MB) is unpacked into assets\ next to
+      daytona.exe, and Play starts it. Your own file is only read.
+  For a folder that is already unpacked there is also "Play from where it
+  is": nothing is copied, and daytona.ini remembers the folder ([Storage]
+  game_path). Files are recognised by what they hold, not by their name. A
+  version of the game other than the one this build was made from is refused.
 
-  That unpacks the package into assets\ next to the game executable - the
-  whole package, not just default.xex, because the game streams its data from
-  that folder. If the extractor says the file "is not an Xbox 360 LIVE/STFS
-  package", you pointed it at the wrong file: most likely an already-extracted
-  default.xex rather than the package that contains it.
+  To open the set-up window again later:  daytona.exe --daytona_setup
 
-  Already have the package extracted? Put its contents in assets\ so that
-  assets\default.xex and the rest of the files sit directly inside it.
+  The older ways still work. With Python 3: drag the package onto
+  extract_game.bat (others: python3 extract_game.py "<path to your package>").
+  By hand: put the unpacked package in assets\ so that assets\default.xex and
+  the rest of the files sit directly inside it - the whole package, not just
+  default.xex, because the game streams its data from that folder.
 
 TO PLAY
-  Once assets\ is populated, double-click daytona.exe. It auto-loads the
-  .\assets folder next to it - no launcher and nothing to configure first.
+  Double-click daytona.exe. Once the game is in place it starts straight
+  away; the set-up window only appears when there is no game to play.
 
   The FIRST launch after a reboot is the slow one: expect up to a minute
   before the SEGA logo while the game's files are read for the first time.
@@ -40,7 +48,8 @@ REQUIREMENTS
 macOS AND STEAM DECK / LINUX
   The sections above are written for the Windows zip; the other bundles work
   the same way with these differences:
-  - There is no extract_game.bat. Run the extractor from a terminal:
+  - The set-up window has only been tried on Windows so far; on these systems
+    use the extractor. There is no extract_game.bat: run it from a terminal:
       python3 extract_game.py "<path to your package>"
     (python3 comes with macOS and every Linux distribution, SteamOS included).
   - macOS: the bundle is Daytona.app. The game looks for assets/ next to its

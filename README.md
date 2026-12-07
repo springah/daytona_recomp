@@ -22,9 +22,10 @@ are included: you bring your own copy.
 1. Download the bundle for your system from
    [Releases](https://github.com/springah/daytona_recomp/releases): a Windows
    zip, a Steam Deck / Linux tarball or a macOS app.
-2. Add your own Daytona USA XBLA package. `RUN.txt` in the bundle walks through
-   it; on Windows, drag the package onto `extract_game.bat`.
-3. Start `daytona.exe` (or `run.sh`, or `Daytona.app`).
+2. Start `daytona.exe` (or `run.sh`, or `Daytona.app`).
+3. Add your own Daytona USA XBLA package. On Windows (v1.1.11) a set-up window
+   asks for it and unpacks it. On v1.1.10, run the extractor first; `RUN.txt`
+   in the bundle walks through it.
 
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).

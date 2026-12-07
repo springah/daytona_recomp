@@ -128,6 +128,12 @@ set(DAYTONA_SOURCES
     src/update/self_update.cpp
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
+    # The set-up window (the sibling ports' launcher): first-run install of the player's own game files, inside
+    # daytona.exe. Shown when the game data root holds no default.xex.
+    src/launcher/file_picker.cpp
+    src/launcher/game_source.cpp
+    src/launcher/launcher_dialog.cpp
+    src/launcher/tar_extract.cpp
     src/stubs.cpp
     # Steering wheel: the game's wheel reader, fed from the SDK's wheel (SDL).
     src/dt_wheel.cpp
@@ -256,6 +262,15 @@ endif()
 # Version for the window title (see main.cpp OnPreLaunchModule). Passed unquoted
 # and stringized in-source so it survives both the clang-cl and clang++ drivers.
 target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${PROJECT_VERSION})
+
+# The executable the recompiled code was made from, by its SHA-1: the set-up window installs only that one (any other
+# default.xex would run the wrong code and crash somewhere later). A hash, never the file; a tree configured without
+# assets/default.xex gets no check.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
+    file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex" DAYTONA_XEX_SHA1)
+    target_compile_definitions(daytona PRIVATE DAYTONA_XEX_SHA1="${DAYTONA_XEX_SHA1}")
+    message(STATUS "daytona: the set-up window accepts default.xex ${DAYTONA_XEX_SHA1}")
+endif()
 
 # plume. Linked but inert unless DT_PLUME is set in the environment -- see
 # src/dt_plume.cpp.

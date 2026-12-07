@@ -4135,10 +4135,14 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     return true;
 }
 
-bool EnsureOffscreen() {
-    if (g_offscreen != OffscreenState::kNone) return g_offscreen == OffscreenState::kReady;
-    g_offscreen = OffscreenState::kFailed;   // set to ready only on the way out
-
+// The queue, its command lists and their fences. Made once: by the first guest
+// frame (EnsureOffscreen), or earlier by the set-up window's overlay-only
+// presents (PresentOverlayOnly), which need them and nothing else of the frame.
+bool EnsureQueue() {
+    if (g_queue != nullptr) {
+        return g_cmd != nullptr && g_upload_cmd != nullptr && g_fence != nullptr &&
+               g_upload_fence != nullptr && g_cmd_alt != nullptr && g_fence_alt != nullptr;
+    }
     g_queue = g_device->createCommandQueue(plume::RenderCommandListType::DIRECT);
     // Command lists come from the queue they will run on, not the device.
     g_cmd = g_queue != nullptr ? g_queue->createCommandList() : nullptr;
@@ -4161,6 +4165,14 @@ bool EnsureOffscreen() {
                     g_cmd_alt != nullptr, g_fence_alt != nullptr);
         return false;
     }
+    return true;
+}
+
+bool EnsureOffscreen() {
+    if (g_offscreen != OffscreenState::kNone) return g_offscreen == OffscreenState::kReady;
+    g_offscreen = OffscreenState::kFailed;   // set to ready only on the way out
+
+    if (!EnsureQueue()) return false;
 
     // The size is decided here, once: see "The frame target's size is a
     // setting". A scale the device cannot make targets for steps down rather
@@ -5846,6 +5858,73 @@ void PresentTarget() {
 #ifdef _WIN32
     PumpWindow();
 #endif
+}
+
+// One frame of the overlay alone, on a cleared window: what the set-up window
+// (src/launcher) is drawn with while no game runs, and so no guest Swap drives
+// a present. Deliberately NOT EnsureOffscreen: the frame target's size is
+// decided at the first guest frame (the picture's shape is not known before
+// the game asks for its display mode), so only the queue and the swapchain
+// are brought up here, and the first guest frame finds them made.
+bool PresentOverlayOnlyLocked() {
+    if (!EnsureQueue()) return false;
+    if (!TrySwapchain("set-up window")) return false;
+    // The font atlas, before the acquire: see the warm-up in EndFrame. With no
+    // dialog open Draw is just that upload.
+    if (g_imgui_drawer == nullptr || !BuildImGuiPass()) return false;
+    if (!g_imgui_font_warmed) {
+        rex::ui::AppUIDrawContext warm(kBaseFrameW, kBaseFrameH);
+        g_imgui_drawer->Draw(warm);
+    }
+    if (!EnsureSwapchainSized()) return false;
+    uint32_t swap_index = 0;
+    if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return false;
+    plume::RenderTexture* backbuffer = g_swapchain->getTexture(swap_index);
+    if (backbuffer == nullptr || swap_index >= g_blit_fbs.size() ||
+        g_blit_fbs[swap_index] == nullptr) {
+        return false;
+    }
+
+    g_upload_cmd->begin();
+    const plume::RenderTextureBarrier to_draw(backbuffer, plume::RenderTextureLayout::COLOR_WRITE);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_draw, 1);
+    g_upload_cmd->setFramebuffer(g_blit_fbs[swap_index].get());
+    const float dst_w = float(g_swapchain->getWidth());
+    const float dst_h = float(g_swapchain->getHeight());
+    const plume::RenderViewport vp(0.0f, 0.0f, dst_w, dst_h);
+    const plume::RenderRect sc(0, 0, int32_t(dst_w), int32_t(dst_h));
+    g_upload_cmd->setViewports(&vp, 1);
+    g_upload_cmd->setScissors(&sc, 1);
+    g_upload_cmd->clearColor(0, plume::RenderColor(0.05f, 0.06f, 0.08f, 1.0f));
+    if (g_imgui_predraw) g_imgui_predraw();
+    g_imgui_cmd = g_upload_cmd.get();
+    g_imgui_rt_w = uint32_t(dst_w);
+    g_imgui_rt_h = uint32_t(dst_h);
+    rex::ui::AppUIDrawContext ctx(g_imgui_rt_w, g_imgui_rt_h);
+    g_imgui_drawer->Draw(ctx);
+    g_imgui_cmd = nullptr;
+    const plume::RenderTextureBarrier to_present(backbuffer, plume::RenderTextureLayout::PRESENT);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_present, 1);
+    g_upload_cmd->end();
+
+    const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+    {
+        plume::RenderCommandSemaphore* waits[] = {g_acquire_sem.get()};
+        plume::RenderCommandSemaphore* signals[] = {g_render_sem.get()};
+        g_queue->executeCommandLists(lists, 1, waits, 1, signals, 1, g_upload_fence.get());
+    }
+    g_queue->waitForCommandFence(g_upload_fence.get());
+    {
+        plume::RenderCommandSemaphore* waits[] = {g_render_sem.get()};
+        g_swapchain->present(swap_index, waits, 1);
+    }
+    return true;
+}
+
+bool PresentOverlayOnly() {
+    if (!Init()) return false;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return PresentOverlayOnlyLocked();
 }
 
 // Xenos CompareFunction (xenos.h:677 -- 0 never .. 7 always, bit 0 less, bit 1
