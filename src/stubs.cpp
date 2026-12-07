@@ -1082,8 +1082,36 @@ REX_HOOK_RAW(AudioSubmitRenderFrame) {
 // RawState paths never firing, and concluding "the game never polls input" from
 // that would have been wrong while these three were unhooked -- they are the
 // likelier controller-poll path.
-DT_TRACE_HOOK(sub_82210450, daytona_debug::HookId::kInputGetCapabilities)
-DT_TRACE_HOOK(sub_82210458, daytona_debug::HookId::kInputGetState)
+// XInputGetCapabilities(user, flags, caps). DT_WHEEL_PROBE=1 (dt_wheel_probe.cpp)
+// rewrites user 0's answer into a force-feedback wheel; otherwise a plain trace.
+namespace dt_wheel_probe {
+void AfterGetCapabilities(uint8_t* base, uint32_t user, uint32_t result, uint32_t caps_ea);
+}
+REX_HOOK_RAW(sub_82210450) {
+    uint32_t n = daytona_debug::RecordHook(daytona_debug::HookId::kInputGetCapabilities, ctx);
+    if (ShouldLog(n)) {
+        LogGuestCall("sub_82210450", n, ctx);
+    }
+    const uint32_t user = ctx.r3.u32;
+    const uint32_t caps_ea = ctx.r5.u32;
+    __imp__sub_82210450(ctx, base);
+    dt_wheel_probe::AfterGetCapabilities(base, user, ctx.r3.u32, caps_ea);
+}
+// XInputGetState(user, state). DT_AUTOPILOT=1 (dt_autopilot.cpp) adds its scripted presses to
+// user 0's answer; otherwise a plain trace.
+namespace dt_autopilot {
+void AfterGetState(uint8_t* base, uint32_t user, uint32_t result, uint32_t state_ea);
+}
+REX_HOOK_RAW(sub_82210458) {
+    uint32_t n = daytona_debug::RecordHook(daytona_debug::HookId::kInputGetState, ctx);
+    if (ShouldLog(n)) {
+        LogGuestCall("sub_82210458", n, ctx);
+    }
+    const uint32_t user = ctx.r3.u32;
+    const uint32_t state_ea = ctx.r4.u32;
+    __imp__sub_82210458(ctx, base);
+    dt_autopilot::AfterGetState(base, user, ctx.r3.u32, state_ea);
+}
 DT_TRACE_HOOK(sub_82210468, daytona_debug::HookId::kInputSetState)
 
 // InputGetRawState: XamInputGetState + XamInputRawState + XNotifyGetNext
@@ -1251,6 +1279,34 @@ REX_HOOK_RAW(FrameRender) {
     __imp__sub_8212B828(ctx, base);
     if (log)
         REXLOG_INFO("Daytona FrameRender exit #{} result={:08X}", n, ctx.r3.u32);
+
+    // DT_DUMP_IMAGE=<file> (dev): at FrameRender call DT_DUMP_IMAGE_AT (default 600) write the
+    // game image as it stands in memory, 0x82000000..0x83000000, to that file -- unreadable pages
+    // as zeros, so file offset = address - 0x82000000. For reading the game's constants and data
+    // tables against the recompiled code.
+    static const char* dump_path = std::getenv("DT_DUMP_IMAGE");
+    if (dump_path) {
+        static const uint32_t dump_at = [] {
+            const char* v = std::getenv("DT_DUMP_IMAGE_AT");
+            return v ? static_cast<uint32_t>(std::atoi(v)) : 600u;
+        }();
+        if (n == dump_at) {
+            if (FILE* f = std::fopen(dump_path, "wb")) {
+                static const uint8_t zeros[0x1000] = {};
+                uint32_t readable = 0;
+                for (uint32_t ea = 0x82000000u; ea < 0x83000000u; ea += 0x1000) {
+                    const bool ok = dt_guest_mem::Readable(ea, 0x1000);
+                    std::fwrite(ok ? base + ea : zeros, 1, 0x1000, f);
+                    readable += ok ? 1 : 0;
+                }
+                std::fclose(f);
+                REXLOG_WARN("DT_DUMP_IMAGE: wrote 0x82000000..0x83000000 to {} at FrameRender #{} "
+                            "({} of 4096 pages readable)", dump_path, n, readable);
+            } else {
+                REXLOG_WARN("DT_DUMP_IMAGE: cannot write {}", dump_path);
+            }
+        }
+    }
 }
 
 // SceneRender (sub_8212B3C8): game code -- checks render-object dirty flags, then

@@ -39,3 +39,8 @@ Ben Vanik and Xenia project contributors), pinned here as a submodule at a
 tagged release. plume (`thirdparty/plume`, MIT) and smol-v (`thirdparty/smol-v`)
 are likewise separate projects. The full set of licences that ships with a
 binary bundle is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+The settings overlay's font, embedded in the executable as `src/dt_overlay_font.h`,
+is a Latin subset of **Roboto Medium** (Copyright 2011 Google Inc.), licensed
+**Apache-2.0** (`dist/Roboto.LICENSE`, reproduced in `THIRD-PARTY-NOTICES.txt`);
+`scripts/make_overlay_font.sh` regenerates it from Dear ImGui's copy of the font.

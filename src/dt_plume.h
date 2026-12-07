@@ -153,6 +153,11 @@ void ForceDisable();
 // Values above what the renderer or the device can make are stepped down.
 void SetInternalResolutionScale(uint32_t scale);
 
+// daytona.ini's [Display] vsync for the native renderer. On (the default) shows
+// the picture without tearing and without waiting for the screen; off allows
+// tearing. Windows (D3D12) only so far. Read once, when the swapchain is made.
+void SetVsync(bool on);
+
 // Create the swapchain if it does not exist yet. Safe and cheap to call every
 // guest Swap; returns immediately once there is one.
 //

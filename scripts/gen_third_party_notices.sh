@@ -32,7 +32,9 @@ COMPONENTS_AFTER_SDK=(
   "plume (render interface behind the native renderer)|MIT|https://github.com/renderbag/plume|thirdparty/plume/LICENSE"
   "smol-v (SPIR-V compression, Vulkan path)|MIT / public domain|https://github.com/aras-p/smol-v|thirdparty/smol-v/license.txt"
 )
-COMPONENTS_AT_END=()
+COMPONENTS_AT_END=(
+  "Roboto Medium (font, settings overlay; Latin subset embedded in the executable)|Apache-2.0|https://github.com/googlefonts/roboto|dist/Roboto.LICENSE"
+)
 # ===================== END OF PER-GAME BLOCK =================================
 
 SDK="${SDK:-thirdparty/rexglue-sdk}"

@@ -1,5 +1,6 @@
 #include "dt_plume.h"
 
+#include "dt_aspect.h"
 #include "dt_blit_blobs.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_blobs.h"
@@ -973,6 +974,35 @@ static std::atomic<uint32_t> g_internal_scale_request{1};
 
 void SetInternalResolutionScale(uint32_t scale) {
     g_internal_scale_request.store(std::max(scale, 1u));
+}
+
+// daytona.ini's [Display] vsync, as the native renderer understands it.
+//
+// On (the default): the picture is shown without tearing. On D3D12 that is a
+// present with sync interval 0 and WITHOUT the allow-tearing flag: the
+// compositor shows the newest whole frame at each refresh and the call does not
+// wait for one. Not a sync-interval-1 present: the game paces itself at 60, and
+// a second wait on top of that is what made futari run slow with V-Sync on
+// (futari_recomp issue #8, fixed the same way in v1.5.9).
+// Off: the old behaviour, a present that may tear. Lowest latency, and the
+// right choice on a variable-refresh monitor.
+//
+// D3D12 only for now. On Vulkan plume's vsync is FIFO, which waits, and the
+// Deck's compositor does not tear in either mode; Metal is untested. Those two
+// keep presenting as they did.
+static std::atomic<bool> g_vsync_request{true};
+
+void SetVsync(bool on) {
+    g_vsync_request.store(on);
+}
+
+static bool TearFreePresent() {
+    static const bool on = [] {
+        bool want = g_vsync_request.load();
+        if (const char* v = std::getenv("DT_PLUME_VSYNC")) want = std::atoi(v) != 0;
+        return want && std::string_view(g_backend) == "D3D12";
+    }();
+    return on;
 }
 
 bool Enabled() {
@@ -2265,8 +2295,10 @@ constexpr uint32_t kBaseFrameH = 720;
 // here (positions arrive in screen space with w patched to 1.0), so a wider
 // target would only stretch that picture; the present blit keeps it 16:9 and
 // bars the rest of a wider window. A wider VIEW has to come from the guest's
-// projection. Whether the guest also discards what falls outside 16:9 is not
-// measured; DT_PLUME_MESHDUMP's per-draw bounding boxes would say.
+// projection, and since 2026-12-07 it can: dt_aspect.cpp gives the game a wider
+// display mode (daytona.ini aspect_ratio), its vertices are then 0..1 of that
+// wider screen, and the target here is widened to match (frame_width in
+// EnsureOffscreen) and presented at that shape.
 //
 // A whole multiple, and not the window's size, for two reasons: 1280 * N * 4 is
 // a multiple of 256 bytes for every N, which is the row pitch D3D12 demands of
@@ -3900,7 +3932,11 @@ bool TrySwapchain(const char* reason) {
 
     // maxFrameLatency must be at least 1: the swapchain is created with the
     // waitable-object flag and SetMaximumFrameLatency(0) is invalid.
-    plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, 2, false, 2);
+    // The fourth argument is plume's "present wait". Nothing here ever calls
+    // wait(); on D3D12 its one other effect is that a vsync-enabled present uses
+    // sync interval 0, which is the tear-free, no-wait present SetVsync wants.
+    const bool tear_free = TearFreePresent();
+    plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, 2, tear_free, 2);
     auto chain = g_queue->createSwapChain(sc);
     // A Vulkan swapchain is BORN empty: plume's ctor only creates the surface,
     // and the VkSwapchainKHR (and the width/height isEmpty() checks) appear on
@@ -3937,10 +3973,12 @@ bool TrySwapchain(const char* reason) {
     // because presenting was a 1:1 copy -- which is why the renderer made its
     // own window at exactly 1280x720, why the ini's `resolution` never did
     // anything, and why going fullscreen froze the picture. The blit scales.
-    g_swapchain->setVsyncEnabled(false);
+    g_swapchain->setVsyncEnabled(tear_free);
     RebuildSwapchainTargets();
-    REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, 2 buffers, vsync off",
-                reason, g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h);
+    REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, 2 buffers, {}",
+                reason, g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h,
+                tear_free ? "tear-free present (vsync on, no wait)"
+                          : "present may tear (vsync off)");
     return true;
 }
 
@@ -4030,8 +4068,14 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     // where the viewport is not, and the arithmetic stays somewhere readable.
     const float dst_w = float(g_swapchain->getWidth());
     const float dst_h = float(g_swapchain->getHeight());
-    const float scale = std::min(dst_w / float(g_frame_w), dst_h / float(g_frame_h));
-    const float w = float(g_frame_w) * scale;
+    // The frame's SHAPE on screen is 16:9 unless the game was given a wider display mode
+    // (DT_ASPECT, dt_aspect.cpp): its vertices are still 0..1 of the screen, so the same target
+    // then holds a wider picture and is shown that wide. (The target is widened to match, to the
+    // nearest 64 pixels: see frame_width in EnsureOffscreen.)
+    const float wanted_aspect = dt_aspect::Wanted();
+    const float shape_w = wanted_aspect > 0.0f ? float(g_frame_h) * wanted_aspect : float(g_frame_w);
+    const float scale = std::min(dst_w / shape_w, dst_h / float(g_frame_h));
+    const float w = shape_w * scale;
     const float h = float(g_frame_h) * scale;
     const float x = (dst_w - w) * 0.5f;
     const float y = (dst_h - h) * 0.5f;
@@ -4129,9 +4173,20 @@ bool EnsureOffscreen() {
     }
     uint32_t scale = asked;
     const uint64_t max_size = g_device->getCapabilities().maxTextureSize;
-    while (scale > 1 && max_size != 0 && uint64_t(kBaseFrameW) * scale > max_size) --scale;
+    // A wider display mode (dt_aspect.cpp) gets a wider target, so the extra view is extra
+    // pixels and not the same columns stretched. Whole multiples of 64 only: that keeps a row
+    // a multiple of the 256 bytes the readback copy needs (see the readback buffer below). The
+    // present blit shows the frame at the exact shape asked for, so the rounding is a scale of
+    // at most a couple of percent across.
+    const float wide_aspect = dt_aspect::Wanted();
+    auto frame_width = [wide_aspect](uint32_t s) {
+        if (wide_aspect <= 0.0f) return kBaseFrameW * s;
+        const float exact = float(kBaseFrameH * s) * wide_aspect;
+        return std::max(kBaseFrameW * s, uint32_t(exact / 64.0f + 0.5f) * 64u);
+    };
+    while (scale > 1 && max_size != 0 && uint64_t(frame_width(scale)) > max_size) --scale;
     for (;; --scale) {
-        g_frame_w = kBaseFrameW * scale;
+        g_frame_w = frame_width(scale);
         g_frame_h = kBaseFrameH * scale;
         g_color_target = g_device->createTexture(
             plume::RenderTextureDesc::ColorTarget(g_frame_w, g_frame_h, kRenderTargetFormat));
@@ -4174,9 +4229,14 @@ bool EnsureOffscreen() {
 
     // 1280 * 4 = 5120 bytes/row, already a multiple of the 256 bytes D3D12
     // requires of a texture->buffer copy footprint, and so is every whole
-    // multiple of it -- which is all g_frame_w can be. A width that is not
-    // would need a padded pitch here and an unpadding read below.
+    // multiple of it; a widened frame is a multiple of 64 pixels for the same
+    // reason (frame_width above). A width that is not would need a padded
+    // pitch here and an unpadding read below.
     static_assert((kBaseFrameW * 4) % 256 == 0, "frame width needs a padded readback pitch");
+    if ((uint64_t(g_frame_w) * 4) % 256 != 0) {
+        REXLOG_WARN("plume: frame width {} is not a multiple of 64; the readback pitch would be wrong", g_frame_w);
+        return false;
+    }
     g_readback = g_device->createBuffer(
         plume::RenderBufferDesc::ReadbackBuffer(uint64_t(g_frame_w) * g_frame_h * 4));
     if (g_readback == nullptr) {
@@ -4590,6 +4650,320 @@ void MeshDumpDraw(const Combo& c, const Created& s, uint32_t start_vertex,
     }
 }
 
+// ── A wide screen: fill the sides of the menus ───────────────────────────────
+// With aspect_ratio wider than 16:9 (dt_aspect) the game draws a wider 3D view,
+// but its 2D screens are authored for 1920x1080 and sit in a 16:9 block in the
+// middle. Beside that block there is whatever was behind it: black on the
+// title, the attract scene on the Main Menu, and checkered strips that start at
+// the block's left edge and stop short of the screen's right edge.
+//
+// The 2D screens are built from two kinds of piece, both plain 4-vertex strips
+// in pixels of a <wide>x1080 screen, and each has an obvious continuation:
+//
+//   * ROWS OF TILES (the scrolling checkered strips): several quads of one
+//     texture, one size and one height, side by side. Continue the row with
+//     more copies of its end tile until the screen's edge.
+//   * PANELS that reach the block's edge (the title's white panel and colour
+//     bands, the black bars, Mission Select's blue and red halves): continue the
+//     panel's own edge column to the screen's edge. For a flat or banded panel
+//     that IS the panel, wider; nothing is stretched.
+//
+// Both are done by adding vertices to the game's own draw: same texture, same
+// shader, same blend state, same place in the draw order, so fades and anything
+// drawn on top behave as they do in the middle. A new vertex is a copy of one of
+// the quad's own (every stream, so colour and texture coordinates come along)
+// with a new x; for a panel its float attributes are taken half a pixel inside
+// the edge, which is what the panel's own first pixel column samples.
+//
+// A row is only known once all of it has been drawn, so the row's length and
+// direction come from the PREVIOUS frame: rows are the same from one frame to
+// the next (they scroll, they do not change length), and a row that is new this
+// frame gets its extra tiles one frame late.
+//
+// dev: DT_ASPECT_FILL=0 turns all of this off.
+struct FillRun {
+    uint32_t n = 0;
+    bool ascending = true;   // drawn left to right
+};
+struct FillKeyState {
+    std::vector<FillRun> prev, cur;
+    float last_x0 = 0.0f, last_x1 = 0.0f;
+    uint32_t frame = UINT32_MAX;
+};
+std::unordered_map<uint64_t, FillKeyState> g_fill_rows;
+struct FillSeen {
+    uint32_t frame = UINT32_MAX;    // the last frame this panel was drawn in
+    uint32_t before = UINT32_MAX;   // and the one before that
+};
+std::unordered_map<uint64_t, FillSeen> g_fill_panel_seen;
+uint64_t g_fill_tiles = 0;    // extra quads added, for the log
+uint64_t g_fill_panels = 0;
+
+uint32_t FloatComponents(uint32_t format) {
+    switch (format) {
+        case 36: return 1;   // k_32_FLOAT
+        case 37: return 2;   // k_32_32_FLOAT
+        case 57: return 3;   // k_32_32_32_FLOAT
+        case 38: return 4;   // k_32_32_32_32_FLOAT
+        default: return 0;
+    }
+}
+
+// `slot_bytes` holds one 4-vertex strip, one entry per vertex stream. Returns the
+// number of vertices to draw: 4 when nothing was added.
+uint32_t FillWideSides(const Combo& c, std::vector<std::vector<uint8_t>>& slot_bytes,
+                       const uint8_t* base) {
+    static const bool enabled = [] {
+        const char* v = std::getenv("DT_ASPECT_FILL");
+        return v == nullptr || *v != '0';
+    }();
+    if (!enabled || dt_aspect::Wanted() <= 0.0f) return 4;
+    if (slot_bytes.empty() || slot_bytes.size() != c.slots.size()) return 4;
+
+    // Is this the 2D transform? clip = x*c72 + y*c73 + z*c74 + c75 with x and y
+    // each feeding one axis only and the screen's left edge at x = 0. Then the
+    // screen is 2*c75.w/c72.x wide and 2*c75.w/|c73.y| high, in the units the
+    // vertices are in.
+    const auto& k = g_vs_constants;
+    if (k[72][1] != 0.0f || k[72][2] != 0.0f || k[72][3] != 0.0f || k[73][0] != 0.0f ||
+        k[73][2] != 0.0f || k[73][3] != 0.0f || !(k[72][0] > 0.0f) || k[73][1] == 0.0f ||
+        !(k[75][3] > 0.0f) || std::fabs(k[75][0] + k[75][3]) > 0.001f * k[75][3]) {
+        return 4;
+    }
+    const float screen_w = 2.0f * k[75][3] / k[72][0];
+    const float screen_h = 2.0f * k[75][3] / std::fabs(k[73][1]);
+    if (!(screen_h > 100.0f) || screen_w / screen_h < 16.0f / 9.0f + 0.01f) return 4;
+    const float block_left = (screen_w - screen_h * 16.0f / 9.0f) * 0.5f;
+    const float block_right = screen_w - block_left;
+
+    int pos_off = -1;
+    for (const auto& a : c.attributes) {
+        if (a.fetch_const == c.slot_consts[0] && a.usage == 0 && a.usage_index == 0 &&
+            a.format == 57) {
+            pos_off = int(a.offset);
+        }
+    }
+    if (pos_off < 0) return 4;
+    for (size_t sl = 0; sl < slot_bytes.size(); ++sl) {
+        if (slot_bytes[sl].size() != size_t(4) * c.slots[sl].stride) return 4;
+    }
+    const uint32_t stride0 = c.slots[0].stride;
+    if (size_t(pos_off) + 12 > stride0) return 4;
+
+    // An upright rectangle lying in the screen plane, one vertex per corner.
+    float p[4][3];
+    for (uint32_t v = 0; v < 4; ++v) {
+        std::memcpy(p[v], slot_bytes[0].data() + size_t(v) * stride0 + size_t(pos_off), 12);
+        if (p[v][2] != 0.0f) return 4;
+    }
+    const float x0 = std::min(std::min(p[0][0], p[1][0]), std::min(p[2][0], p[3][0]));
+    const float x1 = std::max(std::max(p[0][0], p[1][0]), std::max(p[2][0], p[3][0]));
+    const float y0 = std::min(std::min(p[0][1], p[1][1]), std::min(p[2][1], p[3][1]));
+    const float y1 = std::max(std::max(p[0][1], p[1][1]), std::max(p[2][1], p[3][1]));
+    const float width = x1 - x0;
+    if (!(width > 1.0f) || !(y1 - y0 > 0.5f)) return 4;
+    bool right[4], low[4];
+    uint32_t corners = 0;
+    for (uint32_t v = 0; v < 4; ++v) {
+        const bool on_left = std::fabs(p[v][0] - x0) < 0.01f;
+        const bool on_right = std::fabs(p[v][0] - x1) < 0.01f;
+        const bool on_top = std::fabs(p[v][1] - y0) < 0.01f;
+        const bool on_bottom = std::fabs(p[v][1] - y1) < 0.01f;
+        if (on_left == on_right || on_top == on_bottom) return 4;
+        right[v] = on_right;
+        low[v] = on_bottom;
+        corners |= 1u << ((on_right ? 1u : 0u) | (on_bottom ? 2u : 0u));
+    }
+    if (corners != 0xFu) return 4;
+    uint32_t across[4];   // the vertex at the other end of this vertex's row
+    for (uint32_t v = 0; v < 4; ++v) {
+        for (uint32_t o = 0; o < 4; ++o) {
+            if (low[o] == low[v] && right[o] != right[v]) across[v] = o;
+        }
+    }
+
+    // What to add: each entry is one more quad.
+    struct Extra {
+        float left, right;
+        int edge;   // 0: a copy of the quad; 1: its left edge column; 2: its right edge column;
+                    // 3: a mirrored copy
+    };
+    Extra extras[24];
+    uint32_t extra_count = 0;
+    auto add = [&](float left, float right_x, int edge) {
+        if (extra_count < 24) extras[extra_count++] = Extra{left, right_x, edge};
+    };
+
+    // Rows of tiles. Keyed by texture, height and width; runs within a key are
+    // told apart by the order they are drawn in (Mission Select draws a blue row
+    // and a red row from one texture, one after the other).
+    bool in_row = false;
+    {
+        const DecodedTexture t0 = ReadTextureFetchConstant(0, base);
+        uint64_t key = t0.valid ? t0.base_address : 0u;
+        key = key * 1000003ull + uint64_t(std::llround(double(y0) * 4.0) + 100000);
+        key = key * 1000003ull + uint64_t(std::llround(double(y1) * 4.0) + 100000);
+        key = key * 1000003ull + uint64_t(std::llround(double(width) * 4.0));
+        if (g_fill_rows.size() > 4096) g_fill_rows.clear();
+        FillKeyState& st = g_fill_rows[key];
+        if (st.frame != g_frame_index) {
+            st.prev = std::move(st.cur);
+            st.cur.clear();
+            st.frame = g_frame_index;
+        }
+        const bool after = !st.cur.empty() && std::fabs(x0 - st.last_x1) < 0.75f;
+        const bool before = !st.cur.empty() && std::fabs(x1 - st.last_x0) < 0.75f;
+        uint32_t index = 0;
+        if (after || before) {
+            index = st.cur.back().n++;
+            st.cur.back().ascending = after;
+        } else {
+            st.cur.push_back(FillRun{1, true});
+        }
+        st.last_x0 = x0;
+        st.last_x1 = x1;
+        const size_t run = st.cur.size() - 1;
+        if (run < st.prev.size() && st.prev[run].n >= 2) {
+            in_row = true;
+            const FillRun& was = st.prev[run];
+            const bool first = index == 0, last = index == was.n - 1;
+            const bool leftmost = was.ascending ? first : last;
+            const bool rightmost = was.ascending ? last : first;
+            if (leftmost && x0 <= block_left + 1.0f) {
+                for (float x = x0; x > 0.0f; x -= width) add(x - width, x, 0);
+            }
+            if (rightmost && x1 >= block_right - 1.0f) {
+                for (float x = x1; x < screen_w; x += width) add(x, x + width, 0);
+            }
+            g_fill_tiles += extra_count;
+        }
+    }
+
+    // Panels: a piece that starts inside the block and reaches its edge, and is
+    // either wide enough to be a background or as tall as the screen (the
+    // loading picture's checkered side panels). Continued by copies of itself,
+    // every other one mirrored, so each joins the last without a seam: a flat
+    // or banded panel just gets wider, and one with a picture on it (the Main
+    // Menu's orange panel) repeats its own edge outwards.
+    // dev: DT_ASPECT_FILL=smear continues the panel's edge column instead.
+    static const bool smear = [] {
+        const char* v = std::getenv("DT_ASPECT_FILL");
+        return v != nullptr && *v == 's';
+    }();
+    //
+    // Only a panel that was at this same place across in the last frame or two. A
+    // piece that is MOVING across the screen (the ROLLING START banner) needs
+    // nothing: nothing clips it at the block's edge, so it slides on through the
+    // side to the real edge by itself, and a mirrored copy of it read "ORROLLING".
+    bool settled = false;
+    if (!in_row) {
+        const DecodedTexture t0 = ReadTextureFetchConstant(0, base);
+        uint64_t key = t0.valid ? t0.base_address : 0u;
+        key = key * 1000003ull + uint64_t(std::llround(double(x0) * 4.0) + 100000);
+        key = key * 1000003ull + uint64_t(std::llround(double(x1) * 4.0) + 100000);
+        if (g_fill_panel_seen.size() > 4096) g_fill_panel_seen.clear();
+        FillSeen& seen = g_fill_panel_seen[key];
+        if (seen.frame != g_frame_index) {
+            seen.before = seen.frame;
+            seen.frame = g_frame_index;
+        }
+        settled = seen.before != UINT32_MAX && g_frame_index - seen.before <= 3u;
+    }
+    const bool full_height = y0 <= 1.0f && y1 >= screen_h - 1.0f;
+    if (settled && (width >= screen_h * 0.4f || full_height)) {
+        if (x0 <= block_left + 1.0f && x1 > block_left + 1.0f && x0 > 0.5f) {
+            if (smear) {
+                add(0.0f, x0, 1);
+            } else {
+                uint32_t n = 0;
+                for (float x = x0; x > 0.0f; x -= width, ++n) add(x - width, x, (n & 1u) ? 0 : 3);
+            }
+            ++g_fill_panels;
+        }
+        if (x1 >= block_right - 1.0f && x0 < block_right - 1.0f && x1 < screen_w - 0.5f) {
+            if (smear) {
+                add(x1, screen_w, 2);
+            } else {
+                uint32_t n = 0;
+                for (float x = x1; x < screen_w; x += width, ++n) add(x, x + width, (n & 1u) ? 0 : 3);
+            }
+            ++g_fill_panels;
+        }
+    }
+    if (extra_count == 0) return 4;
+
+    static bool said = false;
+    if (!said) {
+        said = true;
+        REXLOG_WARN("plume: wide screen -- the 2D screens are {:.0f}x{:.0f} with the 16:9 block at "
+                    "x {:.0f}..{:.0f}; rows of tiles and edge panels are continued to the "
+                    "screen's edges (DT_ASPECT_FILL=0 turns that off)",
+                    screen_w, screen_h, block_left, block_right);
+    }
+
+    // One new vertex in every stream: a copy of vertex `from`, its float
+    // attributes moved `t` of the way towards vertex `to`, at x.
+    const float inset = 0.5f / width;
+    auto put_vertex = [&](uint32_t from, uint32_t to, float t, float x) {
+        for (size_t sl = 0; sl < slot_bytes.size(); ++sl) {
+            const uint32_t stride = c.slots[sl].stride;
+            std::vector<uint8_t>& bytes = slot_bytes[sl];
+            const size_t at = bytes.size();
+            bytes.resize(at + stride);
+            std::memcpy(bytes.data() + at, bytes.data() + size_t(from) * stride, stride);
+            if (t > 0.0f) {
+                for (const auto& a : c.attributes) {
+                    const uint32_t comps = FloatComponents(a.format);
+                    if (a.fetch_const != c.slot_consts[sl] || comps == 0 ||
+                        size_t(a.offset) + comps * 4u > stride) {
+                        continue;
+                    }
+                    for (uint32_t i = 0; i < comps; ++i) {
+                        float fa, fb;
+                        std::memcpy(&fa, bytes.data() + size_t(from) * stride + a.offset + i * 4u, 4);
+                        std::memcpy(&fb, bytes.data() + size_t(to) * stride + a.offset + i * 4u, 4);
+                        const float f = fa + (fb - fa) * t;
+                        std::memcpy(bytes.data() + at + a.offset + i * 4u, &f, 4);
+                    }
+                }
+            }
+            if (sl == 0) std::memcpy(bytes.data() + at + size_t(pos_off), &x, 4);
+        }
+    };
+    // The quad's vertex `v`, for the extra quad `e`.
+    auto put_corner = [&](const Extra& e, uint32_t v) {
+        const float x = right[v] ? e.right : e.left;
+        if (e.edge == 0) {
+            put_vertex(v, v, 0.0f, x);
+            return;
+        }
+        if (e.edge == 3) {
+            put_vertex(across[v], across[v], 0.0f, x);
+            return;
+        }
+        const uint32_t on_left = right[v] ? across[v] : v;
+        const uint32_t on_right = right[v] ? v : across[v];
+        if (e.edge == 1) put_vertex(on_left, on_right, inset, x);
+        else put_vertex(on_right, on_left, inset, x);
+    };
+    uint32_t count = 4;
+    for (uint32_t i = 0; i < extra_count; ++i) {
+        // Two repeated vertices join the strips with triangles of no area, and
+        // six vertices later the winding is the same way round again.
+        for (size_t sl = 0; sl < slot_bytes.size(); ++sl) {
+            const uint32_t stride = c.slots[sl].stride;
+            std::vector<uint8_t>& bytes = slot_bytes[sl];
+            const size_t at = bytes.size();
+            bytes.resize(at + stride);
+            std::memcpy(bytes.data() + at, bytes.data() + at - stride, stride);
+        }
+        put_corner(extras[i], 0);
+        for (uint32_t v = 0; v < 4; ++v) put_corner(extras[i], v);
+        count += 6;
+    }
+    return count;
+}
+
 void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t vertex_count,
                    const uint8_t* base) {
     ScopedMs timer(g_ms_record);
@@ -4642,8 +5016,9 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     std::vector<std::unique_ptr<plume::RenderBuffer>> vbs;
     std::vector<plume::RenderVertexBufferView> views;
     uint32_t first_src_ea = 0;
+    std::vector<std::vector<uint8_t>> slot_bytes(c.slots.size());
     for (uint32_t sl = 0; sl < c.slots.size(); ++sl) {
-        std::vector<uint8_t> bytes;
+        std::vector<uint8_t>& bytes = slot_bytes[sl];
         uint32_t src_ea = 0;
         bool built = false;
         {
@@ -4708,6 +5083,15 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
                 }
             }
         }
+    }
+    // A wide screen's menus: more tiles and wider panels, as more vertices of
+    // this same draw (FillWideSides, above).
+    uint32_t draw_vertices = vertex_count;
+    if (c.topology == 6 && vertex_count == 4) {
+        draw_vertices = FillWideSides(c, slot_bytes, base);
+    }
+    for (uint32_t sl = 0; sl < c.slots.size(); ++sl) {
+        const std::vector<uint8_t>& bytes = slot_bytes[sl];
         Step("createBuffer(vertex)");
         ProfMs prof_vbuf(g_ms_p_vbuf);
         // The GPU reads these bytes when the frame is submitted, not now, so
@@ -4881,7 +5265,7 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     g_cmd->setVertexBuffers(0, views.data(), uint32_t(views.size()), c.slots.data());
     if (is_direct) {
         Step("drawInstanced");
-        g_cmd->drawInstanced(vertex_count, 1, 0, 0);
+        g_cmd->drawInstanced(draw_vertices, 1, 0, 0);
     } else {
         const plume::RenderIndexBufferView ibv(
             ib->at(0), index_count * uint32_t(sizeof(uint16_t)), plume::RenderFormat::R16_UINT);
@@ -5037,7 +5421,33 @@ void EndFrame(bool present) {
     // since the CPU cannot read pixels the GPU has not drawn, that is what made
     // the per-frame GPU block unavoidable. With the writeback off, nothing
     // outside these diagnostics wants the frame CPU-side.
-    const bool report = (g_capture_resolve && g_guest_writeback) || g_meshdump_want_bmp ||
+    // DT_PLUME_DUMPSEQ=<seconds>:<count>[:<dir>] -- from <seconds> after the first frame, write
+    // <count> frames IN A ROW as BMPs (seq_NNN_fFFFFFF.bmp in <dir>, default the working
+    // directory). For "does the picture flicker": a still view whose consecutive frames differ
+    // is a fault in the drawing; one whose frames are identical and still flickers on screen is a
+    // fault in the present. Two frames are closed per displayed frame (the mid-frame resolve and
+    // the swap), so compare frame n with n+2.
+    static const struct SeqDump {
+        double at = 0.0;
+        uint32_t count = 0;
+        std::string dir = ".";
+        SeqDump() {
+            if (const char* v = std::getenv("DT_PLUME_DUMPSEQ")) {
+                char buf[512] = {};
+                int n = 0;
+                if (std::sscanf(v, "%lf:%d:%511s", &at, &n, buf) >= 2 && n > 0) {
+                    count = uint32_t(std::min(n, 240));
+                    if (buf[0]) dir = buf;
+                }
+            }
+        }
+    } seq_dump;
+    static const auto seq_t0 = std::chrono::steady_clock::now();
+    static uint32_t seq_written = 0;
+    const bool seq_now = seq_written < seq_dump.count &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - seq_t0).count() >= seq_dump.at;
+
+    const bool report = (g_capture_resolve && g_guest_writeback) || g_meshdump_want_bmp || seq_now ||
         g_frame_index <= kReportedFrames || (g_frame_index % kReportInterval) == 0;
 
     // (The swapchain retry used to live here. It is in the guest Swap hook
@@ -5207,6 +5617,10 @@ void EndFrame(bool present) {
         const char* path = nullptr;
         if (want != nullptr && g_frame_index == uint32_t(std::atoi(want))) {
             path = "plume_frame.bmp";
+        } else if (seq_now) {
+            std::snprintf(mesh_bmp, sizeof(mesh_bmp), "%s/seq_%03u_f%06u.bmp", seq_dump.dir.c_str(),
+                          seq_written++, g_frame_index);
+            path = mesh_bmp;
         } else if (g_meshdump_want_bmp) {
             std::snprintf(mesh_bmp, sizeof(mesh_bmp), "%s/mesh_%06u.bmp", g_meshdump_dir,
                           g_frame_index);
@@ -5259,7 +5673,7 @@ void EndFrame(bool present) {
     // render thread every kReportInterval frames for as long as the game does,
     // and at 3840x2160 a scan of every pixel is nine times the work for a count
     // that answers the same question. `step` is the internal resolution scale.
-    const uint32_t step = g_frame_w / kBaseFrameW;
+    const uint32_t step = g_frame_h / kBaseFrameH;   // by height: a widened frame is not a multiple of 1280 across
     uint32_t touched = 0, coloured = 0, sample = 0;
     for (uint32_t y = 0; y < g_frame_h; y += step) {
         const uint8_t* row = pixels + size_t(y) * g_frame_w * 4;
@@ -5281,7 +5695,7 @@ void EndFrame(bool present) {
                 "pipeline so far), {} buffers; "
                 "{} of {} pixels touched, {} with colour, first {:08X}{}",
                 g_frame_index, g_frame_draws, g_frame_skipped, g_draws_nopipe, buffers,
-                touched, kBaseFrameW * kBaseFrameH, coloured, sample,
+                touched, (g_frame_w / step) * kBaseFrameH, coloured, sample,
                 // What THIS EndFrame did, not what the swapchain is capable of.
                 // Half of them close a frame mid-guest-frame and do not present,
                 // and a label that said "presented" on those would be the kind

@@ -8,13 +8,167 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Ultrawide: a wider picture, not a stretched one** (native renderer). `aspect_ratio` under `[Graphics]` in
+  `daytona.ini`: `16:9` (the default, as on the console), `21:9`, `32:9`, any `width:height`, or a number such as
+  `2.37`. It takes effect at the next start. The game keeps a table of display modes and always picks 1920x1080;
+  the port now hands it that mode with a wider width, so its own camera draws more of the track to the sides, and
+  the frame target is widened to match (1664x720 at 21:9, times `internal_resolution_scale`). The HUD and the
+  menus are authored for 16:9 and are moved to a 16:9 block in the middle of the screen. `DT_ASPECT=21:9`
+  overrides the setting for one run. An existing `daytona.ini` does not have the key: pick a value in the
+  settings overlay (F4) and save, or add the line by hand.
+- **Settings overlay (F4): player settings first.** The Display section now has Window size, Aspect ratio and
+  Internal resolution (720p up to 6x) as drop-down rows; all three apply at the next start, and "Save to config"
+  writes them to their own `daytona.ini` keys (a key an older file lacks is added to its section). The
+  SDK's Resolution row is gone: it also changed the game's own video mode, which has to stay 1280x720. The
+  simple view no longer lists the plumbing rows (`window_width`, `window_height`, `fullscreen`,
+  `overlay_scale`, `audio_maxqframes`, `ffmpeg_verbose`, `input_backend`, `guide_button`, `mnk_user_index`,
+  `mnk_sensitivity`, `mnk_mouse_capture`, `hid_mappings_file`); they are still there with "Show advanced
+  settings" on. The three rows left have plain names (Monitor, Mute audio, Keyboard as a controller), and
+  `monitor` is now saved to `[Display] monitor`. SDK side: `SetSettingsOverlayHiddenCvars`,
+  `SetSettingsOverlayAdvancedCvars`, `SetSettingsOverlayCvarLabels`, `SetSettingsOverlayDisplayRows`.
+  Checked from captures of both views in a 1920x1080 window and a save made by a test switch
+  (`DT_SAVE_INI=1` with `DT_SAVE_PICK=21:9,3`) on a file without the `aspect_ratio` key. Not checked: the
+  drop-downs clicked by hand, `--gpu_plugin=xenos`, Linux, macOS.
+- **Settings overlay: "N change(s) need a restart" no longer shows before anything was changed.** The count
+  was of every restart-type setting that had been set since launch, and the ini sets several while the game
+  starts (9 here). It is now the number of such settings whose value differs from the one the game started
+  with, so it is empty at first, counts a change, and drops again when the value is put back (SDK
+  `src/core/cvar.cpp`; the starting values are taken as the game launches, `src/ui/rex_app.cpp`). Checked
+  from window captures: nothing at open, 1 after changing Monitor, nothing after changing it back. The SDK's
+  unit test for this was updated but not run. Window size, Aspect ratio and Internal resolution are the
+  port's own rows and are still not part of the count.
+- **`aspect_ratio = auto`**: the shape of the game's window as it opens. Fullscreen that is the monitor, in a
+  window it is the `resolution` window; 16:9 or narrower stays the game's own 16:9. Like every other value it
+  is fixed at the start (F11 or a resize does not change it until the next start). The shipped default is
+  still `16:9`.
+- **Wide screens: the menus fill the width** (`src/dt_plume.cpp`, `FillWideSides`). The text and the buttons stay
+  in the 16:9 block; the pieces that reach that block's edge are continued to the screen's edges as they are
+  drawn. Rows of tiles (the checkered bars of the title and the Main Menu, Mission Select's blue and red rows)
+  get more of the same tile. Panels that end at the block's edge (the title's white panel and colour bands,
+  the Main Menu's orange panel, Mission Select's halves, the loading picture's checkered sides) get copies of
+  themselves outward, every other one mirrored so the joins match. Nothing is stretched and no artwork is
+  added to the port: the side pieces come from the game's own textures at run time. `DT_ASPECT_FILL=0` turns
+  the fill off; `DT_ASPECT_FILL=smear` continues a panel's edge column instead of mirroring it.
+- **Wide screens: the sky no longer has a gap.** The game places its sky panorama from the screen's width, and
+  with a wider width part of the top left had no sky for about a second at a time. The panorama's four pieces
+  are now placed so one of them always starts left of the screen (`src/dt_aspect.cpp`, the `sub_821E7E10` hook).
+- **`[Display] vsync` now applies to the native renderer on Windows.** It used to reach the emulated renderer
+  only, and the native one always presented with tearing allowed, which shows in fullscreen. With `vsync = true`
+  (the default) the picture is presented without tearing and without waiting in the present call, so the game's
+  speed is not tied to the monitor. `vsync = false` is the old behaviour. `DT_PLUME_VSYNC=0|1` overrides it for
+  one run. Vulkan and Metal are unchanged.
+- Tested (Windows, 2026-12-07, by unattended runs and window captures): `auto` picks 2.389 fullscreen on a
+  3440x1440 monitor, 21:9 in a 2560x1080 window and 16:9 in a 1920x1080 window. The filled menus at 21:9 in a
+  window and fullscreen at 3440x1440, scale 2: the seizure notice, logos, title, save notice, Main Menu, Extras,
+  Help & Options, Arcade options, Circuit Select, Mission Select, the loading picture and a Beginner race (HUD
+  unchanged, the ROLLING START banner crosses the whole width, no sky gap in 33 captures a second apart), all
+  at 60 fps. 16:9 in a 1920x1080 window is unchanged through the same screens.
+  A second pass the same day, from contact sheets of scripted tours: at 21:9 the Extras list, Challenge,
+  Karaoke, the Multiplayer and Leaderboards "needs Xbox LIVE" pages, How to Play (first page), Controls,
+  Settings, Racing Wheel, Credits, the Exit Game dialog and the Results / GAME OVER screen after a race; at
+  32:9 the whole tour from the logos to a race. All filled to both edges, nothing stretched.
+- Not tested: played by hand; Records, Save Data, Achievements, the later pages of How to Play and name entry
+  (the scripted tours did not reach them); replays; split screen; the other courses; Linux / Steam Deck;
+  macOS; `--gpu_plugin=xenos`.
+  Whether the tearing was what looked like flicker on the trees in fullscreen is for a look by eye: window
+  captures cannot show it.
+- **Steering wheels and force feedback: built, NOT yet tried on a wheel** (issue #8). The game has the Xbox 360
+  wheel support in it: when a pad reports itself as a wheel it reads steering, pedals and shifter of its own
+  and drives six force-feedback effects through `XInputdFF*`. The port now answers both halves from SDL.
+  - Input. A device SDL lists as a wheel (or one named by `device` under `[Wheel]`) becomes player 1's and is
+    reported to the game as a wheel, so the game's own wheel code runs: steering, accelerator, brake, the
+    paddles as the sequential shifter and, when its buttons are given in `buttons`, an H-pattern shifter. The
+    wheel's buttons also work as pad buttons (menus, view change). The keyboard and a gamepad keep working
+    beside it, and with no wheel nothing changes. `rotation` is the wheel's turn in degrees as set in its own
+    software; the game makes its 270 degree lock out of it.
+  - Force feedback. The game downloads six effects once (two constant forces, one a side, for scraping a wall
+    or a car; friction on the grid; a centring spring with inertia for driving; a negative spring) and then
+    only starts and stops them and sets one gain. Each becomes one SDL haptic effect on the steering axis; the
+    game's "stop, start" every other frame is reduced to real changes; the gain times `force_feedback_strength`
+    goes to the device's gain (or into the effects on a device without one). The device's own auto-centre is
+    switched off while the game runs. A wheel without force feedback, or without one of the effect types,
+    still steers: what it cannot play is skipped and named in the log (friction falls back to a damper).
+  - Settings, `[Wheel]` in `daytona.ini`: `enabled` (false = leave a wheel alone), `rotation`,
+    `force_feedback`, `force_feedback_strength` (percent, 0 to 400), `force_feedback_reverse`, `steering_axis`,
+    `accelerator_axis`, `brake_axis`, `buttons`, `device`, `log`. The first five are also rows in the settings
+    overlay (F4). An existing `daytona.ini` has no `[Wheel]` section: the defaults apply, and the overlay's
+    "Save to config" adds it.
+  - Where: SDK `src/input/sdl/sdl_wheel.cpp` (the wheel and its haptics), `src/kernel/xboxkrnl/xboxkrnl_hid.cpp`
+    (the `XInputdFF*` calls, which were stubs), `include/rex/input/wheel.h`; port `src/dt_wheel.cpp` (the game's
+    wheel reader, fed from the SDK). SDL's haptic subsystem is now compiled in; it is started only when a wheel
+    is found. `DT_WHEEL_PROBE=1` runs all of it with no wheel plugged in and logs each force-feedback call
+    beside the SDL effect it becomes (`=2` also drives); notes on the game's side are at the top of
+    `src/dt_wheel_probe.cpp`.
+  - Tested (Windows, 2026-12-07, unattended runs; the build PC has no wheel and no joystick SDL accepts): a
+    normal `DT_AUTOPILOT=1` run is unchanged (no wheel lines in the log, a race at 60 fps, no errors). With
+    `DT_WHEEL_PROBE=2` the game takes player 1 for a force-feedback wheel, races at 60 fps on the wheel
+    reader, and the log shows its reset, the six effects with their SDL translations, the gain changes and the
+    starts and stops (friction on the grid, spring and inertia driving, a constant force on contact).
+    `enabled = false` leaves player 1 a gamepad; `force_feedback = false` reports a wheel without it and the
+    game then sends no force-feedback calls.
+  - NOT tested: everything that needs a device. No real wheel has been opened, read or pushed by this code:
+    not the axis defaults (steering 0, accelerator 1, brake 2, Logitech's order; pedal direction is taken
+    from the pedal's resting value), the button defaults, which paddle the game takes as "up", the H-pattern
+    mapping, the SDL haptic calls themselves, the strength (the game asks for about a third of full force by
+    default), the side a collision pushes to (`force_feedback_reverse` is there in case it is the wrong one),
+    how the centring / negative spring pair feels, unplugging while playing, the new overlay rows (not looked
+    at), Linux / Steam Deck, macOS (neither built with these changes). A wheel
+    that shows up as an XInput pad gets input but no force feedback (SDL has no force-feedback path for
+    those). Vibration through `XInputSetState` is separate and worked before.
+- Test switches: `DT_AUTOPILOT=1` presses Start and A on a clock and then drives, so an unattended run reaches
+  a race without the window being in front (`src/dt_autopilot.cpp`); `DT_AUTOPILOT=menus` first tours the Main
+  Menu, Extras and Help & Options (the race starts 26 s later); `DT_AUTOPILOT=stop` brakes to a standstill on
+  the track after 14 s of driving; `DT_AUTOPILOT_SCRIPT="38:Start 42:Start 46:A 50:A 54:Down 55:A 110:Drive"`
+  (with `DT_AUTOPILOT=1`) takes the presses from a list instead, so a tour of other screens needs no rebuild;
+  `DT_DUMP_IMAGE=<file>` writes the game's memory image at a chosen frame;
+  `DT_ASPECT_LOG=1` names each caller of the game's 2D position converter.
+
+- **Windows: the game is one file, `daytona.exe`.** The SDK runtime, both renderers and the C++ runtime are linked
+  into it; `rexruntime.dll`, `rexgpu-plume.dll` and `rexgpu-xenos.dll` are gone from the bundle, and the Visual C++
+  Redistributable is no longer needed. `--gpu_plugin=xenos` still selects the emulated renderer. This is asura's
+  release format (`REXGLUE_STATIC_RUNTIME` in the SDK; here `DAYTONA_STATIC_RUNTIME`, on by default on Windows).
+  The SDK pin moves to `unified/main`, which has it. One SDK change came with it: daytona defines some kernel
+  calls of its own (the blades that have no dialog here, among others), which collided with the SDK's once both
+  were in one link, so in the static runtime the SDK's kernel exports are weak and a game's own definition
+  replaces them, as it did across the DLL boundary. Linux and macOS are unchanged (shared libraries).
+- An update in place (`daytona.exe --update`) from v1.1.10 or earlier leaves the three old DLLs next to the exe.
+  Nothing loads them; they can be deleted.
+- `scripts/stage_release.ps1` stages and checks the one file (and refuses a build tree that still holds
+  `rexruntime.dll`). Its shared body changed, so the zuma and gh copies need the same change before they are
+  next used.
+- Tested (Windows, 2026-12-07): `daytona.exe` imports only Windows DLLs; with no DLL beside it it boots, runs a
+  Beginner race at 60 fps, opens the settings overlay (F4), quits on the held chord, and boots with
+  `--gpu_plugin=xenos`. Not tested: `stage_release.ps1` end to end, `--update` into a one-file bundle.
+
+- **The settings overlay has a real font and sizes itself to the window.** It drew ProggyTiny, a 10 px pixel font,
+  stretched 1.5 times through a linear filter: soft at every size, and the same size on a 720p window and a 4K
+  one. It now draws Roboto Medium (a Latin subset embedded in the executable, Apache-2.0), rasterised at the size
+  it is shown at and picked from the window's height (15 px at 720 lines, 22 at 1080, 33 at 1440), and the
+  dialog's layout scales with it. The child panes, combo lists and the "Quit game" box use the same font. The
+  dialog also opens inside the window; before, its bottom bar could start off-screen. `overlay_scale` no longer
+  has an effect on the settings dialog. This is the font and sizing rule of futari_recomp's overlay. It needs an
+  SDK change (`SetSettingsOverlayFontPicker`, in `thirdparty/rexglue-sdk`), so the SDK pin moves with it.
+- Tested (Windows, 2026-12-07): the overlay at 1280x720, 1920x1080 and 3200x1350 windows. Not tested: Linux /
+  Steam Deck, macOS, `--gpu_plugin=xenos`.
+
 - **Render above 720p.** `internal_resolution_scale` under `[Graphics]` in `daytona.ini` now applies to the native
   renderer: the game is drawn at 1280x720 times it (2 = 2560x1440, 3 = 3840x2160, up to 6) and scaled to the window
   as before. The default stays 1, the console's own 720p. A scale the graphics device cannot make a frame for steps
   down to one it can, and the log says so. `DT_PLUME_SCALE=<n>` overrides the ini for one run. RecompLauncher has it
   as "Render resolution". The picture is still 16:9: an ultrawide window gets bars at the sides, as before.
-- Tested: `src/dt_plume.cpp` compiles (Linux, syntax only). Not tested: anything running. This was written where
-  there is no game and no GPU, so it has not been seen to draw a frame at any scale, 1 included.
+- Tested (Windows, D3D12, RTX 3080, 2026-12-07): scale 1, scale 2 from the ini and scale 3 from `DT_PLUME_SCALE`
+  make 1280x720, 2560x1440 and 3840x2160 frames; menus and a Beginner race at scale 3 draw correctly and hold
+  60 fps, with visibly sharper edges than scale 1. Not tested: the step-down on a device that refuses the size,
+  scales 4 to 6, fullscreen, Vulkan (Linux / Steam Deck) and macOS.
+- **Windows: Start+Select on a pad opens the settings overlay again, and holding it 3 s quits** (issue #12). From
+  v1.1.8 to v1.1.10 the chord did nothing on Windows: `daytona.exe` and `rexruntime.dll` each carry their own copy
+  of SDL, and the chord was watched on the copy that never receives an event. On Windows it is now read through the
+  SDK's input system, once every 50 ms while the native renderer presents. Two consequences: the keyboard's Start
+  and Back keys together (Return and Tab by default) make the same chord, and the chord is not read while
+  `mnk_mouse_capture` is on (F4 still works). Linux and macOS keep the event watch, unchanged. With
+  `--gpu_plugin=xenos` on Windows the chord still does nothing.
+- Tested (Windows, 2026-12-07): Return+Tab held together opens and closes the overlay, and held for 3 s quits;
+  F4, a click on "Save to config" and a click on "Quit game" then "Quit" work. Not tested: a real pad.
 
 - **Windows: `daytona.exe --update`.** A few plain message boxes: it asks GitHub for the newest release and, when
   there is one, offers to download the Windows zip, check its SHA-256 and replace the program files next to
@@ -26,10 +180,12 @@ per-platform build and packaging notes.
 - Tested: the check against GitHub ("You are up to date"). The install itself was tested in the sibling ports, not here. Not tested: a download from GitHub itself.
 - **The log now says how far an F4 press or the Start+Select chord got** (issue #12). Until now nothing between a
   key press and the settings overlay wrote to the log, so a report that neither opens it could not be diagnosed.
-  New lines, all at the default log level: the first key press and every F4 press SDL delivers (with the window it
-  went to), the first pad button, the first Start and the first Back, each Start+Select chord, the settings bind
-  firing, and the overlay opening or closing. Which keys are pressed is not logged, only F4. Not built or run:
-  checked with a syntax-only compile on Linux.
+  New lines, all at the default log level, on every platform: the settings bind firing, the overlay opening or
+  closing, and each Start+Select chord. On Linux and macOS also: the first key press and every F4 press SDL
+  delivers (with the window it went to), the first pad button, the first Start and the first Back. On Windows
+  instead: the first button read through the SDK's input system. Which keys are pressed is not logged, only F4.
+  Tested on Windows (2026-12-07): the bind, overlay and chord lines print. The Linux and macOS lines have not
+  been run.
 
 ## v1.1.10 — 2026-11-29
 

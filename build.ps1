@@ -20,7 +20,8 @@
       6. runs scripts\regen.sh to generate the recompiled C++ (one codegen
          pass; daytona is a single-module title);
       7. configures with the win-amd64-<Config> preset and builds daytona.exe
-         plus rexruntime.dll, rexgpu-plume.dll and rexgpu-xenos.dll.
+         (one executable: the SDK runtime and both renderers are linked
+         into it, so there is no DLL beside it).
 
     The two long compiles (SDK CLI, then the game) write their full output to
     out\build\*.log instead of the terminal, which would otherwise scroll
@@ -87,7 +88,7 @@ $RegenStep     = 'Generating the recompiled C++ (scripts\regen.sh)'
 $BuildStep     = 'Building daytona.exe, the SDK runtime and the two GPU plugins'
 $GameBuildArgs = @()               # extra arguments for the game's cmake --build
 # What the build must have produced next to the exe (wildcards allowed).
-$ExpectedFiles = @('daytona.exe', 'rexruntime*.dll', 'rexgpu-plume*.dll', 'rexgpu-xenos*.dll')
+$ExpectedFiles = @('daytona.exe')
 
 # Game data step (the body prints the "Game data" heading, then calls this):
 # turn -GameSource, or what is on disk, into $DataRoot\ and assets\default.xex.
@@ -480,7 +481,6 @@ Step $BuildStep
 Invoke-LoggedBuild 'Game build' (@('--build', '--preset', $preset) + $GameBuildArgs) (Join-Path $logDir "$preset.log")
 
 $exe = Join-Path $buildDir $GameExe
-# Non-Release configs suffix the SDK DLLs (rexruntimerd.dll / rexruntimed.dll).
 foreach ($name in $ExpectedFiles) {
     if (-not (Get-ChildItem -Path (Join-Path $buildDir $name) -ErrorAction SilentlyContinue)) { Fail "Build finished but $buildDir\$name is missing." }
 }

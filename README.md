@@ -126,7 +126,8 @@ git clone -c core.symlinks=true --recurse-submodules <repo-url> daytona_recomp
 The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) is a submodule at
 `thirdparty/rexglue-sdk`, **pinned at a recorded commit** of the
 [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk) fork (currently
-v0.9.2 plus five changes) so every build links a recorded SDK SHA. To develop against a live SDK checkout
+v0.9.3.1 plus 24 changes, on its `unified/main` branch; [PORTS.md](PORTS.md)
+says which) so every build links a recorded SDK SHA. To develop against a live SDK checkout
 instead, set `REXSDK_DIR` to it at configure time (step 4) — when unset, the
 build uses the submodule.
 
@@ -165,16 +166,19 @@ cmake --build out/build/win-amd64-release --target daytona
 
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
-against a live SDK checkout instead. Runtime DLLs (`rexruntime.dll`,
-`rexgpu-plume.dll`, `rexgpu-xenos.dll`, `TracyClient.dll`) are staged next to `daytona.exe` automatically.
+against a live SDK checkout instead. On Windows the result is one file,
+`daytona.exe`: the SDK runtime, both renderers and the C++ runtime are linked
+into it (`DAYTONA_STATIC_RUNTIME`, on by default), so there is no DLL beside it
+and no Visual C++ Redistributable to install. Linux and macOS keep the runtime
+and the two renderer plugins as shared libraries next to the executable.
 
 ## Run
 
 A packaged build launches on a plain double-click: `daytona.exe` defaults its
 game data root to an `assets/` folder next to the executable, matching the
 sibling recomps. No launcher `.bat` or command-line flag is needed. To assemble
-one, put `daytona.exe` + `rexruntime.dll` + `rexgpu-plume.dll` + `rexgpu-xenos.dll` + `TracyClient.dll` (+ optional
-`daytona.ini`) next to a copy of the extracted game data renamed to `assets/`.
+one, put `daytona.exe` (+ optional `daytona.ini`) next to a copy of the
+extracted game data renamed to `assets/`.
 
 To run the raw build-output exe (which has no `assets/` beside it), point it at
 the extracted game directory with `--game_data_root`, which always overrides the
@@ -198,6 +202,27 @@ that keep a game's files with it (RecompLauncher passes its own): `daytona.ini`,
 `cache/`, `logs/` and the saves (`saves/`) go there, and the game is read from
 `<folder>/game`. Without it, nothing moves.
 
+## Settings
+
+Settings live in `daytona.ini` beside the executable (written with its defaults
+on the first run; each key has a comment there). The same settings are in the
+overlay in the game: **F4**, or Start+Select on a pad. "Save to config" writes
+them back to the file; a footer line says when a change needs a restart.
+
+| Section | What is in it |
+|---------|---------------|
+| `[Display]` | `resolution` (the window), `fullscreen` (also F11), `monitor`, `vsync` (a picture without tearing; it does not slow the game) |
+| `[Graphics]` | `internal_resolution_scale` (1 = 720p as on the console, 2 = 1440p, 3 = 4K, up to 6) and `aspect_ratio` (`16:9`, `21:9`, `32:9`, any `width:height`, or `auto` for the shape of the window or monitor: a wider picture, not a stretched one). Both are read when the game starts |
+| `[Wheel]` | A steering wheel becomes player 1's by itself: `enabled`, `rotation` (the wheel's turn in degrees as set in its own software), `force_feedback`, `force_feedback_strength`, `force_feedback_reverse`, and, for a wheel whose axes or buttons are not in the usual order, `steering_axis`, `accelerator_axis`, `brake_axis`, `buttons`, `device`, `log`. **Not yet tried on a real wheel**; see the roadmap row below |
+
+A file from an older version keeps working: a key it lacks takes its default,
+and the overlay's save adds it.
+
+For unattended test runs there are switches in the environment, all listed in
+[CHANGELOG.md](CHANGELOG.md): `DT_AUTOPILOT=1` presses its way from the title
+to a race and drives, and `DT_WHEEL_PROBE=1` runs the wheel and force-feedback
+code with no wheel plugged in and logs what the game sends.
+
 During a healthy run the log prints repeated
 `NtQueryInformationFile(XFileXctdCompressionInformation) unimplemented` messages
 (the game streams XCTD-compressed assets; the query is a non-fatal stub).
@@ -211,7 +236,9 @@ CMakePresets.json       win / linux / mac presets (SDK from the submodule)
 daytona_manifest.toml   ReXGlue codegen manifest
 daytona_functions.toml  function-entry seeds + analysis tuning
 src/                    host sources (main.cpp, stubs.cpp, dt_plume.cpp native renderer,
-                        dt_d3d9_hooks.cpp hook layer, gpu_plume/ ring-drain GPU plugin)
+                        dt_d3d9_hooks.cpp hook layer, gpu_plume/ ring-drain GPU plugin,
+                        dt_aspect.cpp ultrawide, dt_wheel.cpp steering wheel,
+                        dt_autopilot.cpp / dt_wheel_probe.cpp test switches)
 ppc/                    local PPC detail headers (PPC_INCLUDE_DETAIL)
 shaders/                native-renderer shader sources
 scripts/regen.sh        codegen driver
@@ -231,8 +258,9 @@ thirdparty/smol-v       SPIR-V compression (Vulkan path)
 |---------|--------|
 | Native rendering (D3D12/Vulkan through plume, replacing GPU emulation) | **Done** -- the default on this branch |
 | Arbitrary window size / resolution scaling | **Done** (aspect-fit blit; `resolution` in daytona.ini; F11 fullscreen) |
-| Render above 720p (1440p, 4K) | Written, not yet run: `internal_resolution_scale` = 2 or 3 in `daytona.ini` |
-| Ultrawide (a wider picture, not a stretched one) | Not started. The game hands the renderer vertices it has already projected onto a 16:9 screen, so a wider view has to come from the game's own projection; the renderer cannot add it |
+| Render above 720p (1440p, 4K) | **Done** on Windows (`internal_resolution_scale` = 2 or 3 in `daytona.ini`); not yet run on Linux / Steam Deck or macOS |
+| Ultrawide (a wider picture, not a stretched one) | **Working** on Windows, native renderer (`aspect_ratio = auto`, `21:9` or `32:9` under `[Graphics]` in `daytona.ini`; `auto` takes the shape of the window or, fullscreen, the monitor): the game is given a wider display mode, so the race shows more to the sides; the HUD and the menus' text stay in a 16:9 block in the middle, and the menus' bars and panels are continued to the screen's edges. The default is still `16:9`. Not yet run on Linux / Steam Deck or macOS, or with `--gpu_plugin=xenos`, and not yet played by hand; a few screens (Records, Save Data, Achievements, name entry, replays, split screen) have not been looked at |
+| Steering wheel and force feedback | **Built, not yet tried on a wheel.** A wheel SDL finds becomes player 1's and is reported to the game as an Xbox 360 wheel, so the game's own wheel code reads steering, pedals and shifter, and its six force-feedback effects are played as SDL haptic effects (`[Wheel]` in `daytona.ini`: `enabled`, `rotation`, `force_feedback`, `force_feedback_strength`, `force_feedback_reverse`, axis and button numbers, `device`, `log`). Checked only from logs of unattended runs with no device (`DT_WHEEL_PROBE`): a pad or keyboard plays exactly as before, and the game's wheel and force-feedback calls arrive and are translated. Axis and button defaults, force direction and strength, and every call to a real device are unverified; reports from wheel owners are wanted (issue #8). Not run on Linux / Steam Deck or macOS |
 | In-game settings overlay (rebinding, resolution, save-to-config, quit) | **Done** (F4, or Start+Select on a pad; hold Start+Select 3 s to quit) |
 | Windows build | **Done** (beta) |
 | Linux / Steam Deck build (native Vulkan, no Proton) | **Done** (beta) |

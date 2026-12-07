@@ -3,8 +3,10 @@
 
 #include "daytona_init.h"
 #include "daytona_debug.h"
+#include "dt_aspect.h"
 #include "dt_d3d9_trace.h"
 #include "dt_null_audio.h"
+#include "dt_overlay_font.h"
 #include "dt_plume.h"
 #include "dt_prepare.h"
 #include "dt_shader_dump.h"
@@ -32,6 +34,11 @@
 #include <atomic>
 #include <cstring>
 
+// DT_WHEEL_PROBE set (dt_wheel_probe.cpp)?
+namespace dt_wheel_probe {
+bool Enabled();
+}
+
 // For the Start+Select -> settings chord: the SDK's input driver is SDL, so
 // gamepad button events already flow through SDL's queue; an event watch sees
 // them without touching the driver, and a synthetic F4 key event walks the
@@ -43,7 +50,9 @@
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <charconv>
+#include <chrono>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -192,6 +201,19 @@ struct GpuPluginIniSetting {
 };
 std::vector<GpuPluginIniSetting> g_ini_gpu_plugin_only;
 
+// The [Graphics] settings of the native renderer that the F4 overlay edits and
+// that are not SDK cvars: what daytona.ini said at start, and what the overlay
+// has picked since. SaveDaytonaIni writes the picked values back; both take
+// effect at the next start. (The scale has a cvar, resolution_scale, in a build
+// that links the emulated renderer in; the overlay row uses it when it exists.)
+struct NativeIniSettings {
+    std::string aspect = "16:9";
+    int scale = 1;
+};
+NativeIniSettings g_ini_at_start;
+NativeIniSettings g_ini_picked;
+bool g_native_renderer = false;   // set in OnPreSetup
+
 void SetGpuPluginCvar(std::string_view ini_key, std::string_view ini_value, std::string_view name,
                       std::string_view value, bool is_shipped_default) {
     if (is_shipped_default) {
@@ -224,8 +246,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "game_resolution = 1280x720\n"
         << "fullscreen = false\n"
         << "monitor = 0\n"
-        << "# Emulated renderer only (--gpu_plugin=xenos); the default native\n"
-        << "# renderer ignores it.\n"
+        << "# true shows the picture without tearing; it does not slow the game.\n"
+        << "# (Native renderer: Windows only, read when the game starts.)\n"
         << "vsync = true\n"
         << "# The game runs at a fixed 60Hz and paces its own logic off that, so\n"
         << "# this is ignored: changing it would change GAME SPEED, not smoothness.\n"
@@ -238,8 +260,14 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "[Graphics]\n"
         << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
         << "# 1 = 1280x720 (as on the console), 2 = 2560x1440, 3 = 3840x2160 (4K),\n"
-        << "# up to 6. The picture stays 16:9 at every setting.\n"
+        << "# up to 6. The picture's shape is aspect_ratio below at every setting.\n"
         << "internal_resolution_scale = 1\n"
+        << "# The shape of the picture: 16:9 (as on the console), 21:9, 32:9, any\n"
+        << "# width:height, or auto (the shape of the window as it opens: your monitor\n"
+        << "# when fullscreen). A wider setting shows MORE of the track to the sides, not\n"
+        << "# a stretched picture; the HUD and the menus stay in a 16:9 block in the\n"
+        << "# middle. Takes effect the next time the game starts.\n"
+        << "aspect_ratio = 16:9\n"
         << "# Emulated renderer only (--gpu_plugin=xenos). off, app, 1, 2, 4, 8, 16\n"
         << "anisotropic_filtering = app\n"
         << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
@@ -247,6 +275,42 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "cas_sharpness = 0.0\n"
         << "fsr_quality = auto\n"
         << "dither = false\n"
+        << "\n"
+        << "[Wheel]\n"
+        << "# A steering wheel is found by itself and becomes player 1's; the keyboard\n"
+        << "# and a gamepad keep working beside it. false = leave a wheel alone.\n"
+        << "# (Have the wheel plugged in before the game starts.)\n"
+        << "enabled = true\n"
+        << "# Degrees the wheel turns, lock to lock, as set in its own software\n"
+        << "# (900 on most). The game makes its own steering lock out of that; at 270\n"
+        << "# the wheel's whole turn is the car's whole steering.\n"
+        << "rotation = 270\n"
+        << "# Force feedback: the game's own wheel forces (centring, friction on the\n"
+        << "# grid, the push of a wall or another car). false = none.\n"
+        << "force_feedback = true\n"
+        << "# How strong, in percent of what the game asks for (0 to 400; the game\n"
+        << "# itself asks for about a third of the wheel's full force).\n"
+        << "force_feedback_strength = 100\n"
+        << "# true turns the sideways push of a collision around, for a wheel that\n"
+        << "# pushes toward the wall instead of away from it.\n"
+        << "force_feedback_reverse = false\n"
+        << "# Which joystick axis is which: auto, or a number. A wheel is not a\n"
+        << "# gamepad, so every make numbers its axes its own way; auto is steering 0,\n"
+        << "# accelerator 1, brake 2. If a pedal is wrong, set log = true, press each\n"
+        << "# pedal and read the numbers in logs/. Add - to an axis that runs\n"
+        << "# backwards (accelerator_axis = 2-).\n"
+        << "steering_axis = auto\n"
+        << "accelerator_axis = auto\n"
+        << "brake_axis = auto\n"
+        << "# Which button is which, as name:number pairs. auto is\n"
+        << "# a:0 b:1 x:2 y:3 shift_up:4 shift_down:5 back:8 start:9 (Logitech's\n"
+        << "# order) with the d-pad from the hat. For an H-pattern shifter add its\n"
+        << "# positions: gear1:12 gear2:13 gear3:14 gear4:15\n"
+        << "buttons = auto\n"
+        << "# Part of the device's name, for a wheel that is not recognised as one.\n"
+        << "device =\n"
+        << "# true writes the wheel's raw axes and buttons to the log as they change.\n"
+        << "log = false\n"
         << "\n"
         << "[Storage]\n"
         << "cache_path = cache\n"
@@ -377,6 +441,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("display.vsync"); it != values.end()) {
         if (auto value = ParseBool(it->second)) {
             SetGpuPluginCvar("vsync", it->second, "vsync", *value ? "true" : "false", *value);
+            dt_plume::SetVsync(*value);
         }
     }
     // display.refresh_rate is deliberately NOT wired to video_mode_refresh_rate
@@ -423,8 +488,15 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             dt_plume::SetInternalResolutionScale(uint32_t(scale));
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
                              std::to_string(scale), scale == 1);
+            g_ini_at_start.scale = scale;
         }
     }
+    // The game's display mode and the frame target are sized from this once, at start.
+    if (auto it = values.find("graphics.aspect_ratio"); it != values.end()) {
+        dt_aspect::SetFromIni(Trim(it->second));
+        if (std::string text = Trim(it->second); !text.empty()) g_ini_at_start.aspect = text;
+    }
+    g_ini_picked = g_ini_at_start;
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
         SetGpuPluginCvar("anisotropic_filtering", it->second, "anisotropic_override",
@@ -443,6 +515,36 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     }
     if (auto it = values.find("graphics.dither"); it != values.end()) {
         if (auto value = ParseBool(it->second)) SetCvarBool("present_dither", *value);
+    }
+
+    // [Wheel]: the SDK's steering-wheel settings (thirdparty/rexglue-sdk,
+    // src/input/sdl/sdl_wheel.cpp) under plain names.
+    if (auto it = values.find("wheel.enabled"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel", *value);
+    }
+    if (auto it = values.find("wheel.rotation"); it != values.end()) {
+        if (auto value = ParseInt(it->second)) SetCvarInt("wheel_rotation", ClampInt(*value, 90, 1440));
+    }
+    if (auto it = values.find("wheel.log"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_log", *value);
+    }
+    if (auto it = values.find("wheel.force_feedback"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback", *value);
+    }
+    if (auto it = values.find("wheel.force_feedback_strength"); it != values.end()) {
+        if (auto value = ParseInt(it->second)) {
+            SetCvarInt("wheel_force_feedback_strength", ClampInt(*value, 0, 400));
+        }
+    }
+    if (auto it = values.find("wheel.force_feedback_reverse"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_reverse", *value);
+    }
+    for (const auto& [key, cvar] : {std::pair{"wheel.device", "wheel_device"},
+                                    std::pair{"wheel.steering_axis", "wheel_steering_axis"},
+                                    std::pair{"wheel.accelerator_axis", "wheel_accelerator_axis"},
+                                    std::pair{"wheel.brake_axis", "wheel_brake_axis"},
+                                    std::pair{"wheel.buttons", "wheel_buttons"}}) {
+        if (auto it = values.find(key); it != values.end()) SetCvar(cvar, Trim(it->second));
     }
 
     if (auto it = values.find("storage.cache_path"); it != values.end()) {
@@ -490,6 +592,7 @@ constexpr IniBinding kIniBindings[] = {
     {"display", "resolution", "window_width", "window_height"},
     {"display", "game_resolution", "video_mode_width", "video_mode_height"},
     {"display", "fullscreen", "fullscreen", nullptr},
+    {"display", "monitor", "monitor", nullptr},
     {"display", "vsync", "vsync", nullptr},
     {"display", "letterbox", "present_letterbox", nullptr},
     {"display", "safe_area_x", "present_safe_area_x", nullptr},
@@ -500,6 +603,17 @@ constexpr IniBinding kIniBindings[] = {
     {"graphics", "cas_sharpness", "present_cas_additional_sharpness", nullptr},
     {"graphics", "fsr_quality", "present_fsr_quality_mode", nullptr},
     {"graphics", "dither", "present_dither", nullptr},
+    {"wheel", "enabled", "wheel", nullptr},
+    {"wheel", "rotation", "wheel_rotation", nullptr},
+    {"wheel", "force_feedback", "wheel_force_feedback", nullptr},
+    {"wheel", "force_feedback_strength", "wheel_force_feedback_strength", nullptr},
+    {"wheel", "force_feedback_reverse", "wheel_force_feedback_reverse", nullptr},
+    {"wheel", "steering_axis", "wheel_steering_axis", nullptr},
+    {"wheel", "accelerator_axis", "wheel_accelerator_axis", nullptr},
+    {"wheel", "brake_axis", "wheel_brake_axis", nullptr},
+    {"wheel", "buttons", "wheel_buttons", nullptr},
+    {"wheel", "device", "wheel_device", nullptr},
+    {"wheel", "log", "wheel_log", nullptr},
     {"diagnostics", "log_level", "log_level", nullptr},
     {"diagnostics", "log_max_files", "log_max_files", nullptr},
     {"diagnostics", "log_max_file_size_mb", "log_max_file_size_mb", nullptr},
@@ -557,6 +671,16 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
             wanted[std::string(b.section) + "." + b.key] = std::move(*value);
         }
     }
+    // The overlay's picks that have no cvar behind them (NativeIniSettings), and
+    // whether each differs from the shipped default (a file that lacks the key
+    // gets it only then).
+    std::map<std::string, bool> picked_changed;
+    wanted["graphics.aspect_ratio"] = g_ini_picked.aspect;
+    picked_changed["graphics.aspect_ratio"] = g_ini_picked.aspect != "16:9";
+    if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr) {
+        wanted["graphics.internal_resolution_scale"] = std::to_string(g_ini_picked.scale);
+        picked_changed["graphics.internal_resolution_scale"] = g_ini_picked.scale != 1;
+    }
 
     std::vector<std::string> out;
     std::string section;
@@ -607,6 +731,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
         if (bound_cvars.count(name) != 0) continue;
         // Where this run keeps its files comes from the command line every time.
         if (name == "data_root" || (name == "log_file" && g_log_file_from_data_root)) continue;
+        // Set by DT_WHEEL_PROBE for the run, never a setting to keep.
+        if (name == "wheel_dry_run") continue;
         flat.push_back(name + " = " + rex::cvar::GetFlagByName(name));
     }
     if (!flat.empty()) {
@@ -616,7 +742,24 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     out.insert(out.begin() + (first_section == std::string::npos ? out.size() : first_section),
                flat.begin(), flat.end());
 
-    // Settings the file lacked: added only if they are not at their default.
+    // Settings the file lacked: added only if they are not at their default,
+    // after the last setting of their section (a new section at the end of the
+    // file when it has none).
+    const auto last_line_of = [&out](const std::string& wanted_section) {
+        size_t last = std::string::npos;
+        std::string current;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const std::string text = Trim(out[i]);
+            if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
+                current = Lower(Trim(std::string_view(text).substr(1, text.size() - 2)));
+                if (current == wanted_section) last = i;
+            } else if (current == wanted_section && !text.empty() && text.front() != '#' &&
+                       text.front() != ';' && text.find('=') != std::string::npos) {
+                last = i;
+            }
+        }
+        return last;
+    };
     for (const auto& [id, value] : wanted) {
         const size_t dot = id.find('.');
         const std::string sec = id.substr(0, dot);
@@ -627,7 +770,12 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
                 changed = true;
             }
         }
+        if (auto it = picked_changed.find(id); it != picked_changed.end()) changed = it->second;
         if (!changed) continue;
+        if (const size_t at = last_line_of(sec); at != std::string::npos) {
+            out.insert(out.begin() + static_cast<std::ptrdiff_t>(at) + 1, key + " = " + value);
+            continue;
+        }
         out.push_back("");
         out.push_back("[" + sec + "]");
         out.push_back(key + " = " + value);
@@ -640,6 +788,144 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     }
     for (const std::string& line : out) file << line << (crlf ? "\r\n" : "\n");
     REXLOG_WARN("daytona.ini: settings saved to {}", path.string());
+}
+
+// The F4 overlay, tidied for a player (2026-12-07).
+//
+// The simple view listed every cvar of the SDK's Audio, Input and UI/Window
+// categories by its raw name. Here: which of them wait behind "Show advanced
+// settings", which are not listed at all, plain labels for the ones left, and
+// this port's own rows in the Display section.
+
+// Not listed in either view. resolution: the SDK's preset row sets the GAME's
+// video mode along with the window, and the game's must stay 1280x720; the
+// Window size row below sets the window alone.
+bool OverlayHidesCvar(std::string_view name) {
+    return name == "resolution";
+}
+
+// Still there with "Show advanced settings" on. The window rows repeat the
+// Display section; overlay_scale does nothing while the overlay has its own
+// font; the rest are plumbing a player has no reason to touch.
+bool OverlayCvarIsAdvanced(std::string_view name) {
+    static constexpr std::string_view kAdvanced[] = {
+        "audio_maxqframes", "ffmpeg_verbose",    "input_backend", "guide_button",
+        "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
+        "window_width",     "window_height",     "fullscreen",    "overlay_scale",
+        "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
+        "wheel_buttons",    "wheel_log",
+    };
+    return std::find(std::begin(kAdvanced), std::end(kAdvanced), name) != std::end(kAdvanced);
+}
+
+std::string_view OverlayCvarLabel(std::string_view name) {
+    if (name == "audio_mute") return "Mute audio";
+    if (name == "mnk_mode") return "Keyboard as a controller";
+    if (name == "monitor") return "Monitor";
+    if (name == "wheel") return "Steering wheel";
+    if (name == "wheel_rotation") return "Wheel rotation (degrees)";
+    if (name == "wheel_force_feedback") return "Wheel force feedback";
+    if (name == "wheel_force_feedback_strength") return "Force feedback strength (%)";
+    if (name == "wheel_force_feedback_reverse") return "Reverse collision push";
+    return {};
+}
+
+// Display-section rows: the window's size, and under the native renderer the
+// picture's shape and how sharply the game is drawn. Called inside the
+// section's two-column table. All three are read when the game starts.
+void DrawOverlayDisplayRows() {
+    const auto row = [](const char* label, const char* tip) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+    };
+    const auto restart_note = [](bool changed) {
+        if (changed) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "restart to apply");
+    };
+
+    {
+        static constexpr const char* kSizes[] = {"1280x720",  "1600x900",  "1920x1080", "2560x1080",
+                                                 "2560x1440", "3440x1440", "3840x2160"};
+        const std::string w = rex::cvar::GetFlagByName("window_width");
+        const std::string h = rex::cvar::GetFlagByName("window_height");
+        const bool unset = w.empty() || w == "0" || h.empty() || h == "0";
+        const std::string current = unset ? std::string("(default)") : w + "x" + h;
+        row("Window size", "The window's size when the game starts\n[Requires restart to take effect]");
+        if (ImGui::BeginCombo("##dt_window_size", current.c_str())) {
+            bool listed = false;
+            for (const char* size : kSizes) {
+                const bool selected = current == size;
+                listed = listed || selected;
+                if (ImGui::Selectable(size, selected)) {
+                    const std::string text(size);
+                    const size_t x = text.find('x');
+                    rex::cvar::SetFlagByName("window_width", text.substr(0, x));
+                    rex::cvar::SetFlagByName("window_height", text.substr(x + 1));
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            if (!listed) ImGui::Selectable(current.c_str(), true);   // a size typed into the ini
+            ImGui::EndCombo();
+        }
+    }
+
+    if (!g_native_renderer) return;
+
+    {
+        static constexpr const char* kShapes[] = {"16:9", "auto", "21:9", "32:9"};
+        row("Aspect ratio",
+            "The picture's shape. 16:9 is the console's. auto takes the shape of the\n"
+            "window as it opens (the monitor's when fullscreen). A wider shape shows\n"
+            "more of the track to the sides; nothing is stretched.\n"
+            "[Requires restart to take effect]");
+        if (ImGui::BeginCombo("##dt_aspect", g_ini_picked.aspect.c_str())) {
+            bool listed = false;
+            for (const char* shape : kShapes) {
+                const bool selected = g_ini_picked.aspect == shape;
+                listed = listed || selected;
+                if (ImGui::Selectable(shape, selected)) g_ini_picked.aspect = shape;
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            if (!listed) ImGui::Selectable(g_ini_picked.aspect.c_str(), true);   // 3440:1440, 2.37 ...
+            ImGui::EndCombo();
+        }
+        restart_note(g_ini_picked.aspect != g_ini_at_start.aspect);
+    }
+
+    {
+        static constexpr const char* kScales[] = {"1x  (720p, as on the console)", "2x  (1440p)",
+                                                  "3x  (2160p, 4K)", "4x  (2880p)",
+                                                  "5x  (3600p)",     "6x  (4320p)"};
+        // The emulated renderer's cvar carries the setting in a build that has it.
+        const bool has_cvar = rex::cvar::GetFlagInfo("resolution_scale") != nullptr;
+        int scale = g_ini_picked.scale;
+        if (has_cvar) {
+            if (auto value = ParseInt(rex::cvar::GetFlagByName("resolution_scale"))) scale = *value;
+        }
+        const std::string other = std::to_string(scale) + "x";
+        row("Internal resolution",
+            "How sharply the game is drawn: 720 lines times this, then scaled to the\n"
+            "window. Higher needs a faster graphics card.\n"
+            "[Requires restart to take effect]");
+        if (ImGui::BeginCombo("##dt_scale",
+                              scale >= 1 && scale <= 6 ? kScales[scale - 1] : other.c_str())) {
+            for (int n = 1; n <= 6; ++n) {
+                const bool selected = n == scale;
+                if (ImGui::Selectable(kScales[n - 1], selected)) {
+                    g_ini_picked.scale = n;
+                    if (has_cvar) rex::cvar::SetFlagByName("resolution_scale", std::to_string(n));
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            if (scale < 1 || scale > 6) ImGui::Selectable(other.c_str(), true);
+            ImGui::EndCombo();
+        }
+        restart_note(scale != g_ini_at_start.scale);
+    }
 }
 
 class DaytonaDebugDialog : public rex::ui::ImGuiDialog {
@@ -685,6 +971,51 @@ private:
     float rate_accumulator_ = 0.0f;
 };
 
+// ── The overlay's font ───────────────────────────────────────────────────────
+// The SDK's ImGui font is ProggyTiny at 10 px, a pixel font, and its settings
+// dialog stretched it by overlay_scale (1.5) through a linear filter: soft at
+// every size, and the same 15 px on a 720p window and on a 4K one. The overlay
+// now draws with Roboto Medium (dt_overlay_font.h, a Latin subset embedded in
+// the executable), baked at a ladder of pixel sizes and picked for the window's
+// height each frame, so it is always drawn 1:1 at the size it was rasterised
+// at and grows with the window. Same font, ladder and rule as futari_recomp's
+// launcher and F4 overlay, which is where the sizes were tuned by eye.
+//
+// ProggyTiny stays the atlas's first (default) font: the debug overlay and
+// anything else that is not the settings dialog still use it.
+constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f};
+ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
+
+void AddOverlayFonts(ImFontAtlas* atlas) {
+    static const ImWchar kRanges[] = {0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C,
+                                      0x201D, 0x2022, 0x2022, 0x2026, 0x2026, 0};
+    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) {
+        ImFontConfig config;
+        config.OversampleH = 2;
+        config.OversampleV = 1;
+        std::snprintf(config.Name, sizeof(config.Name), "Roboto Medium %.0fpx (overlay)",
+                      kOverlayFontSizes[i]);
+        g_overlay_fonts[i] = atlas->AddFontFromMemoryCompressedTTF(
+            dt_overlay_font_compressed_data, int(dt_overlay_font_compressed_size),
+            kOverlayFontSizes[i], &config, kRanges);
+    }
+}
+
+// 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33; 17 at 720
+// -> 15; 19 on a Steam Deck's 800 -> 18. The largest size that does not exceed
+// the wish, and the smallest one when even that is too big. nullptr before the
+// atlas is built, which keeps the SDK's stretched base font.
+ImFont* PickOverlayFont(float display_height) {
+    const float want = display_height / 42.0f;
+    ImFont* best = nullptr;
+    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) {
+        if (g_overlay_fonts[i] && (!best || kOverlayFontSizes[i] <= want)) {
+            best = g_overlay_fonts[i];
+        }
+    }
+    return best;
+}
+
 // The settings overlay plus a "Quit game" button (GitHub issue #5: fullscreen
 // had no obvious way out but Alt+F4). A small second window pinned to the top
 // right, with a confirm step, because the overlay is opened mid-race too. A
@@ -699,7 +1030,11 @@ protected:
     void OnDraw(ImGuiIO& io) override {
         SettingsDialog::OnDraw(io);
 
-        const float scale = float(rex::cvar::Query<double>("overlay_scale"));
+        // Same font and layout unit as the settings dialog beside it.
+        ImFont* font = PickOverlayFont(io.DisplaySize.y);
+        const float scale = font ? font->LegacySize / 10.0f
+                                 : float(rex::cvar::Query<double>("overlay_scale"));
+        if (font) ImGui::PushFont(font, font->LegacySize);
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f * scale,
                                        viewport->WorkPos.y + 8.0f * scale),
@@ -710,9 +1045,10 @@ protected:
                               ImGuiWindowFlags_AlwaysAutoResize |
                               ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::End();
+            if (font) ImGui::PopFont();
             return;
         }
-        ImGui::SetWindowFontScale(scale);
+        if (!font) ImGui::SetWindowFontScale(scale);
         if (!confirm_) {
             if (ImGui::Button("Quit game")) confirm_ = true;
             ImGui::TextDisabled("Pad: hold Start+Back for 3 s");
@@ -723,6 +1059,7 @@ protected:
             if (ImGui::Button("Cancel")) confirm_ = false;
         }
         ImGui::End();
+        if (font) ImGui::PopFont();
     }
 
 private:
@@ -828,6 +1165,10 @@ protected:
                                                          : paths.config_path;
         paths.cache_root = base_dir / "cache";
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
+        // DT_WHEEL_PROBE: the SDK's wheel with no device behind it (dt_wheel_probe.cpp).
+        if (dt_wheel_probe::Enabled()) {
+            SetCvarBool("wheel_dry_run", true);
+        }
         // Default the game data root to an "assets" folder next to the
         // executable when no --game_data_root was provided, so the game runs on
         // a plain double-click (no launcher .bat needed), matching the sibling
@@ -880,6 +1221,7 @@ protected:
             }
         }
 
+        g_native_renderer = config.gpu_plugin == "plume";
         if (config.gpu_plugin == "plume") {
             for (const GpuPluginIniSetting& setting : g_ini_gpu_plugin_only) {
                 // The one key of these the native renderer has its own answer
@@ -1014,6 +1356,10 @@ protected:
 #endif
     }
 
+    // The SDK's own ImGui drawer (--gpu_plugin=xenos; under the native renderer
+    // the app builds its own drawer and passes AddOverlayFonts to it directly).
+    void OnConfigureFonts(ImFontAtlas* atlas) override { AddOverlayFonts(atlas); }
+
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
         if (ini_settings_.debug_overlay) {
             debug_dialog_ = std::make_unique<DaytonaDebugDialog>(drawer);
@@ -1035,8 +1381,90 @@ protected:
         });
     }
 
+#ifdef _WIN32
+    // The Start+Select chord on Windows: open/close the settings overlay, and
+    // quit when it is held for kChordQuitHold.
+    //
+    // Everywhere else the SDL event watch in OnPostSetup does this. On Windows
+    // it cannot: daytona.exe and rexruntime.dll each link their own static
+    // copy of SDL3 (the exe imports no SDL_ symbol from the DLL), the window
+    // and the pads live in the DLL's copy, and a watch registered from here
+    // lands on the exe's copy, which never sees an event. v1.1.8 to v1.1.10
+    // shipped that way, so the chord did nothing on Windows (GitHub issue #12).
+    //
+    // So the chord is read where the game reads its pads: the SDK's input
+    // system. Called from the overlay's pre-draw hook (render thread, once a
+    // present) and throttled to kChordPoll, which is far below a deliberate
+    // two-button press and keeps the cost to a few locked reads a second.
+    //
+    // Two things follow from reading the MERGED state rather than SDL events:
+    //  - the keyboard's Start and Back keys (Return and Tab by default) make
+    //    the same chord, because the keyboard driver is merged into user 0;
+    //  - the keyboard/mouse driver hands out its mouse movement once per read,
+    //    so with mnk_mouse_capture on a read from here would eat movement meant
+    //    for the game. The chord is not read then; F4 still works.
+    void PollPadChord() {
+        using clock = std::chrono::steady_clock;
+        constexpr auto kChordPoll = std::chrono::milliseconds(50);
+        constexpr auto kChordQuitHold = std::chrono::milliseconds(3000);
+        const auto now = clock::now();
+        if (now - chord_last_poll_ < kChordPoll) return;
+        chord_last_poll_ = now;
+        if (rex::cvar::Query<bool>("mnk_mouse_capture")) return;
+        rex::Runtime* rt = runtime();
+        auto* input =
+            rt ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
+        if (input == nullptr) return;
+
+        constexpr uint16_t kChord =
+            rex::input::X_INPUT_GAMEPAD_START | rex::input::X_INPUT_GAMEPAD_BACK;
+        bool down = false;
+        for (uint32_t user = 0; user < 4 && !down; ++user) {
+            rex::input::X_INPUT_STATE state = {};
+            // 0 is X_ERROR_SUCCESS; the macro itself only expands inside rex::.
+            if (input->GetState(user, &state) != 0) continue;
+            const uint16_t buttons = state.gamepad.buttons;
+            // Once, for a log that has to say how far a press got (#12).
+            if (buttons != 0 && !chord_button_seen_) {
+                chord_button_seen_ = true;
+                REXLOG_WARN("input: first button press read through the SDK input system "
+                            "(user {})", user);
+            }
+            down = (buttons & kChord) == kChord;
+        }
+
+        if (!down) {
+            chord_down_ = false;
+            return;
+        }
+        if (!chord_down_) {
+            chord_down_ = true;   // edge-trigger: once per chord press
+            chord_quit_sent_ = false;
+            chord_since_ = now;
+            const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
+            REXLOG_WARN("input: Start+Back chord -- settings overlay toggle requested ({} "
+                        "pending); holding it 3 s quits",
+                        pending);
+            return;
+        }
+        if (!chord_quit_sent_ && now - chord_since_ >= kChordQuitHold) {
+            chord_quit_sent_ = true;
+            RequestQuit("Start+Back held");
+        }
+    }
+#endif
+
     void OnPostSetup() override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPostSetup);
+        // The settings dialog draws with the overlay font (see "The overlay's
+        // font"); the fonts themselves are added when a drawer is created.
+        rex::ui::SetSettingsOverlayFontPicker(&PickOverlayFont);
+        // What the dialog lists, and this port's own Display rows (see "The F4
+        // overlay, tidied for a player").
+        rex::ui::SetSettingsOverlayHiddenCvars(&OverlayHidesCvar);
+        rex::ui::SetSettingsOverlayAdvancedCvars(&OverlayCvarIsAdvanced);
+        rex::ui::SetSettingsOverlayCvarLabels(&OverlayCvarLabel);
+        rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
         // Keyboard input is handled by the SDK's built-in MnK driver: WASD = left
         // analog stick (steering), arrows = D-pad, Space = A, Shift = B, Return =
         // Start, etc. (all rebindable via the keybind_* cvars). We intentionally do
@@ -1057,6 +1485,10 @@ protected:
         // swapchain is built from whatever handle the renderer has by then.
         if (rex::ui::Window* w = window()) {
             dt_plume::SetHostWindow(w->GetNativeWindowHandle());
+            // For `aspect_ratio = auto`: the window as it opened (the monitor's
+            // size when the game starts fullscreen). The game has not run yet,
+            // so this is in place before it first asks for its display mode.
+            dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
         }
 
         // The GPU plugin is loaded by now, so its cvars exist if it has them.
@@ -1072,6 +1504,21 @@ protected:
         // at boot. Lets an unattended run prove the save round trip against the
         // real cvars without a click (see DT_OVERLAY_OPEN below).
         if (const char* save = std::getenv("DT_SAVE_INI"); save && save[0] == '1') {
+            // DT_SAVE_PICK=<aspect>,<scale>: as if those were picked in the
+            // overlay's Display rows first ("21:9,2").
+            if (const char* pick = std::getenv("DT_SAVE_PICK")) {
+                const std::string_view text(pick);
+                const size_t comma = text.find(',');
+                g_ini_picked.aspect = Trim(text.substr(0, comma));
+                if (comma != std::string_view::npos) {
+                    if (auto n = ParseInt(text.substr(comma + 1))) {
+                        g_ini_picked.scale = ClampInt(*n, 1, 8);
+                        if (rex::cvar::GetFlagInfo("resolution_scale") != nullptr) {
+                            rex::cvar::SetFlagByName("resolution_scale", std::to_string(*n));
+                        }
+                    }
+                }
+            }
             SaveDaytonaIni(overlay_config_path_);
         }
 
@@ -1086,7 +1533,8 @@ protected:
         // settings dialog, its own binds; dt_plume composites it every present.
         if (imgui_drawer() == nullptr) {
             overlay_immediate_ = dt_plume::CreateImmediateDrawer();
-            overlay_imgui_ = std::make_unique<rex::ui::ImGuiDrawer>(window(), 64);
+            overlay_imgui_ =
+                std::make_unique<rex::ui::ImGuiDrawer>(window(), 64, &AddOverlayFonts);
             overlay_imgui_->SetImmediateDrawer(overlay_immediate_.get());
             dt_plume::SetImGuiDrawer(overlay_imgui_.get());
             // The dialog list is mutated on the RENDER thread (pre-draw hook),
@@ -1095,25 +1543,15 @@ protected:
             // counts requests; parity decides open vs close, so a double-press
             // between two presents nets out instead of desyncing.
             dt_plume::SetOverlayPreDraw([this] {
-                // SDK bug workaround: SettingsDialog applies overlay_scale via
-                // SetWindowFontScale on its OUTER window only -- the BeginChild
-                // panes (category tree, settings list) never get it, so their
-                // layout scales but their text stays tiny. FontWindowScale
-                // persists per ImGui window, and the drawer's context is
-                // current on this thread from the previous Draw, so stamping
-                // the dialog's child windows here fixes the panes without
-                // touching the pinned SDK. One frame of pop-in on first open.
-                if (overlay_settings_ != nullptr) {
-                    if (ImGuiContext* ctx = ImGui::GetCurrentContext()) {
-                        const float scale = float(rex::cvar::Query<double>("overlay_scale"));
-                        for (ImGuiWindow* w : ctx->Windows) {
-                            if (w->Name != nullptr &&
-                                std::strncmp(w->Name, "Settings##rex/", 14) == 0) {
-                                w->FontWindowScale = scale;
-                            }
-                        }
-                    }
-                }
+#ifdef _WIN32
+                // Before the toggle count is read below, so a chord press
+                // opens the dialog on this same present.
+                PollPadChord();
+#endif
+                // (Until 2026-12-07 this hook also stamped overlay_scale onto
+                // the settings dialog's child windows, because the SDK set it
+                // on the outer window only. The dialog now pushes the overlay
+                // font instead, which the child panes inherit.)
                 const int toggles = overlay_toggle_requests_.exchange(0);
                 if (toggles == 0) return;
                 // Logged at warn (the default level), like the lines in the
@@ -1164,6 +1602,11 @@ protected:
         // game" button. A one-shot SDL timer measures the hold, because no
         // event arrives while two buttons are simply held; releasing either
         // button (or losing the pad) cancels it.
+        //
+        // Not on Windows: there this file's SDL is a second copy that never
+        // sees an event, so the watch would be dead code and its log lines
+        // would never print. PollPadChord() does the job instead.
+#ifndef _WIN32
         SDL_AddEventWatch(
             [](void* userdata, SDL_Event* e) -> bool {
                 static constexpr Uint32 kQuitHoldMs = 3000;
@@ -1267,6 +1710,7 @@ protected:
                 return true;
             },
             this);
+#endif
 
         // DT_QUIT_AFTER=<seconds>: quit through RequestQuit after that long.
         // An unattended run ends by the real quit path instead of being killed,
@@ -1336,6 +1780,16 @@ private:
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
     std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
     std::atomic<int> overlay_toggle_requests_{0};
+#ifdef _WIN32
+    // PollPadChord's state. Only touched from the overlay's pre-draw hook,
+    // which more than one thread runs over a session but never two at once
+    // (the same assumption the dialog list above rests on).
+    std::chrono::steady_clock::time_point chord_last_poll_{};
+    std::chrono::steady_clock::time_point chord_since_{};
+    bool chord_down_ = false;
+    bool chord_quit_sent_ = false;
+    bool chord_button_seen_ = false;
+#endif
     std::filesystem::path overlay_config_path_;
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;
 };

@@ -79,6 +79,27 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     endforeach()
 endif()
 
+# One exe, no DLLs (Windows): the SDK's runtime and both GPU plugins (the native
+# renderer's rexgpu-plume and the emulated rexgpu-xenos) are built as static
+# libraries and linked WHOLE into daytona.exe, with the static C runtime (/MT)
+# and Tracy off. All of this has to be decided before the SDK is added
+# (generated/rexglue.cmake). Turn the option off for the old form: daytona.exe +
+# rexruntime.dll + rexgpu-plume.dll + rexgpu-xenos.dll with the DLL C runtime.
+# Same switch and shape as asura_recomp's ASURA_STATIC_RUNTIME. Linux and macOS
+# keep the shared libraries.
+if(WIN32)
+    option(DAYTONA_STATIC_RUNTIME "Link the SDK runtime and GPU plugins statically into daytona.exe (one exe, no DLLs)" ON)
+else()
+    set(DAYTONA_STATIC_RUNTIME OFF)
+endif()
+if(DAYTONA_STATIC_RUNTIME)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    set(REXGLUE_STATIC_RUNTIME ON CACHE BOOL "Static SDK runtime (see DAYTONA_STATIC_RUNTIME)" FORCE)
+    set(REXGLUE_ENABLE_TRACY OFF CACHE BOOL "Tracy off: it would be a separate DLL" FORCE)
+else()
+    set(REXGLUE_STATIC_RUNTIME OFF CACHE BOOL "Static SDK runtime (see DAYTONA_STATIC_RUNTIME)" FORCE)
+endif()
+
 # generated/ is derived and gitignored, so a fresh clone configures against a
 # tree that does not have it yet. Without this, the failure is CMake's own
 # "include could not find requested file: generated/rexglue.cmake", which says
@@ -104,6 +125,14 @@ set(DAYTONA_SOURCES
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
     src/stubs.cpp
+    # Steering wheel: the game's wheel reader, fed from the SDK's wheel (SDL).
+    src/dt_wheel.cpp
+    # DT_WHEEL_PROBE=1: a wheel with no device behind it, and a log of what the game sends it (test switch).
+    src/dt_wheel_probe.cpp
+    # DT_AUTOPILOT=1: reach a race and drive with no key presses (test switch for unattended runs).
+    src/dt_autopilot.cpp
+    # DT_ASPECT: a wider display mode than 16:9, from the game's own mode record.
+    src/dt_aspect.cpp
     src/daytona_debug.cpp
     # spike/d3d9-hook-trace phase 0: pass-through D3D9 call tracer (generated).
     src/dt_d3d9_trace.cpp
@@ -178,7 +207,14 @@ endif()
 #
 # Links rexruntime ONLY: it already contains the rexcore/rexui object
 # libraries, and linking those again duplicates every symbol in them.
-add_library(rexgpu-plume SHARED src/gpu_plume/plugin.cpp)
+#
+# One-exe build: a static library instead, linked whole into daytona.exe by
+# GPU_PLUGINS (its registration is a file-scope object; see plugin.cpp).
+if(DAYTONA_STATIC_RUNTIME)
+    add_library(rexgpu-plume STATIC src/gpu_plume/plugin.cpp)
+else()
+    add_library(rexgpu-plume SHARED src/gpu_plume/plugin.cpp)
+endif()
 set_target_properties(rexgpu-plume PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
@@ -186,6 +222,12 @@ set_target_properties(rexgpu-plume PROPERTIES
 target_link_libraries(rexgpu-plume PRIVATE rexruntime)
 
 rexglue_setup_target(daytona GPU_PLUGINS xenos plume)
+if(DAYTONA_STATIC_RUNTIME)
+    # Kernel exports and cvars register through file-scope objects; a plain static
+    # link drops every object file nothing references, so take all of them. (The
+    # SDK's rexglue_configure_target does the same for the GPU plugins.)
+    target_link_libraries(daytona PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexruntime>")
+endif()
 
 # Same idea for the run-paths the linker records in the shared libraries. The
 # SDK's libraries are built outside this build tree, so CMake would write their

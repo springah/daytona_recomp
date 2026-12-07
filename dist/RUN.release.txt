@@ -35,8 +35,7 @@ TO PLAY
 
 REQUIREMENTS
   - Windows 10/11 x64 with a Direct3D 12 GPU
-  - Microsoft Visual C++ Redistributable (x64):
-      https://aka.ms/vs/17/release/vc_redist.x64.exe
+  Nothing else to install: the game is one file, daytona.exe.
 
 macOS AND STEAM DECK / LINUX
   The sections above are written for the Windows zip; the other bundles work
@@ -77,7 +76,14 @@ SETTINGS AND LOGS
   vsync, letterbox and safe area under [Display]; filtering and upscaler under
   [Graphics]; and log level under [Diagnostics]. internal_resolution_scale
   under [Graphics] draws the game above 720p: 2 is 2560x1440, 3 is
-  3840x2160. Leave game_resolution at 1280x720 - it is the video mode the
+  3840x2160. aspect_ratio under [Graphics] is the picture's shape: 16:9 as
+  on the console, or auto / 21:9 / 32:9 for an ultrawide monitor, which
+  shows more of the track to the sides (the HUD and the menus' text stay in
+  the middle; the menus' bars and panels run on to the screen's edges). auto
+  takes the shape of the window, or of the monitor when fullscreen. Add the
+  line "aspect_ratio = auto" if your daytona.ini is from an older version
+  and does not have it. On Windows, vsync = true under [Display] shows the
+  picture without tearing; it does not slow the game. Leave game_resolution at 1280x720 - it is the video mode the
   game is told it has, not the window size and not how sharply it is drawn.
   The game runs at a fixed 60 Hz internally; refresh_rate is
   ignored on purpose, because honouring it would change GAME SPEED rather

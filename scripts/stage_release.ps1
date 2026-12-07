@@ -4,15 +4,16 @@
     against the shipping rules, and boots it.
 
 .DESCRIPTION
-    Input: the win-amd64-release build tree (daytona.exe + the DLLs it needs).
+    Input: the win-amd64-release build tree (daytona.exe: one executable, the SDK runtime and
+    both renderers are linked into it).
     Output, under -OutDir (default out\release\, git-ignored):
       <bundle>-v<Version>\       the staged folder
       <bundle>-v<Version>.zip    one root folder, forward slashes, text files CRLF
       <bundle>-v<Version>.zip.sha256
 
-    The bundle holds: daytona.exe, rexruntime.dll, rexgpu-plume.dll, rexgpu-xenos.dll, daytona.ini (the repo's), RUN.txt (dist\RUN.release.txt), THIRD-PARTY-NOTICES.txt, extract_game.bat + extract_game.py, recomplauncher.json, assets\PUT_GAME_FILES_HERE.txt.
+    The bundle holds: daytona.exe, daytona.ini (the repo's), RUN.txt (dist\RUN.release.txt), THIRD-PARTY-NOTICES.txt, extract_game.bat + extract_game.py, recomplauncher.json, assets\PUT_GAME_FILES_HERE.txt.
     Nothing else goes in: no game data (assets\, extracted\, generated\, dlc\,
-    packages), no log, no cache, no TracyClient.dll (nothing imports it).
+    packages), no log, no cache, no DLL.
 
     It refuses unless -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
@@ -79,9 +80,9 @@ $TitleStamp  = 'Daytona USA v'               # window-title stamp compiled into 
 $DataRoot    = 'extracted'                   # --game_data_root for the boot check, relative to the repo root
 $LogPrefix   = 'daytona_'                    # logs\<prefix>NNN.log next to the exe
 # From the build tree, in this order. This is the whole list of binaries.
-$BuildFiles  = @('daytona.exe', 'rexruntime.dll', 'rexgpu-plume.dll', 'rexgpu-xenos.dll')
+$BuildFiles  = @('daytona.exe')
 # DLLs of that list the runtime loads by name (no import table names them).
-$PluginDlls  = @('rexgpu-plume.dll', 'rexgpu-xenos.dll')
+$PluginDlls  = @()
 # $GameId.ini: a repo file ('' = the one the staged exe writes on its first start).
 $IniFromRepo = 'daytona.ini'
 # Other files, repo path -> name in the bundle (all converted to CRLF).
@@ -325,13 +326,23 @@ try {
     foreach ($f in $BuildFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $Build $f) -PathType Leaf)) { Fail "no $Build\$f (build every target)" }
     }
-    $rt = Join-Path $Build 'rexruntime.dll'
     $sdkExe = [regex]::Match($exeText, 'rexglue-v([0-9][0-9.]*(?:-dev\.g[0-9a-f]+)?)')
-    $sdkRt = [regex]::Match((Latin1 ([System.IO.File]::ReadAllBytes($rt))), 'rexglue-v([0-9][0-9.]*(?:-dev\.g[0-9a-f]+)?)')
-    if (-not $sdkExe.Success -or -not $sdkRt.Success -or $sdkExe.Groups[1].Value -ne $sdkRt.Groups[1].Value) {
-        Fail "$GameExe and rexruntime.dll were built against different SDKs ('$($sdkExe.Groups[1].Value)' vs '$($sdkRt.Groups[1].Value)')"
+    if ($BuildFiles -contains 'rexruntime.dll') {
+        $rt = Join-Path $Build 'rexruntime.dll'
+        $sdkRt = [regex]::Match((Latin1 ([System.IO.File]::ReadAllBytes($rt))), 'rexglue-v([0-9][0-9.]*(?:-dev\.g[0-9a-f]+)?)')
+        if (-not $sdkExe.Success -or -not $sdkRt.Success -or $sdkExe.Groups[1].Value -ne $sdkRt.Groups[1].Value) {
+            Fail "$GameExe and rexruntime.dll were built against different SDKs ('$($sdkExe.Groups[1].Value)' vs '$($sdkRt.Groups[1].Value)')"
+        }
+        Info "SDK stamp in the exe and rexruntime.dll: rexglue-v$($sdkExe.Groups[1].Value)"
+    } else {
+        # One exe: the runtime is linked into it, so there is no second binary to compare with,
+        # and a rexruntime.dll in the build tree means the tree holds the DLL form of the build.
+        if (-not $sdkExe.Success) { Fail "$GameExe carries no SDK stamp (rexglue-v...)" }
+        if (Test-Path -LiteralPath (Join-Path $Build 'rexruntime.dll')) {
+            Fail "$Build holds rexruntime.dll: that is the DLL form of the build, the bundle is one exe (rebuild in a clean tree)"
+        }
+        Info "SDK stamp in the exe (the runtime is linked into it): rexglue-v$($sdkExe.Groups[1].Value)"
     }
-    Info "SDK stamp in the exe and rexruntime.dll: rexglue-v$($sdkExe.Groups[1].Value)"
     $gm = [regex]::Match($sdkExe.Groups[1].Value, '-dev\.g([0-9a-f]+)$')
     if ($gm.Success -and (Get-Command git -ErrorAction SilentlyContinue)) {
         $subHead = (& git -C (Join-Path $Root 'thirdparty\rexglue-sdk') rev-parse HEAD)
@@ -505,7 +516,8 @@ try {
         }
     }
     $dllNames = @($stagedBins | Where-Object { $_.Extension -eq '.dll' } | ForEach-Object { $_.Name })
-    Info ('DLLs: ' + ($dllNames -join ', ') + '; loaded by name rather than imported: ' + ($PluginDlls -join ', '))
+    if ($dllNames.Count -eq 0) { Info 'no DLL in the bundle: every import is part of Windows' }
+    else { Info ('DLLs: ' + ($dllNames -join ', ') + '; loaded by name rather than imported: ' + ($PluginDlls -join ', ')) }
     $notShipped = @(Get-ChildItem -LiteralPath $Build -File | Where-Object { $_.Extension -eq '.dll' -and $BuildFiles -notcontains $_.Name })
     foreach ($f in $notShipped) {
         $by = $importedBy[$f.Name.ToLowerInvariant()]

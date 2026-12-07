@@ -23,14 +23,18 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.2 tag plus five changes and a CI-only commit (branch `daytona/exit-fix`):
-`ee8448e`, no crash on the way out after a failed launch; `c45b097`, a
-failed launch ends the process directly instead of going through a teardown
-that could hang; `0a99596`, the app can own the settings overlay's "Save
-to config" and set a GPU plugin's setting before the plugin is loaded;
-`d60ae68`, a new guest thread is named under its lock (a boot crash on
-macOS); and `86d04f7`, the guest memory's shared-memory name is removed as
-soon as it is created (Linux and macOS left it behind on every run).
+v0.9.3.1 tag plus 24 changes (branch `unified/main`, the fork's one line for
+all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
+carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
+exit after a failed launch and when the title quits itself, the app's own
+"Save to config", a new guest thread named under its lock (a boot crash on
+macOS), and the guest memory's shared-memory name removed as soon as it is
+created. On top of that, the ones this port uses: `1bbef9ae`, the static
+runtime behind the one-file `daytona.exe`; `fb171e1e`, a host can replace a
+kernel export in that build; `3b7137ad`, the app shapes the settings overlay
+(font, hidden and advanced rows, labels, its own rows); `f214bd76`, a
+steering wheel through SDL with force feedback (`XInputdFF*`); and
+`0afa931a`, the overlay's "need a restart" count.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.
@@ -65,10 +69,11 @@ shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
   `out\build\win-amd64-release\`. Then `.\scripts\stage_release.ps1 <version>`
   stages the public zip from that tree into the git-ignored `out\release\`:
   `Daytona-USA-PC-v<version>.zip` and `.zip.sha256`, one root folder, text files
-  CRLF. The script is the allow-list of rule 2 below (the four binaries,
-  `daytona.ini`, `RUN.txt` from `dist/RUN.release.txt`, the extractor,
+  CRLF. The script is the allow-list of rule 2 below (`daytona.exe`, the only
+  binary: the SDK runtime and both renderers are linked into it; `daytona.ini`,
+  `RUN.txt` from `dist/RUN.release.txt`, the extractor,
   `THIRD-PARTY-NOTICES.txt`, `recomplauncher.json`, `assets\PUT_GAME_FILES_HERE.txt`;
-  no `TracyClient.dll`, which nothing imports) and runs rules 1, 3, 6 and 7 for it:
+  no DLL) and runs rules 1, 3, 6 and 7 for it:
   it refuses unless `<version>` equals `project(daytona VERSION ...)`, the build
   tree's cache and the `Daytona USA v` stamp in `daytona.exe`; the tree is a
   Release build of this checkout against the pinned SDK; `daytona.exe` is not
@@ -104,9 +109,11 @@ sibling futari port):
 
 1. **Stage into a fresh directory.** Don't repack the previous bundle in place;
    the working copy collects debug leftovers and run logs.
-2. **A public bundle carries no game data.** Ship the executable, the SDK
-   runtime (`rexruntime`), the two GPU plugins (`rexgpu-plume`, `rexgpu-xenos`
-   — the emulated renderer stays selectable as the reference), `daytona.ini`
+2. **A public bundle carries no game data.** Ship the executable; on Linux and
+   macOS also the SDK runtime (`rexruntime`) and the two GPU plugins
+   (`rexgpu-plume`, `rexgpu-xenos`), which on Windows are linked into
+   `daytona.exe` (the emulated renderer stays selectable as the reference
+   either way); `daytona.ini`
    from the repo root, `extract_game.py` flattened beside the executable (plus
    `extract_game.bat` on Windows), `RUN.txt` copied from
    [`dist/RUN.release.txt`](dist/RUN.release.txt), an empty `assets/` holding a

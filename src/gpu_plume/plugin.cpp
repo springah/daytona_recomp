@@ -1150,7 +1150,20 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
 
 }  // namespace
 
+// The two entry points every GPU plugin provides (rex/system/gpu_plugin.h).
+//
+// Shared build: exported from rexgpu-plume.dll under the fixed names the host
+// looks up. One-exe build (REXGLUE_STATIC_RUNTIME): this file is linked into
+// daytona.exe beside the Xenos plugin, whose entry points have the same two
+// names, so here they get names of their own and no external linkage, and a
+// file-scope registrar hands them to the host under "plume".
+#if defined(REXGLUE_STATIC_RUNTIME)
+#define rex_gpu_abi_version rex_gpu_abi_version_plume
+#define rex_gpu_create rex_gpu_create_plume
+namespace {
+#else
 extern "C" {
+#endif
 
 REX_GPU_PLUGIN_EXPORT uint32_t rex_gpu_abi_version() {
   return rex::system::kGpuPluginAbiVersion;
@@ -1172,4 +1185,12 @@ REX_GPU_PLUGIN_EXPORT rex::system::IGraphicsSystem* rex_gpu_create(
   return new PlumeGraphicsSystem();
 }
 
+#if defined(REXGLUE_STATIC_RUNTIME)
+// The host has to link this library whole-archive or this object is dropped;
+// rexglue_setup_target's GPU_PLUGINS does that.
+rex::system::StaticGpuPluginRegistrar s_register_plume_plugin("plume", &rex_gpu_abi_version,
+                                                              &rex_gpu_create);
+}  // namespace
+#else
 }  // extern "C"
+#endif
