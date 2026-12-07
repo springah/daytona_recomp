@@ -65,6 +65,23 @@ CONTROLS
   menus, Return = Start / A, Space = accelerate, Shift = brake. The settings
   overlay (below) can rebind.
 
+STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
+  Plug the wheel in before starting the game. A wheel that is recognised as
+  one becomes player 1's by itself, beside the keyboard and a gamepad, and
+  the game is told it has an Xbox 360 wheel: it reads steering, pedals and
+  shifter itself and sends its own force feedback (centring, friction on the
+  grid, the push of a wall or another car). The settings are under [Wheel]
+  in daytona.ini: rotation, force_feedback, force_feedback_strength,
+  force_feedback_reverse, and which axis and button is which.
+
+  Nobody has driven this on a wheel yet, so expect a pedal or a button on
+  the wrong number, and tell me. The most useful report: set "log = true"
+  under [Wheel], start the game, turn the wheel, press each pedal and
+  button once, drive into a wall, quit, and attach the newest file from
+  logs/. Say which wheel it is, and what you felt: whether the wheel
+  centres itself, whether a wall pushes it away from the wall or toward it,
+  and how strong it is. enabled = false switches all of it off.
+
 SETTINGS AND LOGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"

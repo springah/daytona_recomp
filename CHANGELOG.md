@@ -6,7 +6,16 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.1.11 — 2026-12-07 (pre-release, Windows only)
+
+A test build, so the new parts can be tried by people who have the hardware:
+a steering wheel with force feedback (issue #8, **not yet tried on a real
+wheel**), the pad's Start+Select chord and the overlay's input logging (issue
+#12), ultrawide, and one `daytona.exe` with no DLLs. Everything below was
+checked on one Windows PC by unattended runs, window captures and logs; each
+item says what was and was not tested. There is no Linux / Steam Deck or macOS
+build of this version: those stay on v1.1.10 until it has been built and run
+there.
 
 - **Ultrawide: a wider picture, not a stretched one** (native renderer). `aspect_ratio` under `[Graphics]` in
   `daytona.ini`: `16:9` (the default, as on the console), `21:9`, `32:9`, any `width:height`, or a number such as

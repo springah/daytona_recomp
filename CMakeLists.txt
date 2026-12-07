@@ -47,7 +47,11 @@ cmake_minimum_required(VERSION 3.25)
 # 1.1.10: `daytona --prepare` unpacks the XBLA package itself (no Python),
 # `--data_root` keeps everything the game writes in one folder, and the
 # bundles carry recomplauncher.json for RecompLauncher's one-click setup.
-project(daytona VERSION 1.1.10 LANGUAGES C CXX)
+# 1.1.11: one daytona.exe on Windows (no DLLs), ultrawide, internal
+# resolution up to 4K, tear-free vsync, a reworked settings overlay, the
+# pad's Start+Select chord on Windows, and a steering wheel with force
+# feedback (built, not yet tried on a wheel).
+project(daytona VERSION 1.1.11 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
