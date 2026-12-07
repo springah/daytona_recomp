@@ -59,6 +59,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
 | Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | The v1.1.11 features on Steam Deck / Linux and macOS | Not built yet |
+| 120 fps mode, with the game still running at its proper speed | To do |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |
 
