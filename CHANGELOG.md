@@ -6,6 +6,17 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **Tree textures no longer speckle and flicker (native renderer).** Where the layers of a tree overlap, the
+  picture showed per-pixel noise that changed every frame. It was most visible on the close trees at the edges
+  of a wide picture, and was there at 16:9 too. The game gives every polygon one depth value (the arcade
+  board's draw-order key) and expects polygons with the same value to tie, so that the one drawn later wins;
+  the graphics card does not hand that value back bit-exact across a polygon, so equal polygons fought pixel by
+  pixel. The game's shaders now receive that depth un-interpolated. The change is in the shader recompiler and
+  the shader blobs are regenerated from it. Checked on Windows / D3D12 in the attract loop and in a race, by
+  captures and by eye; not yet run on Linux / Steam Deck or macOS, whose shaders come from the same change.
+
 ## v1.1.11 — 2026-12-07 (pre-release, Windows only)
 
 A test build, so the new parts can be tried by people who have the hardware:
