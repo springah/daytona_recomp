@@ -12,11 +12,11 @@
     }
   ],
   "start": {
-    "program": ["daytona.exe", "run.sh", "Daytona.app"],
+    "program": ["daytona.exe", "daytona.AppImage", "Daytona.app"],
     "args": ["--data_root={data}"]
   },
   "prepare": {
-    "program": ["daytona.exe", "run.sh", "Daytona.app"],
+    "program": ["daytona.exe", "daytona.AppImage", "Daytona.app"],
     "args": ["--prepare", "--game={input:game}", "--data_root={data}"],
     "label": "Unpacking your Daytona USA package",
     "done": ["{data}/game/default.xex", "{data}/game/daytona-prepared.txt"],

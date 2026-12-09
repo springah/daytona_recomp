@@ -22,6 +22,15 @@ namespace daytona::launcher {
 
 namespace {
 
+// The file dialogs, the archive reader (Windows' own tar.exe) and the updater exist on Windows
+// only; on the other systems the window offers what works there: a typed path and the gamedata
+// folder.
+#ifdef _WIN32
+constexpr bool kOnWindows = true;
+#else
+constexpr bool kOnWindows = false;
+#endif
+
 std::string Utf8(const std::filesystem::path& p) { return rex::path_to_utf8(p); }
 
 std::string Trim(std::string s) {
@@ -249,7 +258,7 @@ void LauncherDialog::DrawSetup() {
       break;
     case Reason::kAsked:
       WrappedText(
-          "Set-up. Add your game files, then press Install (puts the game where daytona.exe looks for it) or Play "
+          "Set-up. Add your game files, then press Install (puts the game where this program looks for it) or Play "
           "from where it is.");
       break;
     case Reason::kGameMissing:
@@ -259,11 +268,14 @@ void LauncherDialog::DrawSetup() {
       ImGui::PopStyleColor();
       break;
     case Reason::kNoGame:
-      WrappedText(
-          "This program runs from your own copy of Daytona USA (Xbox 360, Xbox Live Arcade). Put it in the gamedata "
-          "folder next to daytona.exe, or add it here: the game package copied off your console (a file with a long "
-          "hexadecimal name), a folder it was unpacked to, or a zip / 7z / rar file holding either. Files are "
-          "recognised by what they hold, not by name.");
+      WrappedText("This program runs from your own copy of Daytona USA (Xbox 360, Xbox Live Arcade). Put it in the "
+                  "gamedata folder (" +
+                  Utf8(env_.base_dir / "gamedata") +
+                  "), or add it here: the game package copied off your console (a file with a long hexadecimal "
+                  "name)" +
+                  std::string(kOnWindows ? ", a folder it was unpacked to, or a zip / 7z / rar file holding either."
+                                         : " or a folder it was unpacked to.") +
+                  " Files are recognised by what they hold, not by name.");
       break;
   }
   ImGui::Spacing();
@@ -292,16 +304,20 @@ void LauncherDialog::DrawSetup() {
     }
     preview_ = paths.empty() ? InPlaceGame{} : FindInPlaceGame(paths, env_.images);
   }
-  if (ImGui::Button("Add a file...")) {
-    picker_.Open(env_.native_window, false, "Pick your Daytona USA package (or an archive holding it)");
+  if (kOnWindows) {
+    if (ImGui::Button("Add a file...")) {
+      picker_.Open(env_.native_window, false, "Pick your Daytona USA package (or an archive holding it)");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Add a folder...")) {
+      picker_.Open(env_.native_window, true, "Pick the folder that holds your game files");
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("or drop a file on this window");
+    ImGui::TextUnformatted("Or type a path:");
+  } else {
+    ImGui::TextUnformatted("Type or paste the path of your game package, or of the folder it was unpacked to:");
   }
-  ImGui::SameLine();
-  if (ImGui::Button("Add a folder...")) {
-    picker_.Open(env_.native_window, true, "Pick the folder that holds your game files");
-  }
-  ImGui::SameLine();
-  ImGui::TextDisabled("or drop a file on this window");
-  ImGui::TextUnformatted("Or type a path:");
   ImGui::SetNextItemWidth(-90.0f * (ImGui::GetFontSize() / 10.0f) / 2.0f);
   const bool entered =
       ImGui::InputText("##path", path_buffer_, sizeof(path_buffer_), ImGuiInputTextFlags_EnterReturnsTrue);
@@ -405,13 +421,15 @@ void LauncherDialog::DrawSetup() {
     }
     ImGui::SameLine();
   }
-  if (ImGui::Button("Check for updates")) {
-    AfterRelease([this] {
-      GoTo(Page::kUpdate);
-      StartUpdateCheck();
-    });
+  if (kOnWindows) {
+    if (ImGui::Button("Check for updates")) {
+      AfterRelease([this] {
+        GoTo(Page::kUpdate);
+        StartUpdateCheck();
+      });
+    }
+    ImGui::SameLine();
   }
-  ImGui::SameLine();
   if (ImGui::Button("Quit")) {
     if (env_.on_quit) {
       env_.on_quit();

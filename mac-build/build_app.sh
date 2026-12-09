@@ -18,7 +18,8 @@ SDK="${SDK:-$PROJ/daytona_recomp/thirdparty/rexglue-sdk}"
 ASSETS_SRC="${ASSETS_SRC:-$PROJ/daytona_recomp/extracted}"
 APP="${APP:-$PROJ/Daytona.app}"
 ICON_SRC="${ICON_SRC:-$PROJ/daytona_recomp/src/daytona.ico}"
-VER="${VER:-1.1.10}"
+# The version in Info.plist: the port's own, unless VER says otherwise.
+VER="${VER:-$(sed -n 's/^project(daytona VERSION \([0-9.]*\).*/\1/p' "$PROJ/daytona_recomp/CMakeLists.txt")}"
 C="$APP/Contents"
 
 # Copy a file from the first place it exists (build dir or SDK out dir).

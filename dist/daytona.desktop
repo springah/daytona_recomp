@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Daytona USA (recompiled)
+Comment=Daytona USA (Xbox 360 / XBLA) recompiled; bring your own copy of the game
+Exec=daytona
+Icon=daytona
+Categories=Game;
+Terminal=false

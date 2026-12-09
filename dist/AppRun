@@ -1,0 +1,57 @@
+#!/bin/bash
+# Daytona USA (recompiled) -- the start script inside the Steam Deck / Linux
+# AppImage.
+#
+# An AppImage is read-only, so everything that is yours lives in a folder
+# outside it: by default "daytona-data" beside the .AppImage file, holding the
+# game (game/), daytona.ini, saves/ and logs/. Pick another place with
+# --data_root=<folder> or the DAYTONA_DATA variable; RecompLauncher passes
+# --data_root itself, and starts this script from the unpacked AppImage (so
+# $APPIMAGE is not set then). If the folder beside the file cannot be written (the
+# AppImage sits somewhere read-only), ~/.local/share/daytona_recomp is used.
+#
+#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --prepare --game=<your package>
+#       unpacks your Xbox Live Arcade package into the data folder, no window
+#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage
+#       plays
+#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --readme     (or --notices)
+#       prints the help text (or the third-party licences) and exits
+here="$(dirname "$(readlink -f "$0")")"
+bin="$here/usr/bin"
+doc="$here/usr/share/doc/daytona"
+
+data=""
+for arg in "$@"; do
+  case "$arg" in
+    --readme) cat "$doc/RUN.txt"; exit 0 ;;
+    --notices) cat "$doc/THIRD-PARTY-NOTICES.txt" "$doc/AppImage-runtime-LICENSE.txt"; exit 0 ;;
+    --data_root=*) data="${arg#--data_root=}" ;;
+    # The setup step opens no window, so it must not need a display.
+    --prepare | --prepare=true) export SDL_VIDEODRIVER=offscreen ;;
+  esac
+done
+
+if [ -z "$data" ]; then
+  # $APPIMAGE is the path of the .AppImage file; it is not set when the
+  # unpacked folder is run directly (--appimage-extract), where the folder
+  # holding it serves instead.
+  data="${DAYTONA_DATA:-$(dirname "${APPIMAGE:-$here}")/daytona-data}"
+  if ! mkdir -p "$data" 2>/dev/null || [ ! -w "$data" ]; then
+    data="${XDG_DATA_HOME:-$HOME/.local/share}/daytona_recomp"
+    mkdir -p "$data"
+  fi
+  set -- "--data_root=$data" "$@"
+fi
+
+# A note for bug reports: which C library this system has, and whether the
+# game found all of its own.
+mkdir -p "$data" 2>/dev/null
+{
+  ldd --version 2>/dev/null | head -1
+  ldd "$bin/daytona" 2>&1 | grep -iE "not found" || echo "libraries ok"
+} > "$data/deck-report.txt" 2>&1
+
+export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# X11 (XWayland) is required: the renderer presents into an X11 window.
+export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-x11}"
+exec "$bin/daytona" "$@"

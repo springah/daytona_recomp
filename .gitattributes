@@ -6,3 +6,7 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+
+# The AppImage start script and desktop entry run on Linux.
+dist/AppRun text eol=lf
+*.desktop text eol=lf

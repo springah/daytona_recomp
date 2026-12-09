@@ -58,7 +58,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.1.13: F11 is remembered at the next start, "Reset all to defaults"
 # covers the port's own settings rows, and the log says how far a function
 # key got (GitHub issue 12).
-project(daytona VERSION 1.1.13 LANGUAGES C CXX)
+# 1.2.0: the first release since 1.1.10 for all three systems, with
+# everything 1.1.11 to 1.1.13 added on Windows now on Steam Deck / Linux
+# and macOS too. The Steam Deck / Linux build is one AppImage.
+project(daytona VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -1,0 +1,122 @@
+#!/bin/bash
+# Stages the Steam Deck / Linux build as one AppImage (PORTS.md, "Releases").
+#
+#   scripts/stage_appimage.sh <version> [build-dir] [out-dir]
+#
+#   <version>    must equal project(daytona VERSION ...) and the stamp in the binary
+#   build-dir    default out/build/linux-amd64-release
+#   out-dir      default out/release
+#
+# Needs appimagetool: set APPIMAGETOOL to its path (the tool is itself an
+# AppImage; it is run with --appimage-extract-and-run, so FUSE is not needed
+# on the build machine). RUNTIME_FILE, if set, is the AppImage runtime to use
+# instead of the one appimagetool downloads. SDK_LIB, if set, is the folder
+# holding librexruntime.so and libTracyClient.so (default: the SDK submodule's
+# out/linux-amd64).
+#
+# The file is named <Game>-Deck-v<version>-Linux-x64.AppImage: RecompLauncher picks a
+# release's file for the player's system from the system and processor words in its name.
+#
+# Run on Linux (WSL counts), never from Windows: the mode bits have to survive.
+# What goes in is this list and nothing else; no game data, ever.
+set -euo pipefail
+
+version="${1:?usage: stage_appimage.sh <version> [build-dir] [out-dir]}"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+build="${2:-$repo/out/build/linux-amd64-release}"
+out="${3:-$repo/out/release}"
+sdk_lib="${SDK_LIB:-$repo/thirdparty/rexglue-sdk/out/linux-amd64}"
+tool="${APPIMAGETOOL:?set APPIMAGETOOL to the path of appimagetool-x86_64.AppImage}"
+name="Daytona-USA-Deck-v$version-Linux-x64"
+
+say() { printf '== %s\n' "$*"; }
+die() { printf 'REFUSED: %s\n' "$*" >&2; exit 1; }
+
+say "version"
+grep -q "project(daytona VERSION $version " "$repo/CMakeLists.txt" ||
+  die "CMakeLists.txt is not at version $version"
+for f in daytona librexgpu-plume.so librexgpu-xenos.so; do
+  [ -f "$build/$f" ] || die "$build/$f is missing: build the linux-amd64-release preset first"
+done
+for f in librexruntime.so libTracyClient.so; do
+  [ -f "$sdk_lib/$f" ] || die "$sdk_lib/$f is missing"
+done
+stamp="$(strings "$build/daytona" | grep -m1 -o 'Daytona USA v[0-9][0-9.]*' || true)"
+[ "$stamp" = "Daytona USA v$version" ] || die "the binary says '$stamp', not 'Daytona USA v$version'"
+# The SDK version a component was built against, without the platform and build-type tail.
+sdk_of() { strings "$1" | grep -m1 -o 'rexglue-v[0-9.]*\(-dev\.[0-9A-Za-z]*\)\{0,1\}' || true; }
+sdk_stamp="$(sdk_of "$sdk_lib/librexruntime.so")"
+echo "   daytona says '$stamp'; the runtime is $sdk_stamp"
+# A tree without git metadata cannot name its SDK ("unknown"): fine for a test, not for a release.
+case "$sdk_stamp" in
+  *unknown*) [ -n "${ALLOW_UNSTAMPED:-}" ] || die "the runtime has no SDK version ($sdk_stamp): build from a git clone, or set ALLOW_UNSTAMPED=1 for a test" ;;
+esac
+
+say "stage a fresh AppDir"
+mkdir -p "$out"
+work="$(mktemp -d "$out/.appimage-stage.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+app="$work/$name.AppDir"
+mkdir -p "$app/usr/bin" "$app/usr/share/doc/daytona"
+install -m 755 "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" \
+  "$sdk_lib/librexruntime.so" "$sdk_lib/libTracyClient.so" "$app/usr/bin/"
+install -m 755 "$repo/dist/AppRun" "$app/AppRun"
+install -m 644 "$repo/dist/daytona.desktop" "$app/daytona.desktop"
+install -m 644 "$repo/dist/RUN.appimage.txt" "$app/usr/share/doc/daytona/RUN.txt"
+install -m 644 "$repo/THIRD-PARTY-NOTICES.txt" "$app/usr/share/doc/daytona/THIRD-PARTY-NOTICES.txt"
+# The runtime appimagetool puts in front of the file has its own licence.
+install -m 644 "$repo/dist/AppImage-runtime-LICENSE.txt" "$app/usr/share/doc/daytona/AppImage-runtime-LICENSE.txt"
+# RecompLauncher reads this from the top of the AppImage's own file tree.
+install -m 644 "$repo/recomplauncher.json" "$app/recomplauncher.json"
+sed -i "s/vX\.Y\.Z/v$version/g" "$app/usr/share/doc/daytona/RUN.txt"
+# The icon: the largest picture in src/daytona.ico, which stores them as PNG.
+python3 - "$repo/src/daytona.ico" "$app/daytona.png" <<'PY'
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+count = struct.unpack_from('<HHH', data, 0)[2]
+best = None
+for i in range(count):
+    w, h, _, _, _, _, size, off = struct.unpack_from('<BBBBHHII', data, 6 + 16 * i)
+    w = w or 256
+    if data[off:off + 8] == b'\x89PNG\r\n\x1a\n' and (best is None or w > best[0]):
+        best = (w, data[off:off + size])
+if best is None:
+    sys.exit('no PNG picture in the .ico')
+open(sys.argv[2], 'wb').write(best[1])
+print('   icon %dx%d' % (best[0], best[0]))
+PY
+ln -s daytona.png "$app/.DirIcon"
+
+say "check the staged tree"
+( cd "$app" && find . -type f -o -type l | sort ) | sed 's/^/   /'
+if find "$app" -iname '*.xex' -o -iname '*.xgs' -o -iname '*.xwb' | grep -q .; then
+  die "game data in the staged tree"
+fi
+# No build-machine folder in anything that ships (PORTS.md rule 6).
+for needle in "$HOME" "/mnt/c/Users" "/mnt/d/"; do
+  if grep -rlF -- "$needle" "$app" >/dev/null 2>&1; then
+    grep -rlF -- "$needle" "$app" | sed 's/^/   path found in: /'
+    die "a build-machine path ($needle) is recorded in a staged file"
+  fi
+done
+for f in "$app/usr/bin/"*; do
+  s="$(sdk_of "$f")"
+  [ -z "$s" ] || [ "$s" = "$sdk_stamp" ] || die "$(basename "$f") was built against $s, the runtime is $sdk_stamp"
+done
+missing="$(LD_LIBRARY_PATH="$app/usr/bin" ldd "$app/usr/bin/daytona" | grep -i 'not found' || true)"
+[ -z "$missing" ] || die "libraries not found: $missing"
+echo "   no game data, no build-machine path, one SDK stamp, every library resolves"
+
+say "make the AppImage"
+target="$out/$name.AppImage"
+rm -f "$target"
+args=(--appimage-extract-and-run --no-appstream)
+[ -z "${RUNTIME_FILE:-}" ] || args+=(--runtime-file "$RUNTIME_FILE")
+ARCH=x86_64 "$tool" "${args[@]}" "$app" "$target" > "$work/appimagetool.log" 2>&1 ||
+  { tail -20 "$work/appimagetool.log"; die "appimagetool failed"; }
+chmod 755 "$target"
+( cd "$out" && sha256sum "$name.AppImage" > "$name.AppImage.sha256" )
+
+say "done"
+ls -l "$target" | awk '{print "   " $5 " bytes  " $9}'
+sed 's/^/   sha256 /' "$out/$name.AppImage.sha256"

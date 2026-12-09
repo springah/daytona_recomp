@@ -6,6 +6,52 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.0 — 2026-12-10
+
+The first release since v1.1.10 for all three systems. Everything the Windows test builds v1.1.11 to v1.1.13
+added (their entries follow below) is now built and run on a Steam Deck and on a Mac as well: 4K, ultrawide,
+the reworked F4 settings, the set-up window, the frame-rate setting. No source change was needed for either
+system. What is new in this version:
+
+- **Steam Deck / Linux: the download is one AppImage**, `Daytona-USA-Deck-v1.2.0-Linux-x64.AppImage`, in
+  place of the tarball. The game, the SDK runtime, both renderers, the help text and the licence notices are
+  inside it. An AppImage is read-only, so what is yours lives in a folder named `daytona-data` beside the
+  file, made at the first start: the game (`game/`), `daytona.ini`, `saves/` and `logs/` (the port's existing
+  `--data_root` switch; `--data_root=<folder>` or `DAYTONA_DATA` picks another place).
+  `./Daytona-USA-Deck-v1.2.0-Linux-x64.AppImage --prepare --game=<your package>` unpacks your package without
+  a window; `--readme` and `--notices` print the help text and the licences. Coming from the v1.1.10
+  tarball: move its `assets` folder to `daytona-data/game` and its `daytona.ini` to `daytona-data/`.
+  RecompLauncher installs an AppImage by unpacking it, so the file also runs unpacked, carries
+  `recomplauncher.json` at the top of its own file tree, and the listing names an AppImage where it named
+  `run.sh`. Made by the new `scripts/stage_appimage.sh` with appimagetool; the AppImage runtime's own licence
+  is inside (`AppImage-runtime-LICENSE.txt`). Checked: the file starts on SteamOS 3.9.7 and in WSL; on the
+  Deck it ran an autopilot race from `daytona-data` with nothing written beside the file but that folder;
+  `--prepare` unpacked the real package (162 files); it starts unpacked with `APPIMAGE` unset. **Not
+  checked:** an install through RecompLauncher itself, the Deck's Gaming Mode, a Linux PC other than the Deck
+  and WSL.
+- **The set-up window on Steam Deck / Linux and macOS** shows what works there: a box to type or paste the
+  path of your package or of a folder it was unpacked to, then Install. The file dialogs, archives (zip / 7z
+  / rar) and "Check for updates" are Windows-only and are no longer offered on the other two. On every
+  system the window now names the real `gamedata` folder instead of "next to daytona.exe". Checked without
+  clicks (`--daytona_setup_source=<package>`): the real package was unpacked and the game started, on Linux
+  into `daytona-data/game` and on macOS into `Daytona.app/Contents/MacOS/assets`. The window was seen on the
+  Deck; on the Mac only its log lines were read. **Not checked:** typing a path by hand on either.
+- **What was run on a Steam Deck** (SteamOS 3.9.7, Desktop Mode, Vulkan on "AMD Custom GPU 0932 (RADV
+  VANGOGH)"), unattended, from logs and screenshots: a race at the defaults; `refresh_rate = display`, which
+  found the screen's 90 pictures a second and held 90.0 with the game at 60.0 steps a second, after a short
+  dip as the race began; the F4 settings with all of their rows; `aspect_ratio = 21:9` in a window;
+  `internal_resolution_scale = 2` (a 2560x1440 picture). No error lines in any log.
+- **What was run on a Mac** (Apple M3 Max, macOS 27, Vulkan over MoltenVK, a 120 Hz display), unattended,
+  from logs and frame dumps: a race at the defaults; `refresh_rate = display`, which held 120.0 pictures a
+  second with the game at 60.0 steps; 21:9 at 2560x1080; `internal_resolution_scale = 2`; the bundled app
+  with game data inside it; `codesign --verify --deep --strict` on the app after a zip round-trip. No error
+  lines in any log.
+- macOS: `mac-build/build_app.sh` takes the version for `Info.plist` from `CMakeLists.txt` (it was fixed at
+  1.1.10).
+- **Not checked on the Deck or the Mac:** anything by eye in motion (smoothness, tearing: the Vulkan path
+  presents without vsync), sound, a pad, the steering wheel, F11 and its saving, the HUD test switch, the F4
+  settings on the Mac (no screenshot could be taken there). `daytona.exe --update` stays Windows-only.
+
 ## v1.1.13 — 2026-12-09 (pre-release, Windows only)
 
 A third test build for Windows, a few hours after v1.1.12: small fixes found while using it, and a log

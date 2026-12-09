@@ -1,0 +1,86 @@
+Daytona USA (recompiled) - Steam Deck / Linux AppImage
+Xbox 360 / XBLA (2011) statically recompiled. No game data is included - no
+content package, no game executable, no textures, no audio; you must own the
+game and supply your own copy. This file does contain the game's own program
+code, recompiled, so it is only for people who own the game: do not
+redistribute it.
+Releases, source and bug reports: https://github.com/springah/daytona_recomp
+
+THE FILE AND ITS FOLDER
+  The download is one file, Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage. Make it
+  executable once (Desktop Mode: right-click -> Properties -> Permissions ->
+  "Is executable"; or  chmod +x Daytona-USA-Deck-*.AppImage ).
+
+  The AppImage itself is never written to. Everything that is yours goes in a
+  folder named daytona-data beside it, made on the first start:
+      daytona-data/game/         your game, unpacked
+      daytona-data/daytona.ini   settings
+      daytona-data/saves/        records and saved settings
+      daytona-data/logs/         a log of every run
+  Keep the AppImage and that folder together, on the internal drive or an SD
+  card. A new version is a new AppImage in the same place; the folder stays.
+
+ADD YOUR GAME
+  Daytona USA is an XBLA title, so there is no disc. What you need is the
+  LIVE / STFS content package for the game, copied off your OWN Xbox 360's
+  storage (a file with no extension and a long hexadecimal name; its first
+  four bytes are the letters LIVE). From a terminal (Konsole), in the folder
+  that holds the AppImage:
+
+      ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --prepare --game="<path to your package>"
+
+  That unpacks the game (about 230 MB) into daytona-data/game. Your own file
+  is only read. A version of the game other than the one this build was made
+  from is refused.
+
+  Coming from the v1.1.10 tarball? Move its assets folder to
+  daytona-data/game (so that daytona-data/game/default.xex exists) and its
+  daytona.ini to daytona-data/. Nothing needs unpacking again.
+
+TO PLAY
+  Start the AppImage (double-click it in Desktop Mode, or run it from a
+  terminal). On the Deck, add it to Steam as a non-Steam game to run it from
+  Game Mode.
+
+  The FIRST launch after a reboot is the slow one: expect up to a minute
+  before the SEGA logo while the game's files are read for the first time.
+
+REQUIREMENTS
+  x86-64 Linux with glibc 2.43 or newer (SteamOS 3.9.7 or later), a Vulkan
+  driver, X11 or XWayland, and FUSE (every desktop Linux and SteamOS have
+  it). If it will not start, send daytona-data/deck-report.txt and the newest
+  file from daytona-data/logs/ with your report.
+
+CONTROLS
+  An Xbox-style controller (the Deck's own controls) works out of the box.
+  Keyboard is basic: WASD = steer / menus, Return = Start / A, Space =
+  accelerate, Shift = brake. The settings overlay can rebind.
+
+SETTINGS
+  Press F4 (or Start+Select together on a pad) for the in-game settings
+  overlay: rebind controls, change display settings, and "Save to config"
+  writes daytona.ini for you. The overlay also has a "Quit game" button; on a
+  pad, hold Start+Select for 3 seconds to quit.
+
+  Or edit daytona-data/daytona.ini by hand, then restart; each key has a
+  comment. internal_resolution_scale under [Graphics] draws the game above
+  720p; aspect_ratio is the picture's shape (16:9 as on the console, or auto
+  / 21:9 / 32:9 for a wide screen); refresh_rate under [Display] is pictures
+  per second (60, display, or a number) with the game's speed unchanged.
+
+OTHER SWITCHES
+  --data_root=<folder>   keep the game, settings, saves and logs there instead
+  --readme               print this text
+  --notices              print the third-party licences
+  --appimage-extract     unpack the AppImage into a folder (squashfs-root)
+
+LICENCES
+  This build links third-party open-source components (including FFmpeg and
+  libmspack under the LGPL-2.1). Their licences, and the LGPL's written offer
+  of source, are printed by --notices and are in the file
+  usr/share/doc/daytona/THIRD-PARTY-NOTICES.txt inside the AppImage. The
+  AppImage runtime (the part of the file that opens it) has its own licence,
+  AppImage-runtime-LICENSE.txt beside that file, printed by --notices too.
+
+Built with heavy use of AI tooling. Hobby project, no warranty. SEGA owns all
+rights to Daytona USA.

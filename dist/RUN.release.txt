@@ -48,26 +48,26 @@ REQUIREMENTS
 macOS AND STEAM DECK / LINUX
   The sections above are written for the Windows zip; the other bundles work
   the same way with these differences:
-  - The set-up window has only been tried on Windows so far; on these systems
-    use the extractor. There is no extract_game.bat: run it from a terminal:
-      python3 extract_game.py "<path to your package>"
-    (python3 comes with macOS and every Linux distribution, SteamOS included).
-  - macOS: the bundle is Daytona.app. The game looks for assets/ next to its
-    executable INSIDE the app: right-click Daytona.app -> Show Package
-    Contents, and put assets/ in Contents/MacOS/ (or run the extractor with
-      --out Daytona.app/Contents/MacOS/assets --assets Daytona.app/Contents/MacOS/assets
-    from the folder that holds the app). Logs land there too. The app is
-    ad-hoc signed, not notarized: if macOS refuses to open it, right-click ->
-    Open once, or allow it under System Settings -> Privacy & Security.
-    Settings are in daytona.ini next to the executable, as on Windows.
-  - Steam Deck / Linux: unpack the tarball, put assets/ next to the daytona
-    binary, and start ./run.sh beside it (Desktop Mode: Konsole, or
-    double-click and choose Execute). It resolves its own directory, so the
-    folder can live anywhere. Needs a Vulkan driver and X11/XWayland (the
-    renderer presents into an X11 window). On the Deck, add run.sh to Steam
-    as a non-Steam game to run it from Game Mode. Needs glibc 2.43+ (SteamOS
-    3.9.7 or later). If it will not start, run.sh writes
-    deck-report.txt next to itself - send that with your report.
+  - The set-up window opens on these systems too, with less in it: there are
+    no file dialogs, archives are not opened and there is no "Check for
+    updates". Type or paste the path of your package (or of a folder it was
+    unpacked to) into its box and press Install.
+  - macOS: the bundle is Daytona.app. The game is kept INSIDE the app, in
+    Contents/MacOS/assets: the set-up window's Install puts it there. By
+    hand: right-click Daytona.app -> Show Package Contents, and put assets/
+    in Contents/MacOS/, or run the extractor from the folder that holds the
+    app (python3 comes with macOS):
+      python3 extract_game.py "<path to your package>" --out Daytona.app/Contents/MacOS/assets --assets Daytona.app/Contents/MacOS/assets
+    Logs and daytona.ini are in Contents/MacOS too. The app is ad-hoc
+    signed, not notarized: if macOS refuses to open it, right-click -> Open
+    once, or allow it under System Settings -> Privacy & Security.
+  - Steam Deck / Linux: the download is one file, an AppImage, and it has
+    its own help text: start it with --readme. Your game, settings, saves
+    and logs live in a folder named daytona-data beside it. From a terminal,
+      ./Daytona-USA-Deck-*.AppImage --prepare --game="<path to your package>"
+    unpacks your package there without a window. Needs a Vulkan driver,
+    X11/XWayland and glibc 2.43+ (SteamOS 3.9.7 or later). On the Deck, add
+    the AppImage to Steam as a non-Steam game to run it from Game Mode.
 
 CONTROLS
   An Xbox controller works out of the box. Keyboard is basic: WASD = steer /

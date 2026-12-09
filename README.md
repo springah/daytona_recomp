@@ -19,23 +19,21 @@ are included: you bring your own copy.
 
 <a href="https://recomplauncher.com/game/daytona-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-1. Download the bundle for your system from
+1. Download the file for your system from
    [Releases](https://github.com/springah/daytona_recomp/releases): a Windows
-   zip, a Steam Deck / Linux tarball or a macOS app.
-2. Start `daytona.exe` (or `run.sh`, or `Daytona.app`).
-3. Add your own Daytona USA XBLA package. On Windows (v1.1.11 and later) a set-up window
-   asks for it and unpacks it. On v1.1.10, run the extractor first; `RUN.txt`
-   in the bundle walks through it.
+   zip, a Steam Deck / Linux AppImage or a macOS app (in a zip).
+2. Start `daytona.exe` (or the AppImage, or `Daytona.app`).
+3. Add your own Daytona USA XBLA package: a set-up window asks for it and
+   unpacks it. On Windows it has file dialogs; on the other two you type or
+   paste the path. On a Steam Deck the AppImage also unpacks it from a
+   terminal (`--prepare --game=<your package>`). `RUN.txt` in the bundle, or
+   the AppImage's `--readme`, walks through it.
 
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.1.10** is the current release on all three systems.
-**[v1.1.13](https://github.com/springah/daytona_recomp/releases/tag/v1.1.13)**
-is a Windows pre-release, a test build: 4K, ultrawide and steering wheels
-(v1.1.11), more than 60 pictures a second at the game's normal speed
-(v1.1.12), and small fixes (v1.1.13). It is not what the Releases page shows
-as "Latest"; see the roadmap below for what each part still needs.
+**v1.2.0** is the current release on all three systems. On a Steam Deck the
+game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
 
@@ -44,7 +42,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 
 | Section | What is in it |
 |---------|---------------|
-| `[Display]` | Window size, `fullscreen` (also F11, which is remembered from v1.1.13), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
+| `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K) and `aspect_ratio` (`16:9`, `21:9`, `32:9` or `auto`) |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
 
@@ -56,13 +54,13 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Windows, Steam Deck / Linux and macOS builds | Done (beta) |
 | Settings overlay: rebinding, display, save, quit | Done |
 | Any window size, fullscreen | Done |
-| Render above 720p, up to 4K | Windows, v1.1.11 |
-| Ultrawide: a wider picture, not a stretched one | Windows, v1.1.11 |
-| One `daytona.exe` with no DLLs, and `daytona.exe --update` | Windows, v1.1.11 |
-| Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
-| Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
-| The v1.1.11 to v1.1.13 features on Steam Deck / Linux and macOS | No builds yet. The source builds for Linux and runs there; not tried on a Steam Deck or a Mac |
-| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, v1.1.12: `refresh_rate = display`. The HUD's moving parts still step at 60; v1.1.13 has a test switch for them (`DT_HUD_BLEND=1`, see the changelog) |
+| Render above 720p, up to 4K | Done |
+| Ultrawide: a wider picture, not a stretched one | Done |
+| More than 60 pictures a second (90, 100, 120, 144: your display's rate), with the game still running at its proper speed | Done: `refresh_rate = display`. The HUD's moving parts still step at 60; `DT_HUD_BLEND=1` is a test switch for them (see the changelog) |
+| Set-up window: takes your game package and unpacks it | Done. File dialogs and archives on Windows, a typed path on the other two |
+| One file to download: `daytona.exe` with no DLLs on Windows, an AppImage on Steam Deck / Linux | Done |
+| `daytona.exe --update` | Windows |
+| Steering wheel and force feedback | Built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |
 

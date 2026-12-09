@@ -204,7 +204,10 @@ shaders/                native-renderer shader sources
 scripts/regen.sh        codegen driver
 scripts/extract_game.py STFS package extractor (extract_game.bat wraps it on Windows)
 scripts/gen_third_party_notices.sh  regenerates THIRD-PARTY-NOTICES.txt from the submodules
-dist/                   files that ship in a bundle: RUN.release.txt, run.sh (Deck launcher)
+dist/                   files that ship in a bundle: RUN.release.txt; for the Steam Deck / Linux
+                        AppImage, AppRun (its start script), daytona.desktop and RUN.appimage.txt;
+                        run.sh starts a Linux build tree
+scripts/stage_appimage.sh  makes the Steam Deck / Linux AppImage from a linux-amd64-release build
 mac-build/build_app.sh  assembles Daytona.app from the mac-arm64 build
 docs/                   the README's screenshot
 generated/              codegen output (gitignored, regenerate via regen.sh)

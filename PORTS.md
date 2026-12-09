@@ -7,9 +7,9 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.1.10 (SDK v0.9.2 + 5 changes, D3D12); pre-release v1.1.13 (SDK v0.9.3.1 + 28 changes, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.1.10 (Vulkan; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; booted on a Steam Deck in desktop mode). The v1.1.13 source builds unchanged with this preset and ran a race in WSL on a software renderer; no bundle of it yet |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.1.10 (Vulkan over MoltenVK) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.0 (SDK v0.9.3.1 + 28 changes, D3D12, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.0 (Vulkan; one AppImage; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; run on a Steam Deck in desktop mode) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.0 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC
@@ -85,13 +85,24 @@ shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
   or part of Windows. It then boots the unzipped copy against `extracted\` for
   40 s (`-SkipBoot` to skip). Rule 4 (diff the file list against the previous
   release) stays a manual step. Nothing is uploaded.
-- **Steam Deck / Linux** and **macOS:** as rules 5 and 8 below.
+- **Steam Deck / Linux:** build the `linux-amd64-release` preset in a git clone
+  (WSL counts; a copy without `.git` cannot stamp the SDK version into the
+  binaries). Then `APPIMAGETOOL=<path to appimagetool> scripts/stage_appimage.sh
+  <version>` makes `out/release/Daytona-USA-Deck-v<version>-Linux-x64.AppImage`
+  and its `.sha256`: one file holding `daytona`, the SDK runtime, both GPU
+  plugins and `libTracyClient.so` under `usr/bin/`, `dist/AppRun` as the start
+  script, the icon and desktop entry, `recomplauncher.json` at the top, and
+  `RUN.txt` (from `dist/RUN.appimage.txt`) and the notices under
+  `usr/share/doc/daytona/`. The script refuses on a version or SDK-stamp
+  mismatch, a runtime with no SDK version, game data, a build-machine path or
+  an unresolved library. Rule 5 below.
+- **macOS:** as rule 8 below.
 
 ## Releases
 
 One SemVer tag per release; per-OS bundles are named
-`Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z.tar.gz`,
-`Daytona-USA-macOS-vX.Y.Z.zip`. No game content goes into a bundle or a tag,
+`Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage` (a
+`.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip`. No game content goes into a bundle or a tag,
 ever.
 
 Each tag gets a **GitHub Release with the per-OS bundles attached** (from v1.1.4
@@ -122,12 +133,16 @@ sibling futari port):
    [`dist/RUN.release.txt`](dist/RUN.release.txt), an empty `assets/` holding a
    `PUT_GAME_FILES_HERE.txt`, [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt),
    and [`recomplauncher.json`](recomplauncher.json) from the repo root at the
-   top of the bundle folder: beside `daytona.exe` on Windows, beside `daytona`
-   and `run.sh` on Linux, and beside `Daytona.app` on macOS (never inside the
-   app). RecompLauncher reads it from there to set the game up; a copy that is
+   top of the bundle: beside `daytona.exe` on Windows, at the top of the
+   AppImage's own file tree on Linux, and beside `Daytona.app` on macOS (never
+   inside the app). RecompLauncher reads it from there to set the game up; a copy that is
    only in the repo does nothing for players.
-   Linux adds [`dist/run.sh`](dist/run.sh) and `libTracyClient.so` (the runtime
-   links it). Everything on that list is in this repo or produced by the build,
+   Linux ships as one AppImage from v1.2.0: the same binaries plus
+   `libTracyClient.so` (the runtime links it) inside it, started by
+   [`dist/AppRun`](dist/AppRun). An AppImage is read-only, so the player's
+   game, settings, saves and logs live outside it, in `daytona-data/` beside
+   the file (`--data_root`). [`dist/run.sh`](dist/run.sh) was the tarball's
+   start script and stays for running from a build tree. Everything on that list is in this repo or produced by the build,
    so the rule can be executed from a clean clone. The executable carries its
    icon itself (`src/daytona.ico`). `assets/` contents are the game — they never
    go in a bundle that leaves your machine. Grep the staged tree for `.xex`
@@ -162,10 +177,11 @@ sibling futari port):
    entries and no wrapper folder.
 4. **Diff the new bundle's file list against the previous release** before
    publishing, and confirm every difference is intended.
-5. **Linux bundles are made on Linux** (`tar czf` in WSL or on the Deck), never
-   from Windows, so the Unix mode bits survive and `run.sh` and `daytona`
-   arrive executable.
-6. **No absolute paths in anything that ships.** `run.sh` resolves its own
+5. **The Linux AppImage is made on Linux** (WSL or the Deck), never from
+   Windows, so the Unix mode bits survive. Test it both ways before attaching
+   it: start the file, and start it unpacked (`--appimage-extract`, then
+   `env -u APPIMAGE squashfs-root/AppRun`), which is how RecompLauncher runs it.
+6. **No absolute paths in anything that ships.** `AppRun` resolves its own
    location; `daytona.ini` has none. Since v1.1.7 that covers the binaries too:
    the build maps the source tree to `.` (`-ffile-prefix-map`) and gives the
    shared libraries a run-path beside themselves. Search the staged binaries
