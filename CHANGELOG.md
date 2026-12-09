@@ -16,6 +16,11 @@ per-platform build and packaging notes.
   pixel. The game's shaders now receive that depth un-interpolated. The change is in the shader recompiler and
   the shader blobs are regenerated from it. Checked on Windows / D3D12 in the attract loop and in a race, by
   captures and by eye; not yet run on Linux / Steam Deck or macOS, whose shaders come from the same change.
+- **F11 out of fullscreen gives a real window.** With a window size as big as the monitor (`resolution =
+  3440x1440` on a 3440x1440 screen), leaving fullscreen used to give a window whose inside covered the whole
+  screen with its title bar off the top, so F11 seemed to do nothing. Such a window now keeps its shape and
+  opens at four fifths of the largest size that fits the desktop, centred; a window that fits is left alone.
+  The change is in the SDK's window code. Checked on Windows; not run on Linux or macOS.
 
 ## v1.1.11 — 2026-12-07 (pre-release, Windows only)
 
