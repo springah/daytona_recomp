@@ -8,7 +8,7 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 | OS | Build | Status |
 |----|-------|--------|
 | Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.1.10 (SDK v0.9.2 + 5 changes, D3D12); pre-release v1.1.13 (SDK v0.9.3.1 + 28 changes, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.1.10 (Vulkan; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; booted on a Steam Deck in desktop mode) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.1.10 (Vulkan; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; booted on a Steam Deck in desktop mode). The v1.1.13 source builds unchanged with this preset and ran a race in WSL on a software renderer; no bundle of it yet |
 | macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.1.10 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and

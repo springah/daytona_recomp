@@ -30,10 +30,12 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.1.10** is the current release on all three systems. **v1.1.13** is a
-Windows pre-release: 4K, ultrawide and steering wheels (v1.1.11), more than
-60 pictures a second at the game's normal speed (v1.1.12), and small fixes;
-see the roadmap below.
+**v1.1.10** is the current release on all three systems.
+**[v1.1.13](https://github.com/springah/daytona_recomp/releases/tag/v1.1.13)**
+is a Windows pre-release, a test build: 4K, ultrawide and steering wheels
+(v1.1.11), more than 60 pictures a second at the game's normal speed
+(v1.1.12), and small fixes (v1.1.13). It is not what the Releases page shows
+as "Latest"; see the roadmap below for what each part still needs.
 
 ## Settings
 
@@ -42,7 +44,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 
 | Section | What is in it |
 |---------|---------------|
-| `[Display]` | Window size, `fullscreen` (also F11), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
+| `[Display]` | Window size, `fullscreen` (also F11, which is remembered from v1.1.13), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K) and `aspect_ratio` (`16:9`, `21:9`, `32:9` or `auto`) |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
 
@@ -60,7 +62,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
 | Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | The v1.1.11 to v1.1.13 features on Steam Deck / Linux and macOS | No builds yet. The source builds for Linux and runs there; not tried on a Steam Deck or a Mac |
-| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, v1.1.12: `refresh_rate = display`. The HUD still moves at 60 |
+| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, v1.1.12: `refresh_rate = display`. The HUD's moving parts still step at 60; v1.1.13 has a test switch for them (`DT_HUD_BLEND=1`, see the changelog) |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |
 
