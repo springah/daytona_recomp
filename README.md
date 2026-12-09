@@ -62,7 +62,6 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | `daytona.exe --update` | Windows |
 | Steering wheel and force feedback | Built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
-| Android | Maybe |
 
 What each item does, and what was and was not tested, is in
 [CHANGELOG.md](CHANGELOG.md).
