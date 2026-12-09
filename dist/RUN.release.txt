@@ -70,9 +70,17 @@ macOS AND STEAM DECK / LINUX
     the AppImage to Steam as a non-Steam game to run it from Game Mode.
 
 CONTROLS
-  An Xbox controller works out of the box. Keyboard is basic: WASD = steer /
-  menus, Return = Start / A, Space = accelerate, Shift = brake. The settings
-  overlay (below) can rebind.
+  An Xbox controller works out of the box. On the keyboard:
+      steer             Left / Right arrows, or A / D
+      accelerate        Up arrow, or W
+      brake             Down arrow, or S
+      gears 1 to 4      1 2 3 4   (manual transmission)
+      shift down / up   Ctrl / Shift, or Q / E
+      camera 1 to 4     5 6 7 8
+      pause             Enter, or Esc
+      menus             arrows or WASD to move, Space or Enter to choose,
+                        Backspace to go back
+  Every key can be changed in the settings overlay (below).
 
 STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   Plug the wheel in before starting the game. A wheel that is recognised as

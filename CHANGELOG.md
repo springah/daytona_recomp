@@ -6,6 +6,24 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.2 — 2026-12-10
+
+Keyboard controls, on all three systems.
+
+- **Keyboard controls made for the game.** The keyboard used the SDK's generic layout, in which the
+  accelerator and the brake were the mouse buttons and the arrow keys changed the camera. This port now has
+  its own default keys: Left / Right or A / D steer; Up or W accelerates and Down or S brakes; 1 2 3 4 are the
+  four gears, with Ctrl / Shift or Q / E to shift down and up; 5 6 7 8 pick the camera (V.R.1 to V.R.4);
+  Enter or Esc pauses; in the menus the arrows or WASD move, Space or Enter chooses and Backspace goes back.
+  Steering keys ramp to full lock over 120 ms, so a tap is a small correction (`mnk_stick_ramp_ms`, 0 = at
+  once). Every key can still be rebound in the F4 settings, "Reset all to defaults" returns to this layout,
+  and a key saved in `daytona.ini` before keeps its saved value. SDK: a bind may name several keys
+  (`"Up, W"`), an app can set a setting's default (`rex::cvar::SetDefault`), and the left stick's keys can
+  ramp (SDK `3ded40dd`, `8147e210`). Checked on Windows by scripted key presses inside the keyboard driver (`MNK_KEY_SCRIPT`, a new test
+  switch that types into no window): the menus moved down and up, the game was taken from the title into a
+  race, Up took the car from 0 to 215 km/h, and the camera key changed the view. **Not checked:** by hand on
+  a real keyboard; whether 120 ms feels right; the brake, the gear keys and the shift keys; Linux and macOS.
+
 ## v1.2.1 — 2026-12-10
 
 Two fixes for the Steam Deck / Linux build, a few hours after v1.2.0. The Windows and macOS files are rebuilt

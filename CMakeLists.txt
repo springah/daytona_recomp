@@ -63,7 +63,9 @@ cmake_minimum_required(VERSION 3.25)
 # and macOS too. The Steam Deck / Linux build is one AppImage.
 # 1.2.1: Steam's on-screen keyboard no longer opens over the game on a
 # Steam Deck, and the Linux build quits when the system asks it to.
-project(daytona VERSION 1.2.1 LANGUAGES C CXX)
+# 1.2.2: keyboard controls made for the game (arrows or WASD to drive,
+# 1 to 4 for the gears, 5 to 8 for the cameras).
+project(daytona VERSION 1.2.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

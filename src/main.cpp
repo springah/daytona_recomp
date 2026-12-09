@@ -502,6 +502,67 @@ std::filesystem::path NextLogPath(const std::filesystem::path& logs_dir) {
     return logs_dir / name;
 }
 
+// Daytona's own default keys (2026-12-10). The SDK's keyboard-as-a-controller
+// layout is a generic one: its accelerator and brake are the mouse buttons, and
+// nothing in it says "racing game". These are this port's defaults instead; the
+// F4 settings still rebind every one of them, "Reset all to defaults" comes back
+// to these, and a key a player saved before keeps its saved value.
+//
+// The pad's controls, from the game's own Controls page: left stick steers, RT
+// accelerates, LT brakes, X / A / Y / B are gears 1 to 4, LB and RB shift down
+// and up, the D-pad picks the camera (V.R.1 to V.R.4), Start pauses, Back is
+// "Special".
+//
+//   steer            Left / Right, or A / D
+//   accelerate       Up, or W        (also "up" in the menus)
+//   brake            Down, or S      (also "down" in the menus)
+//   gears 1 to 4     1 2 3 4         (2 is also Space, 4 is also Backspace:
+//                                     confirm and back in the menus)
+//   shift down / up  Control / Shift, or Q / E
+//   camera 1 to 4    5 6 7 8
+//   pause            Return, or Escape
+//   special          Tab
+//
+// Up and Down are bound twice, to the trigger and to the stick's up and down:
+// a race ignores the stick's up and down, and the menus are steered with them.
+// The stick's keys ramp over 120 ms (mnk_stick_ramp_ms) so that a tap on a
+// steering key is a small correction and not full lock.
+void SetKeyboardDefaults() {
+    static constexpr std::pair<const char*, const char*> kDefaults[] = {
+        {"keybind_lstick_left", "Left, A"},
+        {"keybind_lstick_right", "Right, D"},
+        {"keybind_lstick_up", "Up, W"},
+        {"keybind_lstick_down", "Down, S"},
+        {"keybind_right_trigger", "Up, W"},
+        {"keybind_left_trigger", "Down, S"},
+        {"keybind_x", "1"},
+        {"keybind_a", "2, Space"},
+        {"keybind_y", "3"},
+        {"keybind_b", "4, Backspace"},
+        {"keybind_left_shoulder", "Control, Q"},
+        {"keybind_right_shoulder", "Shift, E"},
+        {"keybind_dpad_up", "5"},
+        {"keybind_dpad_down", "6"},
+        {"keybind_dpad_left", "7"},
+        {"keybind_dpad_right", "8"},
+        {"keybind_start", "Return, Escape"},
+        {"keybind_back", "Tab"},
+        // The game reads neither the right stick nor the stick buttons.
+        {"keybind_lstick_press", ""},
+        {"keybind_rstick_press", ""},
+        {"keybind_rstick_up", ""},
+        {"keybind_rstick_down", ""},
+        {"keybind_rstick_left", ""},
+        {"keybind_rstick_right", ""},
+        {"mnk_stick_ramp_ms", "120"},
+    };
+    for (const auto& [name, value] : kDefaults) {
+        if (!rex::cvar::SetDefault(name, value)) {
+            REXLOG_WARN("keyboard: no setting named {} in this build", name);
+        }
+    }
+}
+
 DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
                                   rex::PathConfig& paths) {
     const std::filesystem::path ini_path = exe_dir / "daytona.ini";
@@ -1369,6 +1430,8 @@ protected:
         overlay_config_path_ = paths.config_path.empty() ? base_dir / "daytona.ini"
                                                          : paths.config_path;
         paths.cache_root = base_dir / "cache";
+        // Before the ini is read: a key saved there has to win over these.
+        SetKeyboardDefaults();
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
         // DT_WHEEL_PROBE: the SDK's wheel with no device behind it (dt_wheel_probe.cpp).
         if (dt_wheel_probe::Enabled()) {
@@ -1823,9 +1886,9 @@ protected:
             // The frame rate applies at once, as when it is picked in its row.
             if (rate_changed) dt_fps_blend::Set(g_ini_picked.rate);
         });
-        // Keyboard input is handled by the SDK's built-in MnK driver: WASD = left
-        // analog stick (steering), arrows = D-pad, Space = A, Shift = B, Return =
-        // Start, etc. (all rebindable via the keybind_* cvars). We intentionally do
+        // Keyboard input is handled by the SDK's built-in MnK driver, with this
+        // port's own default keys (SetKeyboardDefaults; all rebindable via the
+        // keybind_* cvars). We intentionally do
         // NOT register a game-specific keyboard driver: the old one (removed:
         // src/keyboard_driver.*) was a stale Crazy-Taxi mapping that put WASD AND
         // arrows on the D-pad, and since the InputSystem MERGES every connected

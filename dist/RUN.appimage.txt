@@ -52,9 +52,17 @@ REQUIREMENTS
   file from daytona-data/logs/ with your report.
 
 CONTROLS
-  An Xbox-style controller (the Deck's own controls) works out of the box.
-  Keyboard is basic: WASD = steer / menus, Return = Start / A, Space =
-  accelerate, Shift = brake. The settings overlay can rebind.
+  An Xbox-style controller (the Deck's own controls) works out of the box. On the keyboard:
+      steer             Left / Right arrows, or A / D
+      accelerate        Up arrow, or W
+      brake             Down arrow, or S
+      gears 1 to 4      1 2 3 4   (manual transmission)
+      shift down / up   Ctrl / Shift, or Q / E
+      camera 1 to 4     5 6 7 8
+      pause             Enter, or Esc
+      menus             arrows or WASD to move, Space or Enter to choose,
+                        Backspace to go back
+  Every key can be changed in the settings overlay (SETTINGS).
 
 SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings

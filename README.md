@@ -32,7 +32,7 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.1** is the current release on all three systems. On a Steam Deck the
+**v1.2.2** is the current release on all three systems. On a Steam Deck the
 game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
@@ -61,7 +61,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | One file to download: `daytona.exe` with no DLLs on Windows, an AppImage on Steam Deck / Linux | Done |
 | `daytona.exe --update` | Windows |
 | Steering wheel and force feedback | Built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
-| Keyboard controls | Basic (WASD, Return, Space, Shift) |
+| Keyboard controls | Done: arrows or WASD to drive, 1 to 4 for the gears, 5 to 8 for the cameras; every key can be rebound in the F4 settings |
 
 What each item does, and what was and was not tested, is in
 [CHANGELOG.md](CHANGELOG.md).
