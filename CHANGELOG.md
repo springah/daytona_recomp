@@ -6,6 +6,27 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.1 — 2026-12-10
+
+Two fixes for the Steam Deck / Linux build, a few hours after v1.2.0. The Windows and macOS files are rebuilt
+at the same version so the three stay together and the Windows updater has a file to offer; nothing changes
+for a player on those two.
+
+- **Steam's on-screen keyboard no longer opens over the game on a Steam Deck.** Started from Steam on a
+  Deck, the game came up with Steam's keyboard covering the lower half of the screen. The SDK turned text
+  input on once, when the window opened, and left it on; under Steam on a Deck (`SteamDeck=1`) SDL answers
+  that by asking Steam for its keyboard. Text input is now on only while a text box of the settings overlay
+  or the set-up window is active, so the keyboard appears when there is something to type into (the set-up
+  window's path box) and not otherwise (SDK `fadc8b78`). Checked on a Deck through a Steam shortcut in
+  Desktop Mode: no keyboard at the title screen, and the keyboard does come up for the set-up window's
+  path box. On Windows, typing into that box works as before. **Not checked:** the Deck's Gaming Mode.
+- **The Linux build quits when the system asks it to.** A plain `kill`, a terminal's Ctrl+C, a session
+  logging out and Steam's way of closing a game all send a quit request, and the game ignored it: it had to
+  be killed, which from an AppImage can leave its mount behind in `/tmp`. The request is now the same as
+  the window's close button (SDK `e0560d67`). Checked: in WSL the game exits with code 0 a quarter of a
+  second after `kill`; started through Steam on the Deck it was gone 0.6 s after the request, with nothing
+  left mounted. macOS already quit this way (0.3 s) and is unchanged.
+
 ## v1.2.0 — 2026-12-10
 
 The first release since v1.1.10 for all three systems. Everything the Windows test builds v1.1.11 to v1.1.13

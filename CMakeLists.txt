@@ -61,7 +61,9 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.0: the first release since 1.1.10 for all three systems, with
 # everything 1.1.11 to 1.1.13 added on Windows now on Steam Deck / Linux
 # and macOS too. The Steam Deck / Linux build is one AppImage.
-project(daytona VERSION 1.2.0 LANGUAGES C CXX)
+# 1.2.1: Steam's on-screen keyboard no longer opens over the game on a
+# Steam Deck, and the Linux build quits when the system asks it to.
+project(daytona VERSION 1.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
