@@ -144,6 +144,10 @@ set(DAYTONA_SOURCES
     src/dt_autopilot.cpp
     # DT_ASPECT: a wider display mode than 16:9, from the game's own mode record.
     src/dt_aspect.cpp
+    # DT_FRAME_PROBE=1: logs the stages of one game frame and the call chain to each (developer switch).
+    src/dt_frame_probe.cpp
+    # [Display] refresh_rate: more than 60 pictures a second at the game's own speed (off at 60).
+    src/dt_fps_blend.cpp
     src/daytona_debug.cpp
     # spike/d3d9-hook-trace phase 0: pass-through D3D9 call tracer (generated).
     src/dt_d3d9_trace.cpp

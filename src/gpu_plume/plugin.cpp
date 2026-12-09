@@ -32,6 +32,7 @@
 #include <rex/system/gpu_plugin.h>
 
 #include <rex/chrono/clock.h>
+#include <rex/cvar.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
 #include <rex/memory/ring_buffer.h>
@@ -51,6 +52,14 @@
 #include <cstring>
 #include <thread>
 #include <vector>
+
+// The rate of the vblank tick handed to the game. Not a player's setting: the port's frame-rate
+// mode (src/dt_fps_blend.cpp) sets it, and keeps the game at 60 steps a second while it does.
+// A setting rather than a function call because this plugin is a separate library in the
+// shared build and only has the runtime in common with the game's executable.
+REXCVAR_DEFINE_INT32(plume_vblank_hz, 60, "GPU",
+                     "Native renderer: vblank ticks per second. Set by the frame-rate mode; "
+                     "anything but 60 without that mode changes the game's speed.");
 
 namespace {
 
@@ -947,23 +956,42 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
     // running 2.4x too fast, and it would have looked like a broken port rather
     // than a wrong setting.
     //
+    // The one way to a faster tick for a player is the port's frame-rate
+    // setting ([Display] refresh_rate, src/dt_fps_blend.cpp): it asks for the
+    // display's rate through the plume_vblank_hz setting below AND runs the
+    // game's update only 60 times a second itself, drawing in-between pictures
+    // on the other ticks. The game's speed does not change. It can change while
+    // the game runs (the settings overlay), so it is read every pass.
+    //
     // DT_PLUME_VBLANKHZ overrides it for experiments -- that is how the 1:1
-    // pacing was established -- but it is off the user-facing path now.
+    // pacing was established. Without that mode it changes the game's speed.
     double refresh_hz = 60.0;
+    bool from_switch = false;
     if (const char* p = std::getenv("DT_PLUME_VBLANKHZ")) {
       const double hz = std::atof(p);
       if (hz >= 1.0 && hz <= 1000.0) {
         refresh_hz = hz;
+        from_switch = true;
         REXLOG_WARN("rexgpu-plume: DT_PLUME_VBLANKHZ={} -- the guest paces off this 1:1, so the "
-                    "GAME SPEED changes with it. Diagnostic only.", refresh_hz);
+                    "GAME SPEED changes with it unless the frame-rate mode is on. Diagnostic only.",
+                    refresh_hz);
       }
     }
     const uint64_t tick_frequency = rex::chrono::Clock::guest_tick_frequency();
-    const uint64_t interval =
-        std::max(uint64_t(1), uint64_t(double(tick_frequency) / refresh_hz));
+    uint64_t interval = std::max(uint64_t(1), uint64_t(double(tick_frequency) / refresh_hz));
     uint64_t last = rex::chrono::Clock::QueryGuestTickCount();
 
     while (workers_running_) {
+      if (!from_switch) {
+        const double wanted = std::clamp(double(REXCVAR_GET(plume_vblank_hz)), 60.0, 480.0);
+        if (wanted != refresh_hz) {
+          refresh_hz = wanted;
+          interval = std::max(uint64_t(1), uint64_t(double(tick_frequency) / refresh_hz));
+          last = rex::chrono::Clock::QueryGuestTickCount();   // no burst of owed ticks
+          REXLOG_WARN("rexgpu-plume: the vblank tick is {} Hz now (the game still steps 60 times a "
+                      "second)", refresh_hz);
+        }
+      }
       const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
       while (now - last >= interval) {
         last_tick_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(

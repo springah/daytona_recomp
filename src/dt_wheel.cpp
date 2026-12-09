@@ -22,6 +22,7 @@
 // XInputdFF* calls, which the SDK answers.
 
 #include "daytona_init.h"
+#include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
 
 #include <rex/hook.h>
@@ -158,6 +159,7 @@ REX_HOOK_RAW(sub_821B3168) {
 // connected, +4 u32 is a wheel (set from XInputGetCapabilities when the pad
 // connects, never looked at again).
 REX_HOOK_RAW(sub_821B3588) {
+    dt_frame_probe::Mark(dt_frame_probe::kPad, static_cast<uint32_t>(ctx.lr), ctx.r1.u32, base);
     const uint32_t manager = ctx.r3.u32;
     const uint32_t user = ctx.r4.u32;
     __imp__sub_821B3588(ctx, base);

@@ -41,7 +41,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 
 | Section | What is in it |
 |---------|---------------|
-| `[Display]` | Window size, `fullscreen` (also F11), `monitor`, `vsync` |
+| `[Display]` | Window size, `fullscreen` (also F11), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K) and `aspect_ratio` (`16:9`, `21:9`, `32:9` or `auto`) |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
 
@@ -59,7 +59,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
 | Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | The v1.1.11 features on Steam Deck / Linux and macOS | Not built yet |
-| 120 fps mode, with the game still running at its proper speed | To do |
+| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, not yet released: `refresh_rate = display`. The HUD still moves at 60 |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |
 

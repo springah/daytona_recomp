@@ -24,6 +24,7 @@
 // dt_plume rather than counted here. Folding them in would buy a census row.
 #include "daytona_init.h"
 #include "dt_d3d9_trace.h"
+#include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
 #include "dt_plume.h"
 
@@ -107,7 +108,7 @@ DT_D3D9_TRACE(sub_82161FE0, 1)  // (unidentified)
 DT_D3D9_TRACE(sub_821B7000, 2)  // ??0Disassembler@D3D@@QAA@P6AJPAXPBDK@Z0P6AJ0KI0I@Z0@Z
 DT_D3D9_TRACE(sub_821C29D0, 3)  // ?DoPrint@Disassembler@D3D@@AAAXPBDPAD@Z
 DT_D3D9_TRACE(sub_821DC0E0, 4)  // D3DDevice_QueryBufferSpace
-DT_D3D9_TRACE(sub_821FDE60, 5)  // (unidentified)
+DT_D3D9_TRACE_SEM2(sub_821FDE60, 5, (void)0, dt_frame_probe::OnTaskDrawsDone(base))  // game code, not D3D9: every task's draw
 DT_D3D9_TRACE(sub_82202020, 6)  // (unidentified)
 DT_D3D9_TRACE(sub_8221D0D0, 7)  // (unidentified)
 DT_D3D9_TRACE(sub_8221D100, 8)  // (unidentified)
@@ -146,7 +147,7 @@ DT_D3D9_TRACE(sub_82221700, 37)  // D3DResource_Release
 // range), not off the trace map's label.
 DT_D3D9_TRACE_SEM(sub_82221818, 38,
                   dt_plume::OnGpuCacheInvalidate(ctx.r4.u32, ctx.r5.u32))
-DT_D3D9_TRACE_SEM2(sub_82221918, 39, dt_plume::OnDrawVertices(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, base), dt_plume::SnapshotDrawVertices(base))  // D3DDevice_DrawVertices
+DT_D3D9_TRACE_SEM2(sub_82221918, 39, (dt_frame_probe::Mark(dt_frame_probe::kDraw, static_cast<uint32_t>(ctx.lr), ctx.r1.u32, base), dt_plume::OnDrawVertices(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, base)), dt_plume::SnapshotDrawVertices(base))  // D3DDevice_DrawVertices
 DT_D3D9_TRACE(sub_82222B70, 40)  // (unidentified)
 DT_D3D9_TRACE(sub_82222B90, 41)  // (unidentified)
 DT_D3D9_TRACE(sub_82222BB0, 42)  // (unidentified)

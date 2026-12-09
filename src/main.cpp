@@ -4,6 +4,7 @@
 #include "daytona_init.h"
 #include "daytona_debug.h"
 #include "dt_aspect.h"
+#include "dt_fps_blend.h"
 #include "dt_d3d9_trace.h"
 #include "dt_null_audio.h"
 #include "dt_overlay_font.h"
@@ -295,6 +296,7 @@ std::vector<GpuPluginIniSetting> g_ini_gpu_plugin_only;
 struct NativeIniSettings {
     std::string aspect = "16:9";
     int scale = 1;
+    std::string rate = "60";   // [Display] refresh_rate: "60", "display" or a number (dt_fps_blend.h)
 };
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
@@ -335,9 +337,12 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true shows the picture without tearing; it does not slow the game.\n"
         << "# (Native renderer: Windows only, read when the game starts.)\n"
         << "vsync = true\n"
-        << "# The game runs at a fixed 60Hz and paces its own logic off that, so\n"
-        << "# this is ignored: changing it would change GAME SPEED, not smoothness.\n"
-        << "# Kept so existing settings files stay valid.\n"
+        << "# Pictures per second. The game itself always runs 60 steps a second, at\n"
+        << "# its normal speed; this only adds pictures in between, with the scene and\n"
+        << "# the sky moved part of the way from one step to the next. 60 = as on the\n"
+        << "# console. display = as many as your monitor shows (100 on a 100 Hz\n"
+        << "# monitor). Or a number, 61 to 480. The HUD still moves 60 times a second.\n"
+        << "# (Native renderer only. Can also be changed in the F4 settings.)\n"
         << "refresh_rate = 60\n"
         << "letterbox = true\n"
         << "safe_area_x = 100\n"
@@ -477,9 +482,6 @@ struct DaytonaIniSettings {
     bool debug_overlay = false;
 };
 
-// Set while parsing the ini, reported once logging exists. 0 = nothing to say.
-double g_ini_refresh_rate_ignored = 0.0;
-
 // Set when --data_root chose the log file (see OnConfigurePaths), so the
 // overlay's "Save to config" does not pin this run's file name in the ini.
 bool g_log_file_from_data_root = false;
@@ -533,25 +535,15 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             dt_plume::SetVsync(*value);
         }
     }
-    // display.refresh_rate is deliberately NOT wired to video_mode_refresh_rate
-    // any more. That cvar is the GUEST's video mode -- a console property -- and
-    // the guest paces itself off the vblank derived from it, 1:1. Measured: at
-    // 30 the whole game ran at half speed. A player on a 144Hz panel setting
-    // refresh_rate = 144, which is exactly what a key of that name in [Display]
-    // invites, got a game running 2.4x too fast.
-    //
-    // The guest tick is fixed at 60Hz in the plume plugin now. An ini key that
-    // silently changes game speed is worse than one that does nothing, so this
-    // one is accepted and ignored rather than removed -- existing ini files stay
-    // valid, and it says so instead of failing.
+    // display.refresh_rate is the frame-rate mode's setting (dt_fps_blend.h): how many pictures a
+    // second are DRAWN. It is deliberately not the guest's video mode (video_mode_refresh_rate):
+    // the game paces itself off its vblank 1:1, so a faster vblank alone is a faster game
+    // (measured: at 30 the whole game ran at half speed). The mode asks the native renderer for
+    // a faster vblank and runs the game's update only 60 times a second, so the speed stays.
+    // Until that mode existed this key was accepted and ignored.
     if (auto it = values.find("display.refresh_rate"); it != values.end()) {
-        if (auto value = ParseDouble(it->second)) {
-            // Reported from OnPreSetup, not here: the ini is parsed before
-            // logging exists, so a warning at this point goes nowhere. Silently
-            // ignoring a setting the user changed on purpose is the same defect
-            // as silently substituting a silent audio backend.
-            if (*value != 60.0) g_ini_refresh_rate_ignored = *value;
-        }
+        dt_fps_blend::Set(Trim(it->second));
+        g_ini_at_start.rate = dt_fps_blend::Setting();
     }
     if (auto it = values.find("display.letterbox"); it != values.end()) {
         if (auto value = ParseBool(it->second)) SetCvarBool("present_letterbox", *value);
@@ -773,6 +765,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     std::map<std::string, bool> picked_changed;
     wanted["graphics.aspect_ratio"] = g_ini_picked.aspect;
     picked_changed["graphics.aspect_ratio"] = g_ini_picked.aspect != "16:9";
+    wanted["display.refresh_rate"] = g_ini_picked.rate;
+    picked_changed["display.refresh_rate"] = g_ini_picked.rate != "60";
     if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr) {
         wanted["graphics.internal_resolution_scale"] = std::to_string(g_ini_picked.scale);
         picked_changed["graphics.internal_resolution_scale"] = g_ini_picked.scale != 1;
@@ -829,6 +823,9 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
         if (name == "data_root" || (name == "log_file" && g_log_file_from_data_root)) continue;
         // Set by DT_WHEEL_PROBE for the run, never a setting to keep.
         if (name == "wheel_dry_run") continue;
+        // The frame-rate mode sets this for itself from [Display] refresh_rate; kept in the file
+        // on its own it would be a faster vblank with nothing holding the game's speed.
+        if (name == "plume_vblank_hz") continue;
         flat.push_back(name + " = " + rex::cvar::GetFlagByName(name));
     }
     if (!flat.empty()) {
@@ -897,7 +894,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
 // video mode along with the window, and the game's must stay 1280x720; the
 // Window size row below sets the window alone.
 bool OverlayHidesCvar(std::string_view name) {
-    return name == "resolution";
+    // plume_vblank_hz belongs to the frame-rate mode (the "Frame rate" row sets it safely).
+    return name == "resolution" || name == "plume_vblank_hz";
 }
 
 // Still there with "Show advanced settings" on. The window rows repeat the
@@ -970,6 +968,41 @@ void DrawOverlayDisplayRows() {
     }
 
     if (!g_native_renderer) return;
+
+    {
+        // Takes effect at once, so the two can be compared while driving.
+        const int display_hz = dt_fps_blend::DisplayRate();
+        const std::string match = display_hz > 0
+                                      ? "Match the display (" + std::to_string(display_hz) + " Hz)"
+                                      : std::string("Match the display");
+        const auto label = [&](const std::string& rate) {
+            if (rate == "60") return std::string("60 (as on the console)");
+            if (rate == "display") return match;
+            return rate + " pictures a second";
+        };
+        row("Frame rate",
+            "How many pictures a second are drawn. The game always runs at its normal\n"
+            "speed, 60 steps a second; a higher setting adds pictures in between, with\n"
+            "the scene moved part of the way from one step to the next. The HUD still\n"
+            "moves 60 times a second. Takes effect at once.");
+        if (ImGui::BeginCombo("##dt_rate", label(g_ini_picked.rate).c_str())) {
+            bool listed = false;
+            for (const char* rate : {"60", "display"}) {
+                const bool selected = g_ini_picked.rate == rate;
+                listed = listed || selected;
+                if (ImGui::Selectable(label(rate).c_str(), selected)) {
+                    g_ini_picked.rate = rate;
+                    dt_fps_blend::Set(rate);
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            if (!listed) ImGui::Selectable(label(g_ini_picked.rate).c_str(), true);   // a number typed into the ini
+            ImGui::EndCombo();
+        }
+        if (g_ini_picked.rate == "display" && display_hz > 0 && dt_fps_blend::Rate() == 60) {
+            ImGui::TextDisabled("this display shows 60, so nothing is added");
+        }
+    }
 
     {
         static constexpr const char* kShapes[] = {"16:9", "auto", "21:9", "32:9"};
@@ -1433,13 +1466,6 @@ protected:
     void OnPreSetup(rex::RuntimeConfig& config) override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPreSetup);
 
-        // The first point at which the log exists. See LoadDaytonaIni.
-        if (g_ini_refresh_rate_ignored != 0.0) {
-            REXLOG_WARN("daytona.ini: refresh_rate = {} is IGNORED. The guest runs at a fixed 60Hz "
-                        "and paces its own logic off that tick, so honouring this would change "
-                        "GAME SPEED rather than smoothness -- at 30 the whole game runs at half "
-                        "speed. Your window is unaffected.", g_ini_refresh_rate_ignored);
-        }
         // By-name set: this cvar's storage moved into the rexgpu-xenos plugin
         // DLL with the SDK's v0.9 GPU split, so the link-time REXCVAR_SET
         // macro can no longer reach it. The v0.9 deferred-registration cvar
@@ -1473,6 +1499,12 @@ protected:
         }
 
         g_native_renderer = config.gpu_plugin == "plume";
+        // The frame-rate mode ([Display] refresh_rate) paces off the native renderer's vblank.
+        dt_fps_blend::SetNativeRenderer(g_native_renderer);
+        if (!g_native_renderer && dt_fps_blend::Setting() != "60") {
+            REXLOG_WARN("daytona.ini: refresh_rate = {} needs the native renderer; with "
+                        "--gpu_plugin=xenos the game is drawn 60 times a second.", dt_fps_blend::Setting());
+        }
         if (config.gpu_plugin == "plume") {
             for (const GpuPluginIniSetting& setting : g_ini_gpu_plugin_only) {
                 // The one key of these the native renderer has its own answer
@@ -1988,6 +2020,8 @@ protected:
             // size when the game starts fullscreen). The game has not run yet,
             // so this is in place before it first asks for its display mode.
             dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
+            // For `refresh_rate = display`: the rate of the display the window opened on.
+            dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
         }
     }
 

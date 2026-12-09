@@ -8,6 +8,20 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **More than 60 pictures a second, at the game's normal speed (native renderer).** `[Display] refresh_rate`
+  in `daytona.ini`, or "Frame rate" in the F4 settings (it takes effect at once, so the two can be compared
+  while driving): `60` is the console's picture rate and the default; `display` draws as many pictures a
+  second as the monitor shows (100 on a 100 Hz monitor, 120, 144 ...); a number from 61 to 480 asks for that
+  many. The game itself still runs 60 steps a second: one picture is drawn per screen refresh, and each is
+  placed where it belongs between two game steps, with every object of the 3D scene and the sky moved part of
+  the way from one step to the next. Objects are matched from step to step by how the camera moved, a camera
+  cut is not blended across, and when the PC cannot hold the rate the game catches up instead of slowing down.
+  It costs half a step to a step of added delay (8 to 17 ms). **Limits:** the HUD and other 2D still move 60
+  times a second; smoke or sparks that are not part of the 3D scene's list are not moved in between; a number
+  above the monitor's own rate gains nothing. Until now this key was read and ignored (a faster refresh alone
+  would have been a faster game). Checked on Windows / D3D12 at 100 pictures a second on a 100 Hz monitor
+  (3440x1440, 2x internal resolution) in races and the attract loop, by logs, captures and by eye; not run on
+  Linux / Steam Deck or macOS.
 - **Tree textures no longer speckle and flicker (native renderer).** Where the layers of a tree overlap, the
   picture showed per-pixel noise that changed every frame. It was most visible on the close trees at the edges
   of a wide picture, and was there at 16:9 too. The game gives every polygon one depth value (the arcade

@@ -5,6 +5,7 @@
 #include "daytona_debug.h"
 #include "daytona_symbols.h"
 #include "dt_d3d9_trace.h"
+#include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_dump.h"
 #include "dt_plume.h"
@@ -679,6 +680,7 @@ REX_HOOK_RAW(sub_82233C80) {
     // XDK 20500 d3d9.lib), so it is the frame tick. Drives the trace dump cadence
     // and doubles as the "did we render at all" control.
     dt_d3d9_trace::OnFrame();
+    dt_frame_probe::Mark(dt_frame_probe::kSwap, static_cast<uint32_t>(ctx.lr), ctx.r1.u32, base);
     // Boot-pace instrument: the guest's own tick arithmetic, one line per Swap.
     // The 40s-vs-14s boot gap is tick-QUANTIZED (probe: doubling the vblank rate
     // halves it) yet the D3D9 call mix per frame is IDENTICAL under both plugins
@@ -1313,6 +1315,7 @@ REX_HOOK_RAW(FrameRender) {
 // calls into D3D9's tiling path (D3DDevice_EndTiling).
 REX_HOOK_RAW(SceneRender) {
     uint32_t n = daytona_debug::RecordHook(daytona_debug::HookId::kSceneRender, ctx);
+    dt_frame_probe::Mark(dt_frame_probe::kScene, static_cast<uint32_t>(ctx.lr), ctx.r1.u32, base);
     const bool log = n <= 5 || (n % 1000) == 0;
     if (log)
         LogGuestCall("SceneRender", n, ctx);
