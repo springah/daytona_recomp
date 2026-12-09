@@ -6,7 +6,14 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.1.13 — 2026-12-09 (pre-release, Windows only)
+
+A third test build for Windows, a few hours after v1.1.12: small fixes found while using it, and a log
+line that issue 12 needs. Checked on the same Windows PC as v1.1.12 by unattended runs, logs and window
+captures; each item says what was and was not tested. There is still no Linux / Steam Deck or macOS build
+of this version (those stay on v1.1.10), but for the first time since v1.1.10 the source was built for
+Linux: it compiles unchanged and ran an autopilot race at 21:9 in WSL on a software renderer, with the
+frame-rate mode holding the game at 60 steps a second. Not run on a Steam Deck or a Mac.
 
 - **F11 is remembered at the next start (native renderer).** Going into or out of fullscreen with F11 only
   lasted until the game was closed, unless "Save to config" was pressed in the F4 settings afterwards. F11 now

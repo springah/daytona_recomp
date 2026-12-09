@@ -55,7 +55,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.1.12: more than 60 pictures a second at the game's own speed
 # ([Display] refresh_rate), tree textures that no longer speckle, and F11
 # out of fullscreen into a window that fits the desktop.
-project(daytona VERSION 1.1.12 LANGUAGES C CXX)
+# 1.1.13: F11 is remembered at the next start, "Reset all to defaults"
+# covers the port's own settings rows, and the log says how far a function
+# key got (GitHub issue 12).
+project(daytona VERSION 1.1.13 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -97,6 +97,9 @@ SETTINGS AND LOGS
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
   pad, hold Start+Select for 3 seconds to quit.
 
+  F11 switches between fullscreen and a window, and the game starts the same
+  way next time.
+
   Or edit daytona.ini next to the executable by hand, then restart - the file
   is read at startup, not live. It covers window size, fullscreen, monitor,
   vsync, letterbox and safe area under [Display]; filtering and upscaler under
