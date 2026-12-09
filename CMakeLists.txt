@@ -52,7 +52,10 @@ cmake_minimum_required(VERSION 3.25)
 # pad's Start+Select chord on Windows, a steering wheel with force
 # feedback (built, not yet tried on a wheel), and the set-up window of the
 # sibling ports (takes the game package; holds the updater).
-project(daytona VERSION 1.1.11 LANGUAGES C CXX)
+# 1.1.12: more than 60 pictures a second at the game's own speed
+# ([Display] refresh_rate), tree textures that no longer speckle, and F11
+# out of fullscreen into a window that fits the desktop.
+project(daytona VERSION 1.1.12 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

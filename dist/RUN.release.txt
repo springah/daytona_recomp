@@ -111,9 +111,13 @@ SETTINGS AND LOGS
   and does not have it. On Windows, vsync = true under [Display] shows the
   picture without tearing; it does not slow the game. Leave game_resolution at 1280x720 - it is the video mode the
   game is told it has, not the window size and not how sharply it is drawn.
-  The game runs at a fixed 60 Hz internally; refresh_rate is
-  ignored on purpose, because honouring it would change GAME SPEED rather
-  than smoothness.
+  refresh_rate under [Display] is how many pictures a second are drawn:
+  60 (as on the console, the default), display (as many as your monitor
+  shows: 100 on a 100 Hz monitor, 120, 144 ...) or a number from 61 to 480.
+  The game itself always runs at its normal speed, 60 steps a second; a
+  higher setting adds pictures in between, with the scene and the sky moved
+  part of the way from one step to the next. The HUD still moves 60 times a
+  second. "Frame rate" in the F4 settings changes it while the game runs.
 
   Logs are written to logs/daytona_NNN.log next to the executable. If the
   game fails to start, that file is the first thing to look at, and the most

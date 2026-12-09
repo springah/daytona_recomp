@@ -23,16 +23,16 @@ are included: you bring your own copy.
    [Releases](https://github.com/springah/daytona_recomp/releases): a Windows
    zip, a Steam Deck / Linux tarball or a macOS app.
 2. Start `daytona.exe` (or `run.sh`, or `Daytona.app`).
-3. Add your own Daytona USA XBLA package. On Windows (v1.1.11) a set-up window
+3. Add your own Daytona USA XBLA package. On Windows (v1.1.11 and later) a set-up window
    asks for it and unpacks it. On v1.1.10, run the extractor first; `RUN.txt`
    in the bundle walks through it.
 
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.1.10** is the current release on all three systems. **v1.1.11** is a
-Windows pre-release that adds 4K, ultrawide and steering wheels; see the
-roadmap below.
+**v1.1.10** is the current release on all three systems. **v1.1.12** is a
+Windows pre-release: v1.1.11's 4K, ultrawide and steering wheels, plus more
+than 60 pictures a second at the game's normal speed; see the roadmap below.
 
 ## Settings
 
@@ -58,8 +58,8 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | One `daytona.exe` with no DLLs, and `daytona.exe --update` | Windows, v1.1.11 |
 | Set-up window: takes your game package and unpacks it | Windows, v1.1.11 |
 | Steering wheel and force feedback | Windows, v1.1.11: built, not yet tried on a real wheel. Reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
-| The v1.1.11 features on Steam Deck / Linux and macOS | Not built yet |
-| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, not yet released: `refresh_rate = display`. The HUD still moves at 60 |
+| The v1.1.11 and v1.1.12 features on Steam Deck / Linux and macOS | Not built yet |
+| More than 60 pictures a second (100, 120, 144: your display's rate), with the game still running at its proper speed | Windows, v1.1.12: `refresh_rate = display`. The HUD still moves at 60 |
 | Keyboard controls | Basic (WASD, Return, Space, Shift) |
 | Android | Maybe |
 

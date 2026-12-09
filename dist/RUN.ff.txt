@@ -43,9 +43,9 @@ Known, and you do not need to report these:
   the real game handles being offline on its own and this is what it does.
 * Achievements opens and closes immediately. This port has no achievements
   screen, so it says so rather than hanging waiting for one.
-* The `refresh_rate` line in daytona.ini is ignored on purpose. The game runs at
-  a fixed 60Hz internally and paces itself off that, so changing it would change
-  GAME SPEED rather than smoothness.
+* The `refresh_rate` line in daytona.ini is how many pictures a second are drawn
+  (60, display, or a number). The game itself always runs 60 steps a second, so
+  it does not change the game's speed.
 
 Windows only, for now. There is a Linux/Steam Deck build in progress; it starts
 and gets as far as the first frame, then stalls, so it is not in this package.

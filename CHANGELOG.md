@@ -6,7 +6,12 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.1.12 — 2026-12-09 (pre-release, Windows only)
+
+A second test build on top of v1.1.11, for the same reason: so the new parts can be tried. Everything
+below was checked on one Windows PC (RTX 3080, a 3440x1440 monitor at 100 Hz) by unattended runs, logs
+and window captures, and looked at by eye; each item says what was and was not tested. There is no
+Linux / Steam Deck or macOS build of this version: those stay on v1.1.10.
 
 - **More than 60 pictures a second, at the game's normal speed (native renderer).** `[Display] refresh_rate`
   in `daytona.ini`, or "Frame rate" in the F4 settings (it takes effect at once, so the two can be compared
