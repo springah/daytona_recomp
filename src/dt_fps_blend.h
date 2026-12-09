@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -34,5 +35,15 @@ int DisplayRate();
 
 // Pictures per second in force. 60 = the mode is off.
 int Rate();
+
+// How many times the game's frame routine has run. With the mode off that is one per game step
+// (developer probes use it to tell one step from the next).
+uint32_t FrameCount();
+
+// For the 2D half of the mode (dt_aspect.cpp). Steps: game steps run so far while the mode is on.
+// PictureFraction: while a picture is being drawn with the mode on, how far it is from the step
+// before (0) to the newest step (1); 1 at any other time.
+uint32_t Steps();
+float PictureFraction();
 
 }  // namespace dt_fps_blend

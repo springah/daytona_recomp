@@ -6,6 +6,33 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **F11 is remembered at the next start (native renderer).** Going into or out of fullscreen with F11 only
+  lasted until the game was closed, unless "Save to config" was pressed in the F4 settings afterwards. F11 now
+  writes the `fullscreen` line of `daytona.ini` at once, and nothing else in the file. Checked on Windows: a
+  windowed start, F11 in, F11 out, with the line and the rest of the file compared after each. Not run on
+  Linux / Steam Deck or macOS; the emulated renderer (`--gpu_plugin=xenos`) is unchanged.
+- **"Reset all to defaults" in the F4 settings also resets Frame rate, Aspect ratio and Internal
+  resolution.** Those three rows are this port's own and were left as they were. The frame rate goes back to
+  60 at once; the other two at the next start, as when they are picked by hand. SDK: a new hook,
+  `SetSettingsOverlayResetHandler`. Checked on Windows from a capture before and after the button.
+- **The log says how far a function key got (GitHub #12).** On Windows nothing was written between a key
+  press and the settings bind, so a log could not show whether F4 ever arrived. The SDK's window loop now
+  writes one line for the first key press of a run and one for each press of F1 to F12 ("reached the window
+  loop", with whether it belonged to a window of the game), and a second when it reaches the key binds. No
+  other key is named. Checked on Windows with F4 and F11.
+- **Test switch, off by default: the moving parts of the HUD at the display's rate (`DT_HUD_BLEND=1`).**
+  With `refresh_rate` above 60 the 3D scene moves at the display's rate but the HUD's moving parts (the cars
+  on the traffic radar, the markers on the course map, the rev marker: about 20 small items in a race) still
+  step 60 times a second. With the switch set, a 2D item that was already moving is placed part of the way
+  from where it was a step ago, like the 3D scene. Items are matched by their place in the list of 2D
+  positions, so text and anything standing still is never touched. Measured in an unattended race at 100
+  pictures a second: 2,500 to 6,700 positions moved per 1,000 pictures, the HUD intact in captures, and 2
+  steps in the run where a moving item may have been drawn slightly off for one picture. **Not looked at
+  moving by anyone yet**, which is why it is a switch and not part of the setting.
+- Developer switch: `DT_HUD_PROBE=1` logs how many 2D positions move from one game step to the next.
+
 ## v1.1.12 — 2026-12-09 (pre-release, Windows only)
 
 A second test build on top of v1.1.11, for the same reason: so the new parts can be tried. Everything

@@ -870,7 +870,17 @@ void ReadDisplayRate(void* native_window) {
     }
 }
 
+std::atomic<uint32_t> g_frame_calls{0};
+
 int DisplayRate() { return g_display_hz.load(); }
+
+uint32_t FrameCount() { return g_frame_calls.load(std::memory_order_relaxed); }
+
+std::atomic<float> g_picture_fraction{1.0f};
+
+float PictureFraction() { return g_picture_fraction.load(std::memory_order_relaxed); }
+
+uint32_t Steps() { return g_steps; }
 
 int Rate() {
     // The research switches still work, and DT_BLEND=0 turns the mode off whatever the ini says.
@@ -915,6 +925,7 @@ REX_HOOK_RAW(sub_821E7ED8) {
 }
 
 REX_HOOK_RAW(sub_8219B320) {
+    dt_fps_blend::g_frame_calls.fetch_add(1, std::memory_order_relaxed);
     static const int extra = EnvInt("DT_DOUBLE_DRAW", 0, 7);
     static const bool blend = EnvInt("DT_BLEND", 0, 1) != 0;
     static const bool log = EnvInt("DT_BLEND_LOG", 0, 1) != 0;
@@ -989,10 +1000,13 @@ REX_HOOK_RAW(sub_8219B320) {
             CaptureScroll(g_scroll_cur, base, log && (g_steps % 300) == 0);
             if (check) CheckAgainstMiddleStep(g_two_back, g_cur, g_patches);
         }
-        ApplyBlend(base, std::min(1.0f, static_cast<float>(owed + unit) / static_cast<float>(hz)));
+        const float fraction = std::min(1.0f, static_cast<float>(owed + unit) / static_cast<float>(hz));
+        ApplyBlend(base, fraction);
+        dt_fps_blend::g_picture_fraction.store(fraction, std::memory_order_relaxed);
         g_in_draw = true;
         sub_8219ADF8(ctx, base);              // draw + present
         g_in_draw = false;
+        dt_fps_blend::g_picture_fraction.store(1.0f, std::memory_order_relaxed);
         if (log) {
             static uint32_t pictures = 0, steps_then = 0;
             static auto then = std::chrono::steady_clock::now();

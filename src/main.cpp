@@ -883,6 +883,72 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     REXLOG_WARN("daytona.ini: settings saved to {}", path.string());
 }
 
+// Writes ONE key of daytona.ini and leaves every other line as it is: for a
+// setting the player changes outside the overlay (F11), where "Save to config"
+// would also keep whatever else differs in this run. The key's line is rewritten
+// in place with its trailing comment; a file without the key gets it after the
+// last setting of its section, or in a new section at the end.
+void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wanted_section,
+                       std::string_view wanted_key, const std::string& value) {
+    std::vector<std::string> lines;
+    bool crlf = false;
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return;   // no daytona.ini to keep it in
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                crlf = true;
+                line.pop_back();
+            }
+            lines.push_back(std::move(line));
+        }
+    }
+    std::string section;
+    size_t last_in_section = std::string::npos;
+    bool written = false;
+    for (size_t i = 0; i < lines.size() && !written; ++i) {
+        const std::string& raw = lines[i];
+        const std::string text = Trim(raw);
+        if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
+            section = Lower(Trim(std::string_view(text).substr(1, text.size() - 2)));
+            if (section == wanted_section) last_in_section = i;
+            continue;
+        }
+        const size_t eq = raw.find('=');
+        if (section != wanted_section || text.empty() || text.front() == '#' ||
+            text.front() == ';' || eq == std::string::npos) {
+            continue;
+        }
+        last_in_section = i;
+        if (Lower(Trim(raw.substr(0, eq))) != wanted_key) continue;
+        const size_t comment = raw.find_first_of("#;", eq + 1);
+        std::string line = raw.substr(0, eq + 1) + " " + value;
+        if (comment != std::string::npos) line += "  " + raw.substr(comment);
+        if (line == raw) return;   // already says so
+        lines[i] = std::move(line);
+        written = true;
+    }
+    if (!written) {
+        const std::string line = std::string(wanted_key) + " = " + value;
+        if (last_in_section != std::string::npos) {
+            lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last_in_section) + 1, line);
+        } else {
+            lines.push_back("");
+            lines.push_back("[" + std::string(wanted_section) + "]");
+            lines.push_back(line);
+        }
+    }
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        REXLOG_ERROR("daytona.ini: could not write {}", path.string());
+        return;
+    }
+    for (const std::string& line : lines) file << line << (crlf ? "\r\n" : "\n");
+    REXLOG_WARN("daytona.ini: [{}] {} = {} saved to {}", wanted_section, wanted_key, value,
+                path.string());
+}
+
 // The F4 overlay, tidied for a player (2026-12-07).
 //
 // The simple view listed every cvar of the SDK's Audio, Input and UI/Window
@@ -1748,6 +1814,15 @@ protected:
         rex::ui::SetSettingsOverlayAdvancedCvars(&OverlayCvarIsAdvanced);
         rex::ui::SetSettingsOverlayCvarLabels(&OverlayCvarLabel);
         rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
+        // "Reset all to defaults" also resets the rows that are not SDK cvars
+        // (frame rate, aspect ratio, internal resolution), to what a new
+        // daytona.ini has.
+        rex::ui::SetSettingsOverlayResetHandler([] {
+            const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
+            g_ini_picked = NativeIniSettings{};
+            // The frame rate applies at once, as when it is picked in its row.
+            if (rate_changed) dt_fps_blend::Set(g_ini_picked.rate);
+        });
         // Keyboard input is handled by the SDK's built-in MnK driver: WASD = left
         // analog stick (steering), arrows = D-pad, Space = A, Shift = B, Return =
         // Start, etc. (all rebindable via the keybind_* cvars). We intentionally do
@@ -1818,7 +1893,20 @@ protected:
             // thread would race the Draw that iterates the list. The bind just
             // counts requests; parity decides open vs close, so a double-press
             // between two presents nets out instead of desyncing.
+            fullscreen_saved_ = rex::cvar::GetFlagByName("fullscreen");
             dt_plume::SetOverlayPreDraw([this] {
+                // F11 is remembered for the next start without a "Save to
+                // config": only that one line of daytona.ini is written, when
+                // the window really went into or out of fullscreen in this run.
+                // (The setting alone changing, as "Reset all to defaults" does,
+                // waits for "Save to config" like every other setting.)
+                if (std::string now = rex::cvar::GetFlagByName("fullscreen");
+                    now != fullscreen_saved_ && window() != nullptr &&
+                    ParseBool(now) == std::optional<bool>(window()->IsFullscreen())) {
+                    fullscreen_saved_ = std::move(now);
+                    SaveDaytonaIniKey(overlay_config_path_, "display", "fullscreen",
+                                      fullscreen_saved_);
+                }
 #ifdef _WIN32
                 // Before the toggle count is read below, so a chord press
                 // opens the dialog on this same present.
@@ -2155,6 +2243,7 @@ private:
     bool chord_button_seen_ = false;
 #endif
     std::filesystem::path overlay_config_path_;
+    std::string fullscreen_saved_;   // the fullscreen cvar as daytona.ini last had it from this run
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;
     bool quit_after_armed_ = false;
 

@@ -37,6 +37,7 @@
 #include "dt_aspect.h"
 
 #include "daytona_init.h"
+#include "dt_fps_blend.h"
 #include "dt_guest_mem.h"
 
 #include <rex/hook.h>
@@ -52,6 +53,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace dt_aspect {
 
@@ -252,6 +254,167 @@ REX_HOOK_RAW(sub_82136CA8) {
                     break;
                 }
                 if (was == lr) break;
+            }
+        }
+    }
+    {
+        // dev: DT_HUD_PROBE=1 -- how much of the 2D picture moves from one game step to the next
+        // (the question behind "the HUD still moves 60 times a second" in the frame-rate mode).
+        // Run at refresh_rate = 60, where one frame is one step. Every 600 frames it logs how
+        // many steps kept the same list of 2D positions as the step before, in how many of
+        // those something moved a little (48 px or less: a slide, not a jump), and what moved
+        // in the last such step.
+        static const bool probe = std::getenv("DT_HUD_PROBE") != nullptr;
+        const bool drawn = lr == 0x821E55F8 || lr == 0x821E4F88 || lr == 0x821E61F0 || lr == 0x821E7E90;
+        if (probe && drawn && out != 0 && dt_guest_mem::Readable(out, 8)) {
+            struct Item { uint32_t lr; float x, y; };
+            static std::vector<Item> cur, prev;
+            static std::string last_moved;
+            static uint32_t frame = 0, frames = 0, same_list = 0, slid = 0, jumped = 0, slides = 0, most = 0;
+            const uint32_t now = dt_fps_blend::FrameCount();
+            if (now != frame) {
+                frame = now;
+                if (cur.size() == prev.size() && !cur.empty() &&
+                    std::equal(cur.begin(), cur.end(), prev.begin(),
+                               [](const Item& a, const Item& b) { return a.lr == b.lr; })) {
+                    ++same_list;
+                    uint32_t small = 0, big = 0;
+                    std::string moved;
+                    for (size_t i = 0; i < cur.size(); ++i) {
+                        const float d = std::max(std::fabs(cur[i].x - prev[i].x), std::fabs(cur[i].y - prev[i].y));
+                        if (d == 0.0f) continue;
+                        if (d > 48.0f) { ++big; continue; }
+                        if (++small <= 6) {
+                            char text[96];
+                            std::snprintf(text, sizeof text, " #%zu lr=%08X (%.1f,%.1f)->(%.1f,%.1f)", i, cur[i].lr,
+                                          prev[i].x, prev[i].y, cur[i].x, cur[i].y);
+                            moved += text;
+                        }
+                    }
+                    if (small != 0) { ++slid; slides += small; most = std::max(most, small); last_moved = moved; }
+                    if (big != 0) ++jumped;
+                }
+                std::swap(prev, cur);
+                cur.clear();
+                if (++frames == 600) {
+                    REXLOG_WARN("hud-probe: 600 steps, {} 2D positions in the last one; {} steps kept the list of the "
+                                "step before; in {} of those something slid (48 px or less), {} slides in all, at "
+                                "most {} in one step; {} had a jump; last slide:{}",
+                                prev.size(), same_list, slid, slides, most, jumped,
+                                last_moved.empty() ? " none" : last_moved);
+                    frames = same_list = slid = jumped = slides = most = 0;
+                    last_moved.clear();
+                }
+            }
+            uint32_t bx, by;
+            std::memcpy(&bx, base + out, 4);
+            std::memcpy(&by, base + out + 4, 4);
+            cur.push_back({lr, std::bit_cast<float>(std::byteswap(bx)), std::bit_cast<float>(std::byteswap(by))});
+        }
+    }
+    {
+        // dev, off by default: DT_HUD_BLEND=1 -- the 2D half of the frame-rate mode (refresh_rate
+        // above 60). The 3D scene is drawn part of the way between two game steps, but a 2D item
+        // that moves (the cars on the traffic radar, the markers on the course map, the rev
+        // marker: about 20 small items in a race, DT_HUD_PROBE) still jumps once per step. Here
+        // each 2D position is placed the same fraction of the way from where the item was a step
+        // ago.
+        //
+        // An item is the same item as a step ago when it is at the same place in the list of 2D
+        // positions, came from the same draw routine, was already moving in the step before, and
+        // moves now about as it did then (within 6 px plus half of that movement, 48 px at most).
+        // So text and other items that stand still are never touched, and an item that starts to
+        // move joins in a step later. The list keeps its length and order in all but a few steps
+        // of a race. A step's list is only known whole once a picture of it has been drawn, so
+        // the first picture of a step trusts that the list is as long as the last step's; the log
+        // line counts the pictures where an item was moved on that trust and the list had in fact
+        // changed (a moving item may then have been drawn up to a step's movement off, for that
+        // one picture). The sky's sprites (lr 821E7E90) are left alone: the mode moves the sky.
+        static const bool hud_blend = [] {
+            const char* v = std::getenv("DT_HUD_BLEND");
+            return v != nullptr && *v == '1';
+        }();
+        const bool item = lr == 0x821E55F8 || lr == 0x821E4F88 || lr == 0x821E61F0;
+        if (hud_blend && item && out != 0 && dt_guest_mem::Readable(out, 8)) {
+            struct Item { uint32_t lr; float x, y; };
+            static std::vector<Item> now_list;        // this picture, as the game placed them
+            static std::vector<Item> step_list[3];    // [2] the newest step drawn whole, [1] and [0] the two before
+            static uint32_t step_of[3] = {0xFFFFFFF0u, 0xFFFFFFF4u, 0xFFFFFFF8u};
+            static bool agree[3] = {false, false, false};   // agree[n]: step_list[n-1] and [n] are one step apart
+                                                            // and have the same length and routines
+            static uint32_t picture = 0xFFFFFFFFu, picture_step = 0;
+            static bool trusted = false;              // this picture moved an item before its list was known
+            static uint32_t pictures = 0, moved = 0, wrong = 0, steps_differ = 0;
+            const uint32_t now = dt_fps_blend::FrameCount();
+            if (now != picture) {
+                if (picture != 0xFFFFFFFFu && step_of[2] != picture_step) {
+                    // The picture just finished was the first of its step: its list is that step's.
+                    std::swap(step_list[0], step_list[1]);
+                    std::swap(step_list[1], step_list[2]);
+                    step_of[0] = step_of[1];
+                    step_of[1] = step_of[2];
+                    agree[1] = agree[2];
+                    step_list[2] = now_list;
+                    step_of[2] = picture_step;
+                    agree[2] = step_of[1] + 1 == step_of[2] && step_list[1].size() == step_list[2].size() &&
+                               std::equal(step_list[1].begin(), step_list[1].end(), step_list[2].begin(),
+                                          [](const Item& a, const Item& b) { return a.lr == b.lr; });
+                    if (!agree[2]) {
+                        ++steps_differ;
+                        if (trusted) ++wrong;
+                    }
+                }
+                trusted = false;
+                now_list.clear();
+                picture = now;
+                picture_step = dt_fps_blend::Steps();
+                if (++pictures == 1000) {
+                    REXLOG_WARN("hud-blend: 1000 pictures, {} 2D positions moved part of the way; the list changed "
+                                "in {} steps, in {} of them an item had been moved before that was known",
+                                moved, steps_differ, wrong);
+                    pictures = moved = wrong = steps_differ = 0;
+                }
+            }
+            uint32_t bx, by;
+            std::memcpy(&bx, base + out, 4);
+            std::memcpy(&by, base + out + 4, 4);
+            const float x = std::bit_cast<float>(std::byteswap(bx));
+            const float y = std::bit_cast<float>(std::byteswap(by));
+            const size_t index = now_list.size();
+            now_list.push_back({lr, x, y});
+            const float fraction = dt_fps_blend::PictureFraction();
+            // `before`: the step before this picture's; `older`: the one before that.
+            const std::vector<Item>* before = nullptr;
+            const std::vector<Item>* older = nullptr;
+            bool on_trust = false;
+            if (step_of[2] == picture_step) {                       // a later picture of a step known whole
+                if (agree[2] && agree[1]) {
+                    before = &step_list[1];
+                    older = &step_list[0];
+                }
+            } else if (step_of[2] + 1 == picture_step && agree[2]) {   // the first picture of a new step
+                before = &step_list[2];
+                older = &step_list[1];
+                on_trust = true;
+            }
+            if (fraction < 1.0f && before != nullptr && index < before->size() && (*before)[index].lr == lr) {
+                const Item& was = (*before)[index];
+                const float dx = x - was.x;
+                const float dy = y - was.y;
+                const float px = was.x - (*older)[index].x;     // its movement in the step before
+                const float py = was.y - (*older)[index].y;
+                const bool was_moving = px != 0.0f || py != 0.0f;
+                const bool alike = std::fabs(dx - px) <= 6.0f + 0.5f * std::fabs(px) &&
+                                   std::fabs(dy - py) <= 6.0f + 0.5f * std::fabs(py);
+                if (was_moving && alike && (dx != 0.0f || dy != 0.0f) && std::fabs(dx) <= 48.0f &&
+                    std::fabs(dy) <= 48.0f) {
+                    bx = std::byteswap(std::bit_cast<uint32_t>(was.x + dx * fraction));
+                    by = std::byteswap(std::bit_cast<uint32_t>(was.y + dy * fraction));
+                    std::memcpy(base + out, &bx, 4);
+                    std::memcpy(base + out + 4, &by, 4);
+                    ++moved;
+                    if (on_trust) trusted = true;
+                }
             }
         }
     }
