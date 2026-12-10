@@ -3,7 +3,7 @@
  * @brief       Check a GitHub repository's releases for a newer build, download it, and put it in place.
  *
  * SHARED between the recomp ports: this file and self_update.cpp name no game and use nothing from the SDK (Win32
- * and the C++ standard library only). A port supplies a Config and its own user interface. Keep the copies in the
+ * or POSIX, and the C++ standard library only). A port supplies a Config and its own user interface. Keep the copies in the
  * sibling ports identical.
  *
  * What it does, and only when asked (nothing here runs by itself):
@@ -19,7 +19,12 @@
  *   CleanUp   at the next start: removes the .old files the update listed (_update_old.txt) and the work folder.
  *
  * Downloads are accepted only from https://github.com/<owner>/<repo>/releases/download/. A release without a
- * .sha256 file is not installed. Windows only; elsewhere every call answers "not available in this build".
+ * .sha256 file is not installed.
+ *
+ * Linux and macOS have the Check alone: the same request, made by running the system's own curl (no library is
+ * linked for it; 20 s at most; a clear message when curl is missing or there is no network), and OpenInBrowser
+ * (xdg-open, open). Nothing is downloaded or installed there: Release::zip_url and sha_url stay empty, Install and
+ * Relaunch answer "not available", and RunPrompt prints the check's answer to the terminal.
  *
  * Testing without a network: set the environment variable RECOMP_UPDATE_TEST_URL to http://127.0.0.1:<port> and
  * serve /repos/<owner>/<repo>/releases plus the assets from there. No other host is accepted.
@@ -94,7 +99,8 @@ bool RunPrompt(const Config& config, const std::filesystem::path& exe_dir);
 // Removes what an earlier update left behind (the listed .old files, the work folder). Cheap; call once at start-up.
 void CleanUp(const Config& config, const std::filesystem::path& exe_dir);
 
-// Opens `url` in the default browser. Only this repository's pages on https://github.com/ are opened.
+// Opens `url` in the default browser. Only this repository's pages on https://github.com/ are opened. On Linux and
+// macOS true means the desktop's opener (xdg-open, open) was started.
 bool OpenInBrowser(const Config& config, const std::string& url);
 
 }  // namespace recomp::update

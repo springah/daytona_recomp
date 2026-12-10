@@ -27,6 +27,18 @@
 #include <shellapi.h>
 #include <winhttp.h>
 // clang-format on
+#else
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <chrono>
+
+extern char** environ;
 #endif
 
 namespace recomp::update {
@@ -37,6 +49,7 @@ constexpr const char* kWorkFolder = "_update_tmp";
 constexpr const char* kOldSuffix = ".old";            // a replaced file, moved aside until the next start
 constexpr const char* kOldList = "_update_old.txt";   // their names, one per line, relative to the exe folder
 constexpr const char* kTestUrlVariable = "RECOMP_UPDATE_TEST_URL";
+constexpr size_t kListLimit = 4 * 1024 * 1024;  // the list of releases is a few hundred kB at most
 
 struct Version {
   int part[3] = {0, 0, 0};
@@ -151,6 +164,12 @@ std::string TestBase() {
   if (n == 0 || n >= sizeof(value)) {
     return {};
   }
+#else
+  const char* value = std::getenv(kTestUrlVariable);
+  if (value == nullptr) {
+    return {};
+  }
+#endif
   const std::string text(value);
   const std::string prefix = "http://127.0.0.1:";
   if (text.rfind(prefix, 0) != 0 || text.size() == prefix.size() || text.size() > prefix.size() + 5) {
@@ -162,9 +181,6 @@ std::string TestBase() {
     }
   }
   return text;
-#else
-  return {};
-#endif
 }
 
 std::string ApiUrl(const Config& config) {
@@ -446,19 +462,251 @@ bool SameName(std::string a, std::string b) {
   return a == b;
 }
 
+// The list of releases as GitHub's JSON. False with `error` set; `status` is the HTTP status when there was an answer.
+bool FetchReleaseList(const Config& config, std::string& body, long& status, std::string& error) {
+  return HttpGet(ApiUrl(config), config.product + "/" + config.current_version, L"application/vnd.github+json", &body,
+                 kListLimit, nullptr, nullptr, status, error);
+}
+
+#else  // Linux and macOS: the check only, asked through the system's own curl; nothing is downloaded or installed.
+
+// The environment for a program of the system (curl, the browser's opener): this one's, without this program's own
+// folder in LD_LIBRARY_PATH. A bundle's start script puts that folder there so that the game finds its own libraries,
+// and a system program must not load those in place of the system's.
+std::vector<std::string> SystemEnvironment() {
+  std::vector<std::string> out;
+  std::error_code ec;
+  std::filesystem::path own;
+#ifdef __linux__
+  own = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+#endif
+  const std::string key = "LD_LIBRARY_PATH=";
+  for (char** e = environ; e != nullptr && *e != nullptr; ++e) {
+    std::string entry(*e);
+    if (!own.empty() && entry.rfind(key, 0) == 0) {
+      std::string kept;
+      size_t i = key.size();
+      while (i <= entry.size()) {
+        size_t colon = entry.find(':', i);
+        if (colon == std::string::npos) {
+          colon = entry.size();
+        }
+        const std::string dir = entry.substr(i, colon - i);
+        i = colon + 1;
+        if (dir.empty()) {
+          continue;
+        }
+        std::error_code dir_ec;
+        if (std::filesystem::weakly_canonical(dir, dir_ec) == own && !dir_ec) {
+          continue;
+        }
+        kept += (kept.empty() ? "" : ":") + dir;
+      }
+      if (kept.empty()) {
+        continue;
+      }
+      entry = key + kept;
+    }
+    out.push_back(std::move(entry));
+  }
+  return out;
+}
+
+struct ChildResult {
+  bool started = false;    // false: the program is not on this system (or could not be started)
+  bool timed_out = false;  // it was stopped after `timeout`
+  bool too_large = false;  // it was stopped after writing more than `limit` bytes
+  int exit_code = -1;      // its exit code when it ended by itself
+};
+
+// Starts `arguments` (the first is the program, looked up on PATH; no shell is involved) with nothing to read and its
+// error output thrown away. With `output`, its standard output is collected (at most `limit` bytes) and the call
+// waits for it to end, at most `timeout`; it is killed after that. Without `output` the program is left to run and
+// the call returns at once.
+ChildResult RunSystemProgram(const std::vector<std::string>& arguments, std::string* output, size_t limit,
+                             std::chrono::milliseconds timeout) {
+  ChildResult result;
+  if (arguments.empty()) {
+    return result;
+  }
+  std::vector<char*> argv;
+  for (const std::string& a : arguments) {
+    argv.push_back(const_cast<char*>(a.c_str()));
+  }
+  argv.push_back(nullptr);
+  const std::vector<std::string> environment = SystemEnvironment();
+  std::vector<char*> envp;
+  for (const std::string& e : environment) {
+    envp.push_back(const_cast<char*>(e.c_str()));
+  }
+  envp.push_back(nullptr);
+
+  int out_pipe[2] = {-1, -1};
+  if (output != nullptr) {
+    if (pipe(out_pipe) != 0) {
+      return result;
+    }
+    fcntl(out_pipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(out_pipe[1], F_SETFD, FD_CLOEXEC);
+  }
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+  if (output != nullptr) {
+    posix_spawn_file_actions_adddup2(&actions, out_pipe[1], STDOUT_FILENO);
+  } else {
+    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+  }
+  posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+  pid_t pid = -1;
+  const int spawn_error = posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), envp.data());
+  posix_spawn_file_actions_destroy(&actions);
+  if (output != nullptr) {
+    close(out_pipe[1]);
+  }
+  if (spawn_error != 0) {
+    if (output != nullptr) {
+      close(out_pipe[0]);
+    }
+    return result;
+  }
+  result.started = true;
+  if (output == nullptr) {
+    // Left to run; only collected when it ends, so that it does not stay behind as a dead process.
+    std::thread([pid] {
+      int status = 0;
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      }
+    }).detach();
+    return result;
+  }
+
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  char chunk[16 * 1024];
+  for (;;) {
+    const auto left =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    if (left <= 0) {
+      result.timed_out = true;
+      break;
+    }
+    pollfd fd = {out_pipe[0], POLLIN, 0};
+    const int ready = poll(&fd, 1, static_cast<int>(std::min<long long>(left, 250)));
+    if (ready < 0 && errno != EINTR) {
+      break;
+    }
+    if (ready <= 0) {
+      continue;
+    }
+    const ssize_t n = read(out_pipe[0], chunk, sizeof(chunk));
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;  // it closed its output: it has ended, or is about to
+    }
+    if (output->size() + static_cast<size_t>(n) > limit) {
+      result.too_large = true;
+      break;
+    }
+    output->append(chunk, static_cast<size_t>(n));
+  }
+  close(out_pipe[0]);
+  if (result.timed_out || result.too_large) {
+    kill(pid, SIGKILL);
+  }
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  if (!result.timed_out && !result.too_large && WIFEXITED(status)) {
+    result.exit_code = WEXITSTATUS(status);
+  }
+  // A C library that cannot say "no such program" from the start itself reports it as exit code 127.
+  if (result.exit_code == 127 && output->empty()) {
+    result.started = false;
+  }
+  return result;
+}
+
+// The list of releases as GitHub's JSON, asked through curl (part of SteamOS, every desktop Linux and macOS): one
+// GET, no cookie, no token, nothing written to disk. False with `error` set; `status` is the HTTP status when there
+// was an answer.
+bool FetchReleaseList(const Config& config, std::string& body, long& status, std::string& error) {
+  status = 0;
+  const std::string url = ApiUrl(config);
+  const bool test = !TestBase().empty();
+  const std::string host = test ? "the test server" : "api.github.com";
+  // curl writes the answer, then a line of its own with the HTTP status.
+  const std::vector<std::string> arguments = {
+      "curl",
+      "--silent",
+      "--location",
+      "--max-redirs",
+      "3",
+      "--proto",
+      test ? "=http" : "=https",
+      "--proto-redir",
+      test ? "=http" : "=https",
+      "--connect-timeout",
+      "10",
+      "--max-time",
+      "15",
+      "--user-agent",
+      config.product + "/" + config.current_version,
+      "--header",
+      "Accept: application/vnd.github+json",
+      "--write-out",
+      "\\n%{http_code}",
+      url,
+  };
+  std::string output;
+  const ChildResult child = RunSystemProgram(arguments, &output, kListLimit + 16, std::chrono::seconds(20));
+  if (!child.started) {
+    error = "this system has no curl program to ask GitHub with";
+    return false;
+  }
+  if (child.too_large) {
+    error = "the answer is larger than expected";
+    return false;
+  }
+  if (child.timed_out || child.exit_code == 28) {
+    error = "no answer from " + host + " (timed out)";
+    return false;
+  }
+  if (child.exit_code == 6) {
+    error = "cannot reach " + host + " (offline?)";
+    return false;
+  }
+  if (child.exit_code == 7) {
+    error = "cannot connect to " + host;
+    return false;
+  }
+  if (child.exit_code != 0) {
+    error = "the request failed (curl " +
+            (child.exit_code < 0 ? std::string("was stopped") : "error " + std::to_string(child.exit_code)) + ")";
+    return false;
+  }
+  const size_t last_line = output.rfind('\n');
+  if (last_line == std::string::npos) {
+    error = "curl gave no answer";
+    return false;
+  }
+  status = std::atol(output.c_str() + last_line + 1);
+  body.assign(output, 0, last_line);
+  return true;
+}
+
 #endif  // _WIN32
 
 Release RunCheck(const Config& config) {
   Release release;
-#ifdef _WIN32
   if (!SafeName(config.owner) || !SafeName(config.repo)) {
     release.message = "Could not check for updates: this build names no repository";
     return release;
   }
   std::string body, error;
   long status = 0;
-  if (!HttpGet(ApiUrl(config), config.product + "/" + config.current_version, L"application/vnd.github+json", &body,
-               4 * 1024 * 1024, nullptr, nullptr, status, error)) {
+  if (!FetchReleaseList(config, body, status, error)) {
     release.message = "Could not check for updates: " + error;
     return release;
   }
@@ -486,6 +734,8 @@ Release RunCheck(const Config& config) {
   }
   release.tag = best;
   release.page_url = PageUrl(config, best);
+#ifdef _WIN32
+  // Only Windows installs; elsewhere the two stay empty and the player is sent to the release page.
   const std::string zip_url = DownloadPrefix(config) + best + "/" + config.asset_prefix + best + ".zip";
   for (const std::string& url : StringValues(body, "browser_download_url")) {
     if (url == zip_url) {
@@ -494,6 +744,7 @@ Release RunCheck(const Config& config) {
       release.sha_url = url;
     }
   }
+#endif
   if (CompareNumbers(config.current_version, best) < 0) {
     release.status = Release::Status::kNewer;
     release.message = best + " is available (this is v" + config.current_version + ")";
@@ -501,10 +752,6 @@ Release RunCheck(const Config& config) {
     release.status = Release::Status::kUpToDate;
     release.message = "You are up to date (v" + config.current_version + "; the newest release is " + best + ")";
   }
-#else
-  (void)config;
-  release.message = "Update checks are not available in this build";
-#endif
   return release;
 }
 
@@ -800,8 +1047,13 @@ bool RunPrompt(const Config& config, const std::filesystem::path& exe_dir) {
   }
   return true;
 #else
-  (void)config;
+  // No message boxes and nothing to install here: the check's answer goes to the terminal.
   (void)exe_dir;
+  const Release release = RunCheck(config);
+  std::printf("%s\n", release.message.c_str());
+  if (release.status == Release::Status::kNewer) {
+    std::printf("%s\n", release.page_url.c_str());
+  }
   return false;
 #endif
 }
@@ -847,7 +1099,13 @@ bool OpenInBrowser(const Config& config, const std::string& url) {
       reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", Widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL));
   return r > 32;
 #else
-  return false;
+  // The desktop's own opener; it is started and left to it (true says it was started, not that a browser came up).
+#ifdef __APPLE__
+  const char* opener = "open";
+#else
+  const char* opener = "xdg-open";
+#endif
+  return RunSystemProgram({opener, url}, nullptr, 0, std::chrono::milliseconds(0)).started;
 #endif
 }
 

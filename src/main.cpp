@@ -297,6 +297,7 @@ struct NativeIniSettings {
     std::string aspect = "16:9";
     int scale = 1;
     std::string rate = "60";   // [Display] refresh_rate: "60", "display" or a number (dt_fps_blend.h)
+    std::string hud = "centre";   // [Graphics] hud_position: "centre" or "edges" (dt_aspect.h)
 };
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
@@ -359,6 +360,12 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# a stretched picture; the HUD and the menus stay in a 16:9 block in the\n"
         << "# middle. Takes effect the next time the game starts.\n"
         << "aspect_ratio = 16:9\n"
+        << "# Where the race HUD sits when aspect_ratio is wider than 16:9. centre = all\n"
+        << "# of it in the 16:9 block in the middle. edges = lap and lap times at the\n"
+        << "# left edge of the screen, position, traffic radar and course map at the\n"
+        << "# right edge; the timer, the rev counter and the speed stay in the middle,\n"
+        << "# and so do the menus. Can also be changed in the F4 settings, at once.\n"
+        << "hud_position = centre\n"
         << "# Emulated renderer only (--gpu_plugin=xenos). off, app, 1, 2, 4, 8, 16\n"
         << "anisotropic_filtering = app\n"
         << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
@@ -502,6 +509,34 @@ std::filesystem::path NextLogPath(const std::filesystem::path& logs_dir) {
     return logs_dir / name;
 }
 
+// Old logs (GitHub issue 12, 2026-12-10: "the Log folder ends up weighing what
+// the entire game weighs"). Every run writes a new logs/daytona_NNN.log and
+// nothing ever removed one. Once this run's log is open, the folder is cut back
+// to the newest `keep` files, counted by their number, this run's included.
+// Only files named exactly daytona_<digits>.log are looked at; anything else a
+// player put there stays. Returns how many were removed.
+int PruneOldLogs(const std::filesystem::path& logs_dir, int keep) {
+    if (keep < 1) return 0;
+    std::error_code ec;
+    std::vector<std::pair<int, std::filesystem::path>> logs;
+    for (const auto& entry : std::filesystem::directory_iterator(logs_dir, ec)) {
+        if (!entry.is_regular_file(ec) || entry.path().extension() != ".log") continue;
+        const std::string stem = entry.path().stem().string();
+        if (!stem.starts_with("daytona_") || stem.size() == 8) continue;
+        const std::string_view digits = std::string_view(stem).substr(8);
+        if (digits.find_first_not_of("0123456789") != std::string_view::npos) continue;
+        if (auto number = ParseInt(digits)) logs.emplace_back(*number, entry.path());
+    }
+    if (logs.size() <= static_cast<size_t>(keep)) return 0;
+    std::sort(logs.begin(), logs.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    int removed = 0;
+    for (size_t i = static_cast<size_t>(keep); i < logs.size(); ++i) {
+        if (std::filesystem::remove(logs[i].second, ec) && !ec) ++removed;
+    }
+    return removed;
+}
+
 // Daytona's own default keys (2026-12-10). The SDK's keyboard-as-a-controller
 // layout is a generic one: its accelerator and brake are the mouse buttons, and
 // nothing in it says "racing game". These are this port's defaults instead; the
@@ -637,6 +672,17 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("graphics.aspect_ratio"); it != values.end()) {
         dt_aspect::SetFromIni(Trim(it->second));
         if (std::string text = Trim(it->second); !text.empty()) g_ini_at_start.aspect = text;
+    }
+    if (auto it = values.find("graphics.hud_position"); it != values.end()) {
+        // "edge" is read too; anything else is centre.
+        const std::string text = Lower(Trim(it->second));
+        g_ini_at_start.hud = text == "edges" || text == "edge" ? "edges" : "centre";
+        dt_aspect::SetHudPosition(g_ini_at_start.hud);
+    }
+    // DT_HUD_POSITION=edges (or centre): the same for one run, for tests.
+    if (const char* v = std::getenv("DT_HUD_POSITION"); v && *v) {
+        g_ini_at_start.hud = Lower(v) == "edges" ? "edges" : "centre";
+        dt_aspect::SetHudPosition(g_ini_at_start.hud);
     }
     g_ini_picked = g_ini_at_start;
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
@@ -826,6 +872,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     std::map<std::string, bool> picked_changed;
     wanted["graphics.aspect_ratio"] = g_ini_picked.aspect;
     picked_changed["graphics.aspect_ratio"] = g_ini_picked.aspect != "16:9";
+    wanted["graphics.hud_position"] = g_ini_picked.hud;
+    picked_changed["graphics.hud_position"] = g_ini_picked.hud != "centre";
     wanted["display.refresh_rate"] = g_ini_picked.rate;
     picked_changed["display.refresh_rate"] = g_ini_picked.rate != "60";
     if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr) {
@@ -1042,6 +1090,7 @@ bool OverlayCvarIsAdvanced(std::string_view name) {
 std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "audio_mute") return "Mute audio";
     if (name == "mnk_mode") return "Keyboard as a controller";
+    if (name == "mnk_stick_ramp_ms") return "Steering key ramp (ms)";
     if (name == "monitor") return "Monitor";
     if (name == "wheel") return "Steering wheel";
     if (name == "wheel_rotation") return "Wheel rotation (degrees)";
@@ -1049,6 +1098,19 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "wheel_force_feedback_strength") return "Force feedback strength (%)";
     if (name == "wheel_force_feedback_reverse") return "Reverse collision push";
     return {};
+}
+
+// The key rows mark a key that two binds hold. This port's own layout puts Up
+// and Down on two controls each, on purpose (SetKeyboardDefaults): the
+// accelerator and the stick's up, the brake and the stick's down. A race reads
+// the triggers and the menus read the stick, so those two pairs never clash;
+// every other pair is still marked, and refused while rebinding.
+bool OverlayKeybindsMayShare(std::string_view a, std::string_view b) {
+    const auto is_pair = [&](std::string_view x, std::string_view y) {
+        return (a == x && b == y) || (a == y && b == x);
+    };
+    return is_pair("keybind_lstick_up", "keybind_right_trigger") ||
+           is_pair("keybind_lstick_down", "keybind_left_trigger");
 }
 
 // Display-section rows: the window's size, and under the native renderer the
@@ -1150,6 +1212,38 @@ void DrawOverlayDisplayRows() {
             ImGui::EndCombo();
         }
         restart_note(g_ini_picked.aspect != g_ini_at_start.aspect);
+    }
+
+    {
+        // Takes effect at once (it only moves things when the picture is wider than 16:9).
+        static constexpr std::pair<const char*, const char*> kPlaces[] = {
+            {"centre", "Centre (a 16:9 block in the middle)"}, {"edges", "Edges of the screen"}};
+        const auto label = [](const std::string& value) {
+            for (const auto& [name, text] : kPlaces) {
+                if (value == name) return text;
+            }
+            return kPlaces[0].second;
+        };
+        row("HUD position",
+            "Where the race HUD sits on a picture wider than 16:9. Centre keeps all of\n"
+            "it in the middle, as on a 16:9 screen. Edges puts lap and lap times at the\n"
+            "left edge of the screen and position, traffic radar and course map at the\n"
+            "right edge; the timer, the rev counter and the speed stay in the middle.\n"
+            "The menus are not changed. Takes effect at once.");
+        if (ImGui::BeginCombo("##dt_hud_position", label(g_ini_picked.hud))) {
+            for (const auto& [name, text] : kPlaces) {
+                const bool selected = g_ini_picked.hud == name;
+                if (ImGui::Selectable(text, selected)) {
+                    g_ini_picked.hud = name;
+                    dt_aspect::SetHudPosition(name);
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        if (g_ini_picked.hud == "edges" && dt_aspect::Wanted() <= 0.0f) {
+            ImGui::TextDisabled("the picture is 16:9, so nothing moves");
+        }
     }
 
     {
@@ -1272,17 +1366,37 @@ ImFont* PickOverlayFont(float display_height) {
     return best;
 }
 
+// The overlay's drawer, for the input system's "the gamepads are taken"
+// question (OnPostSetup). The title asks from its own threads, so the pointer
+// is cleared before the drawer goes.
+std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
+
 // The settings overlay plus a "Quit game" button (GitHub issue #5: fullscreen
 // had no obvious way out but Alt+F4). A small second window pinned to the top
 // right, with a confirm step, because the overlay is opened mid-race too. A
 // subclass, so the SDK's dialog is untouched.
+//
+// On a gamepad the quit window is one more pane of the dialog's LB / RB round
+// (after categories, settings and the bottom buttons), and B backs out of the
+// confirm step before it closes the overlay.
 class DaytonaSettingsDialog : public rex::ui::SettingsDialog {
 public:
     DaytonaSettingsDialog(rex::ui::ImGuiDrawer* drawer, std::filesystem::path config_path,
                           std::function<void()> quit)
-        : SettingsDialog(drawer, std::move(config_path)), quit_(std::move(quit)) {}
+        : SettingsDialog(drawer, std::move(config_path)), quit_(std::move(quit)) {
+        SetExtraPanes(1);
+    }
 
 protected:
+    static constexpr int kQuitPane = kPaneCount;
+
+    bool OnGamepadBack() override {
+        if (!confirm_) return false;
+        confirm_ = false;
+        focus_button_ = true;
+        return true;
+    }
+
     void OnDraw(ImGuiIO& io) override {
         SettingsDialog::OnDraw(io);
 
@@ -1296,23 +1410,43 @@ protected:
                                        viewport->WorkPos.y + 8.0f * scale),
                                 ImGuiCond_Always, ImVec2(1.0f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.85f);
+        // Not focused as it appears: it opens with the settings dialog, and the
+        // gamepad's cursor must start there, not on "Quit game".
         if (!ImGui::Begin("Quit##daytona", nullptr,
                           ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
                               ImGuiWindowFlags_AlwaysAutoResize |
-                              ImGuiWindowFlags_NoSavedSettings)) {
+                              ImGuiWindowFlags_NoSavedSettings |
+                              ImGuiWindowFlags_NoFocusOnAppearing)) {
             ImGui::End();
             if (font) ImGui::PopFont();
             return;
         }
         if (!font) ImGui::SetWindowFontScale(scale);
+        if (ImGui::IsWindowFocused()) MarkPaneFocused(kQuitPane);
+        // The cursor goes to this window's button when LB / RB came round to
+        // it, and follows the confirm step when that was reached with the pad.
+        bool focus = TakePaneFocusRequest(kQuitPane);
+        if (focus_button_) {
+            focus_button_ = false;
+            focus = focus || io.NavVisible;
+        }
         if (!confirm_) {
-            if (ImGui::Button("Quit game")) confirm_ = true;
-            ImGui::TextDisabled("Pad: hold Start+Back for 3 s");
+            if (ImGui::Button("Quit game")) {
+                confirm_ = true;
+                focus_button_ = true;
+            }
+            if (focus) FocusLastItem();
+            ImGui::TextDisabled("Pad: LB / RB come round to this button,");
+            ImGui::TextDisabled("or hold Start+Back for 3 s");
         } else {
             ImGui::TextUnformatted("Quit Daytona USA?");
             if (ImGui::Button("Quit")) quit_();
             ImGui::SameLine();
-            if (ImGui::Button("Cancel")) confirm_ = false;
+            if (ImGui::Button("Cancel")) {
+                confirm_ = false;
+                focus_button_ = true;
+            }
+            if (focus) FocusLastItem();   // on Cancel: a second A must not quit
         }
         ImGui::End();
         if (font) ImGui::PopFont();
@@ -1321,13 +1455,14 @@ protected:
 private:
     std::function<void()> quit_;
     bool confirm_ = false;
+    bool focus_button_ = false;   // the window's buttons changed: the cursor follows
 };
 
 }  // namespace
 
 REXCVAR_DEFINE_BOOL(update, false, "Daytona",
                     "Open the set-up window on its Updates page and check GitHub for a newer release at once "
-                    "(Windows)");
+                    "(Windows also downloads and installs it; Linux and macOS open its page)");
 // DAYTONA_VERSION is a bare 1.2.3 on the command line; the updater wants it as a string.
 #define DAYTONA_UPDATE_STR2(x) #x
 #define DAYTONA_UPDATE_STR(x) DAYTONA_UPDATE_STR2(x)
@@ -1392,6 +1527,7 @@ public:
         // flight, so after these two calls nothing can touch them again.
         dt_plume::SetOverlayPreDraw(nullptr);
         dt_plume::SetImGuiDrawer(nullptr);
+        g_pad_claim_drawer.store(nullptr);
         rex::ui::UnregisterBind("bind_settings");
     }
 
@@ -1595,6 +1731,30 @@ protected:
     void OnPreSetup(rex::RuntimeConfig& config) override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPreSetup);
 
+        // Keep the newest 20 logs (see PruneOldLogs). Here, because this run's
+        // own log is open by now and counts as the newest. Only in the folder
+        // the game names its logs in itself: with an explicit --log_file the
+        // player chose the place, and nothing there is touched.
+        // DT_KEEP_LOGS=<n> keeps another number; 0 keeps them all.
+        {
+            int keep = 20;
+            if (const char* v = std::getenv("DT_KEEP_LOGS"); v && *v) keep = std::atoi(v);
+            const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+            std::filesystem::path logs_dir;
+            if (g_log_file_from_data_root) {
+                logs_dir = data_root / "logs";
+            } else if (rex::cvar::GetFlagByName("log_file").empty()) {
+                logs_dir = rex::filesystem::GetExecutableFolder() / "logs";
+            }
+            if (!logs_dir.empty() && keep > 0) {
+                if (const int removed = PruneOldLogs(logs_dir, keep); removed > 0) {
+                    REXLOG_WARN("logs: removed {} old log file(s) from {}; the newest {} are kept "
+                                "(DT_KEEP_LOGS=0 keeps them all)",
+                                removed, rex::path_to_utf8(logs_dir), keep);
+                }
+            }
+        }
+
         // By-name set: this cvar's storage moved into the rexgpu-xenos plugin
         // DLL with the SDK's v0.9 GPU split, so the link-time REXCVAR_SET
         // macro can no longer reach it. The v0.9 deferred-registration cvar
@@ -1793,12 +1953,13 @@ protected:
         });
     }
 
-#ifdef _WIN32
-    // The Start+Select chord on Windows: open/close the settings overlay, and
-    // quit when it is held for kChordQuitHold.
+    // The Start+Select chord: open/close the settings overlay, and quit when
+    // it is held for kChordQuitHold. On every system since v1.2.3; before that
+    // an SDL event watch in OnPostSetup did it on Linux and macOS, which read
+    // pad events only, so the keyboard's Start and Back keys made no chord
+    // there while the input system still held them back from the game.
     //
-    // Everywhere else the SDL event watch in OnPostSetup does this. On Windows
-    // it cannot: daytona.exe and rexruntime.dll each link their own static
+    // On Windows a watch cannot do it: daytona.exe and rexruntime.dll each link their own static
     // copy of SDL3 (the exe imports no SDL_ symbol from the DLL), the window
     // and the pads live in the DLL's copy, and a watch registered from here
     // lands on the exe's copy, which never sees an event. v1.1.8 to v1.1.10
@@ -1815,6 +1976,10 @@ protected:
     //  - the keyboard/mouse driver hands out its mouse movement once per read,
     //    so with mnk_mouse_capture on a read from here would eat movement meant
     //    for the game. The chord is not read then; F4 still works.
+    //
+    // The RAW state is read (GetRawState): while the overlay is open it has
+    // the gamepads and the game reads an untouched pad, but the chord must
+    // still close it and the 3 s hold must still quit.
     void PollPadChord() {
         using clock = std::chrono::steady_clock;
         constexpr auto kChordPoll = std::chrono::milliseconds(50);
@@ -1834,7 +1999,7 @@ protected:
         for (uint32_t user = 0; user < 4 && !down; ++user) {
             rex::input::X_INPUT_STATE state = {};
             // 0 is X_ERROR_SUCCESS; the macro itself only expands inside rex::.
-            if (input->GetState(user, &state) != 0) continue;
+            if (input->GetRawState(user, &state) != 0) continue;
             const uint16_t buttons = state.gamepad.buttons;
             // Once, for a log that has to say how far a press got (#12).
             if (buttons != 0 && !chord_button_seen_) {
@@ -1864,7 +2029,6 @@ protected:
             RequestQuit("Start+Back held");
         }
     }
-#endif
 
     void OnPostSetup() override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPostSetup);
@@ -1876,13 +2040,15 @@ protected:
         rex::ui::SetSettingsOverlayHiddenCvars(&OverlayHidesCvar);
         rex::ui::SetSettingsOverlayAdvancedCvars(&OverlayCvarIsAdvanced);
         rex::ui::SetSettingsOverlayCvarLabels(&OverlayCvarLabel);
+        rex::ui::SetSettingsOverlayKeybindSharing(&OverlayKeybindsMayShare);
         rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
         // "Reset all to defaults" also resets the rows that are not SDK cvars
-        // (frame rate, aspect ratio, internal resolution), to what a new
+        // (frame rate, aspect ratio, HUD position, internal resolution), to what a new
         // daytona.ini has.
         rex::ui::SetSettingsOverlayResetHandler([] {
             const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
             g_ini_picked = NativeIniSettings{};
+            dt_aspect::SetHudPosition(g_ini_picked.hud);
             // The frame rate applies at once, as when it is picked in its row.
             if (rate_changed) dt_fps_blend::Set(g_ini_picked.rate);
         });
@@ -1957,6 +2123,24 @@ protected:
             // counts requests; parity decides open vs close, so a double-press
             // between two presents nets out instead of desyncing.
             fullscreen_saved_ = rex::cvar::GetFlagByName("fullscreen");
+            // While the settings dialog is up it is navigated with the gamepad
+            // (the drawer feeds the pads to ImGui), so the game must not see
+            // them: its gamepad drivers answer "untouched" for as long as the
+            // drawer says a dialog has the pads. The keyboard driver is not
+            // asked, so the keyboard plays on as before. (The SDK does this
+            // itself for a drawer of its own; this one is the app's.)
+            if (rex::Runtime* rt = runtime()) {
+                if (auto* input = static_cast<rex::input::InputSystem*>(rt->input_system())) {
+                    g_pad_claim_drawer.store(overlay_imgui_.get());
+                    input->SetGamepadsClaimedCallback([] {
+                        const rex::ui::ImGuiDrawer* drawer = g_pad_claim_drawer.load();
+                        return drawer != nullptr && drawer->HasGamepadNavigation();
+                    });
+                }
+            }
+            // The chord is read by PollPadChord, from this overlay's pre-draw hook.
+            ReserveSettingsChord();
+            chord_polled_ = true;
             dt_plume::SetOverlayPreDraw([this] {
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
@@ -1970,11 +2154,9 @@ protected:
                     SaveDaytonaIniKey(overlay_config_path_, "display", "fullscreen",
                                       fullscreen_saved_);
                 }
-#ifdef _WIN32
                 // Before the toggle count is read below, so a chord press
                 // opens the dialog on this same present.
                 PollPadChord();
-#endif
                 // (Until 2026-12-07 this hook also stamped overlay_scale onto
                 // the settings dialog's child windows, because the SDK set it
                 // on the outer window only. The dialog now pushes the overlay
@@ -2001,6 +2183,14 @@ protected:
                         [this] { RequestQuit("overlay button"); });
                     overlay_settings_->SetSaveHandler(
                         [path = overlay_config_path_] { SaveDaytonaIni(path); });
+                    // B on a gamepad, with nothing left to back out of: one
+                    // more toggle request, taken at the next present like F4's.
+                    overlay_settings_->SetCloseHandler([this] {
+                        const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
+                        REXLOG_WARN("overlay: closed from the gamepad (B) ({} pending for the "
+                                    "next present)",
+                                    pending);
+                    });
                 }
             });
             rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
@@ -2024,16 +2214,22 @@ protected:
         // An event watch, not a hook: watches see events without eating them,
         // so the guest still gets Start and Select as normal buttons.
         //
-        // Holding the chord for kQuitHoldMs quits (GitHub issue #5): the
-        // overlay has no gamepad navigation, so a pad cannot press its "Quit
-        // game" button. A one-shot SDL timer measures the hold, because no
+        // Holding the chord for kQuitHoldMs quits (GitHub issue #5), from
+        // before the overlay could be navigated with a pad and kept as the
+        // way out that needs no menu. A one-shot SDL timer measures the hold, because no
         // event arrives while two buttons are simply held; releasing either
         // button (or losing the pad) cancels it.
         //
         // Not on Windows: there this file's SDL is a second copy that never
         // sees an event, so the watch would be dead code and its log lines
         // would never print. PollPadChord() does the job instead.
+        //
+        // Since v1.2.3 the watch only acts on the chord when the SDK owns the
+        // overlay (--gpu_plugin=xenos): with this port's own overlay
+        // PollPadChord reads it, as on Windows, and the watch is left with
+        // its log lines.
 #ifndef _WIN32
+        if (!chord_polled_) ReserveSettingsChord();
         SDL_AddEventWatch(
             [](void* userdata, SDL_Event* e) -> bool {
                 static constexpr Uint32 kQuitHoldMs = 3000;
@@ -2097,6 +2293,7 @@ protected:
                         REXLOG_WARN("input: first Back (Select) press seen on a pad");
                     }
                 }
+                if (static_cast<DaytonaApp*>(userdata)->chord_polled_) return true;
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
                 if (start_down && back_down) {
@@ -2140,6 +2337,34 @@ protected:
 #endif
 
         ArmQuitAfter();
+    }
+
+    // Start+Back belongs to the settings overlay, so the game must not act on a
+    // Start or a Back that turns out to be half of it (seen: Back, a frame or two
+    // ahead of Start, took the Main Menu back to the title screen). The SDK's
+    // input system holds those two buttons back from the game for 58 ms: when
+    // the other one follows within that time the game never hears of the
+    // press, and a lone Start (pause) or Back reaches it that much later, which at
+    // the game's 60 pad reads a second is four reads (67 ms). Every other button,
+    // the sticks and the triggers go through at once. See InputSystem::ReserveChord.
+    void ReserveSettingsChord() {
+        auto hold_back = std::chrono::milliseconds(58);
+        // DT_CHORD_HOLD_BACK=<ms> (test runs): another time; 0 is the game as it was before.
+        if (const char* v = std::getenv("DT_CHORD_HOLD_BACK"); v && *v) {
+            hold_back = std::chrono::milliseconds(std::clamp(std::atoi(v), 0, 500));
+        }
+        rex::Runtime* rt = runtime();
+        auto* input = rt ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
+        if (input == nullptr) return;
+        if (hold_back.count() == 0) {
+            REXLOG_WARN("input: DT_CHORD_HOLD_BACK=0 -- Start and Back reach the game at once, also "
+                        "when they are pressed together for the settings overlay");
+            return;
+        }
+        input->ReserveChord(rex::input::X_INPUT_GAMEPAD_START | rex::input::X_INPUT_GAMEPAD_BACK,
+                            hold_back);
+        REXLOG_WARN("input: Start+Back is kept for the settings overlay; a lone Start or Back reaches "
+                    "the game {} ms later", hold_back.count());
     }
 
     // DT_QUIT_AFTER=<seconds>: quit through RequestQuit after that long, counted
@@ -2295,7 +2520,6 @@ private:
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
     std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
     std::atomic<int> overlay_toggle_requests_{0};
-#ifdef _WIN32
     // PollPadChord's state. Only touched from the overlay's pre-draw hook,
     // which more than one thread runs over a session but never two at once
     // (the same assumption the dialog list above rests on).
@@ -2304,7 +2528,9 @@ private:
     bool chord_down_ = false;
     bool chord_quit_sent_ = false;
     bool chord_button_seen_ = false;
-#endif
+    // Set once in OnPostSetup when this port's own overlay (and so
+    // PollPadChord) is in use; read by the SDL event watch.
+    bool chord_polled_ = false;
     std::filesystem::path overlay_config_path_;
     std::string fullscreen_saved_;   // the fullscreen cvar as daytona.ini last had it from this run
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;

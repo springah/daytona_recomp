@@ -21,4 +21,11 @@ void SetWindowSize(uint32_t width, uint32_t height);
 // are both sized from it once.
 float Wanted();
 
+// daytona.ini's [Graphics] hud_position: "centre" (the default: with a wide picture the whole
+// HUD stays in a 16:9 block in the middle) or "edges" (in a race, lap and lap times go to the
+// left edge of the wide screen and position, traffic radar and course map to the right edge;
+// menus and everything else stay as they are). Takes effect at once; does nothing at 16:9.
+void SetHudPosition(std::string_view value);
+bool HudAtEdges();
+
 }  // namespace dt_aspect

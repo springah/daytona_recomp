@@ -16,7 +16,7 @@ THE FILE AND ITS FOLDER
       daytona-data/game/         your game, unpacked
       daytona-data/daytona.ini   settings
       daytona-data/saves/        records and saved settings
-      daytona-data/logs/         a log of every run
+      daytona-data/logs/         a log of every run (the newest 20 are kept)
   Keep the AppImage and that folder together, on the internal drive or an SD
   card. A new version is a new AppImage in the same place; the folder stays.
 
@@ -73,10 +73,15 @@ SETTINGS
   Or edit daytona-data/daytona.ini by hand, then restart; each key has a
   comment. internal_resolution_scale under [Graphics] draws the game above
   720p; aspect_ratio is the picture's shape (16:9 as on the console, or auto
-  / 21:9 / 32:9 for a wide screen); refresh_rate under [Display] is pictures
+  / 21:9 / 32:9 for a wide screen); hud_position = edges puts the race HUD's
+  lap, position, radar and map at the edges of a wide picture (centre, the
+  default, keeps them in the middle); refresh_rate under [Display] is pictures
   per second (60, display, or a number) with the game's speed unchanged.
 
 OTHER SWITCHES
+  --update               open the set-up window and ask GitHub whether a newer
+                         release exists (nothing is downloaded: a new version
+                         is a new AppImage that you put in this one's place)
   --data_root=<folder>   keep the game, settings, saves and logs there instead
   --readme               print this text
   --notices              print the third-party licences

@@ -49,9 +49,11 @@ macOS AND STEAM DECK / LINUX
   The sections above are written for the Windows zip; the other bundles work
   the same way with these differences:
   - The set-up window opens on these systems too, with less in it: there are
-    no file dialogs, archives are not opened and there is no "Check for
-    updates". Type or paste the path of your package (or of a folder it was
-    unpacked to) into its box and press Install.
+    no file dialogs and archives are not opened. Type or paste the path of
+    your package (or of a folder it was unpacked to) into its box and press
+    Install. "Check for updates" only says whether a newer release exists
+    and opens its page in your browser; you put the new download in place
+    yourself.
   - macOS: the bundle is Daytona.app. The game is kept INSIDE the app, in
     Contents/MacOS/assets: the set-up window's Install puts it there. By
     hand: right-click Daytona.app -> Show Package Contents, and put assets/
@@ -119,7 +121,10 @@ SETTINGS AND LOGS
   the middle; the menus' bars and panels run on to the screen's edges). auto
   takes the shape of the window, or of the monitor when fullscreen. Add the
   line "aspect_ratio = auto" if your daytona.ini is from an older version
-  and does not have it. On Windows, vsync = true under [Display] shows the
+  and does not have it. hud_position = edges under [Graphics] (or "HUD
+  position" in the F4 settings) puts the race HUD's lap and lap times at the
+  left edge of a wide picture and position, traffic radar and course map at
+  the right edge; centre, the default, keeps them in the middle. vsync = true under [Display] shows the
   picture without tearing; it does not slow the game. Leave game_resolution at 1280x720 - it is the video mode the
   game is told it has, not the window size and not how sharply it is drawn.
   refresh_rate under [Display] is how many pictures a second are drawn:
@@ -132,9 +137,10 @@ SETTINGS AND LOGS
 
   Logs are written to logs/daytona_NNN.log next to the executable. If the
   game fails to start, that file is the first thing to look at, and the most
-  useful thing to attach to a bug report.
+  useful thing to attach to a bug report. Every run writes a new one and the
+  game keeps the newest 20; older ones are deleted at the next start.
 
-UPDATES (Windows)
+UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   Start "daytona.exe --update" (a shortcut with --update at the end of its
   target, or from a command prompt), or press "Check for updates" in the
   set-up window. The Updates page asks GitHub for the newest release and,

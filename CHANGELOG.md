@@ -6,6 +6,199 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.3 — 2026-12-10
+
+All three systems. The F4 settings work with a controller alone, the race HUD can sit at the edges of a
+wide screen, the HUD's moving parts follow the frame-rate setting, Steam Deck / Linux and macOS get the
+update check, Steam Deck / Linux get a tear-free picture, and old logs are cleaned up.
+
+- **The F4 settings can be used with a controller alone.** Start+Back opened the settings on a pad, but
+  nothing in them could be moved or changed with it. Now, while the settings are open: the D-pad or the left
+  stick moves the cursor between rows (and through the category list, where the settings shown follow the
+  cursor); A ticks a box, opens a drop-down, picks an entry in it or presses a button; B closes a drop-down
+  or steps out of a text box, and with nothing left to back out of it closes the settings; LB / RB step from
+  pane to pane: categories, settings, the bottom buttons ("Save to config", "Reset all to defaults"), "Quit
+  game". Right on a category goes to its settings. The cursor starts on the first setting, and a line at the
+  bottom names the buttons when a pad is connected. "Quit game" asks first, with the cursor on Cancel, and B
+  takes the question back. Every row of the simple view can be reached and changed this way except two
+  kinds: a key is still bound from the keyboard (A on "Rebind" starts it, B gives up), and a number box
+  (Monitor, the stick ramp) is changed with its - and + buttons, not typed. While the settings are open the
+  game reads an untouched pad, so nothing moves underneath, and a button that is still held as they close
+  (the B that closed them) is not passed to the game either. The keyboard and the mouse work on the settings
+  as before, the keyboard still reaches the game while they are open, and Start+Back still opens and closes
+  them and still quits when held for 3 s. SDK: the settings dialog asks the overlay drawer for gamepad
+  navigation (the mechanism the set-up window already used), now in a gamepad-only form
+  (`WantsKeyboardNavigation`, `GamepadStickMovesCursor`, `ImGuiDrawer::HasGamepadNavigation`); the gamepad
+  drivers go quiet for the title while a dialog has the pads (`InputSystem::SetGamepadsClaimedCallback`; the
+  XInput driver did not have this rule at all); `InputSystem::GetRawState` reads the pads regardless, for
+  the Start+Back chord; `SettingsDialog::SetCloseHandler` and a pane round that an app's own windows can
+  join. Any other app on this SDK gets the same navigation in its settings overlay.
+  Checked on Windows with a new test switch, `REX_PAD_SCRIPT="54:Down 57:A 60:Start+Back 72:LDown"`: buttons
+  and the left stick of a pad that is not there, held at those seconds, added where a real pad is read (the
+  SDL input driver, behind the same rule that hides a real pad from the game, and the drawer's navigation).
+  It types into no window. From window captures: with the settings open over the Main Menu the cursor went
+  down the rows by D-pad and by stick, VSync was unticked, the Frame rate drop-down was opened and "Match the
+  display" picked (the frame rate changed at once), the cursor went through the category list and across to
+  a category's settings, LB / RB went round all four panes, "Quit game" asked and B took it back, B closed
+  the settings, and in every capture the Main Menu's highlight was still on ARCADE; with the settings closed
+  the next push of the stick moved it to EXTRAS and the next Down to MULTIPLAYER. In a second run Start+Back
+  opened and closed the settings over the Main Menu, a Down in between moved only the settings' cursor, and
+  the chord held with the settings open quit after 3 s. On the Linux build, run in WSL with the settings opened at
+  the start and the same scripted pad, pictures of the window showed the cursor going down the rows, the
+  Frame rate drop-down opened and closed, B closing the settings, the Main Menu's highlight on ARCADE all
+  the while, and the next Down moving it to EXTRAS. **Not checked:** a real controller in the hand
+  (every press above was scripted; a Steam Deck and a Mac ran the scripted presses too, see the last
+  entry of this section); the XInput input backend (`input_backend = xinput`); a steering wheel's buttons (they do not
+  move the cursor); "Show advanced settings". Known, and older than this change: the Start+Back press that
+  OPENS the settings could reach the game first (in one of three runs Back took the Main Menu back to
+  the title screen); that is the "Start+Back no longer reaches the game" entry below.
+- **The moving parts of the HUD follow the frame-rate setting.** With `refresh_rate` above 60 the cars on the
+  traffic radar, the course-map markers and the rev marker are now placed between game steps like the 3D
+  scene, without a switch: what `DT_HUD_BLEND=1` did in v1.1.13 is on whenever the frame-rate mode is on and
+  off when it is off (also when the setting is changed in the F4 settings while the game runs).
+  `DT_HUD_BLEND=0` turns it off alone. Nothing else about it changed. Checked on Windows in one unattended
+  race at `refresh_rate = display` (100 pictures a second) with no switch set: the log's `hud-blend:` lines
+  counted 741 to 6,099 positions moved per 1,000 pictures once the race was on, and the HUD was whole in a
+  capture; with `DT_HUD_BLEND=0`, and at 60, the log has no such line, and the lines start when the frame
+  rate is switched to the display's in the F4 settings. **Not checked:** by eye, moving (it never has been);
+  Linux / Steam Deck and macOS.
+- **"Check for updates" on Steam Deck / Linux and macOS.** The set-up window's button and `--update` were
+  Windows-only. On the other two systems they now do the check alone: GitHub is asked for the newest release
+  (the same request as on Windows), and when one is newer the page says "vX is available (this is vY)", what
+  to do with it (Linux: put the new AppImage where the old one is; macOS: get the new app), the release
+  page's address, and has a button that opens that page in the browser (`xdg-open`, `open`). Nothing is
+  downloaded or installed there, and the network is still only contacted when the player asks. No library was
+  added: the request is made by running the system's own `curl` as a child process (no shell, 20 s at most,
+  and without this program's own folder in `LD_LIBRARY_PATH`, which the AppImage's start script puts there),
+  and the page says so plainly when `curl` is missing or there is no answer. `src/update/self_update.cpp` is
+  the file shared with the sibling ports; only this port's copy was changed. Checked: the Linux build
+  compiles in WSL (the v1.2.2 clone with every changed file copied in), and run there with `--update` and an
+  empty data folder the log said "You are up to date (v1.2.2; the newest release is v1.2.2)" from the real
+  GitHub; against a stand-in server on 127.0.0.1 (`RECOMP_UPDATE_TEST_URL`) that names a v9.9.9 it said
+  "v9.9.9 is available (this is v1.2.2)", the page was captured, and with a stand-in `xdg-open` on the PATH
+  and a new test switch, `DT_UPDATE_OPEN_PAGE=1` (as if the button was pressed), that stand-in was handed the
+  release page's address; with no `xdg-open` the page said it could not open a browser; with no `curl` on the
+  PATH it said "this system has no curl program to ask GitHub with"; with nothing listening it said the
+  request timed out. On Windows the Updates page still answers as before. **Not checked:** a Steam Deck (Game
+  Mode has no browser to come up; the address is shown for that), the AppImage itself, macOS (not built, not
+  run), the button pressed by hand, and a real newer release (v1.2.2 is the newest).
+- **The race HUD can sit at the edges of a wide screen.** New setting `[Graphics] hud_position = centre |
+  edges` (default `centre`: no change), also a "HUD position" row in the F4 settings' Display rows, where it
+  takes effect at once. With `edges` and a picture wider than 16:9, in a race: LAP with its "1/8" and the
+  list of lap times sit at the left edge of the screen; POSITION with its "40/40", the traffic radar and the
+  course map sit at the right edge, each as far from its edge as on a 16:9 screen; the timer, the rev counter,
+  the speed, the countdown and banners such as ROLLING START stay in the middle. Menus, the title screen, the
+  pause box and the results are not touched. How the race HUD is told apart: the game's HD 2D is made of
+  animation layers that carry the designer's names (`p_txt_lap_c`, `p_order_now_10_c`, `game_window_frame`,
+  `rolling_go` ...), each digit, label and frame is placed at or drawn by one such layer, and the side is
+  decided per layer by name, so a number's digits and its label move together and a banner that slides
+  across the screen is one layer and never moves; and only while the POSITION label's layer exists, because
+  the circuit select reuses one of the names. The course map and the radar's cars are polygons drawn through
+  the arcade's second view window, whose projection is moved by the same distance; the main view is left
+  alone. Details in `src/dt_aspect.cpp`. Checked on Windows from window captures at 2560x1080 (21:9) with
+  the autopilot: a race in `centre` and in `edges` (the side groups 320 px further out, the middle ones and
+  the 3D scene where they were), ROLLING START and the countdown, the Main Menu (the same in both but for
+  its moving background), the circuit select, the pause box over a race (same place in both), RESULTS and
+  GAME OVER after the time ran out (the same in both); the key read from `daytona.ini` and written back by
+  "Save to config"'s code path (`DT_SAVE_INI=1`); a race with `refresh_rate = display`; and at 32:9 (`DT_ASPECT=32:9` in a 3840x1080 window: the groups 960 px further out, nothing off the screen or
+  on top of anything else). **Not checked:** by eye while playing; a race past lap 1 (the lap-time list has
+  one row here, and a row a lap is expected); time attack, multiplayer and mirror mode; Linux / Steam Deck
+  and macOS (same code, compiled for Linux in WSL only). Seen while checking, older than this change and
+  not fixed: the radar's dark panel and its cars are drawn BEHIND scenery that is near the camera (in
+  `centre` too), and at the right edge a wall or a railing is near more often, so the panel is hidden more
+  often there; at 32:9 a block of sky was missing in the top left corner of one capture.
+- **Start+Back no longer reaches the game.** Pressing the chord that opens the F4 settings could let the game
+  see Start or Back first (Back, a frame or two ahead of Start, took the Main Menu back to the title
+  screen). The two buttons are now held back from the game for 58 ms: when the other one follows within that
+  time the game never hears of the press, until both are let go; a lone Start (pause) or Back reaches the
+  game that much later, which at its 60 pad reads a second is four reads; a tap shorter than that is passed
+  on when it ends, as long as it was. Every other button, the sticks and the triggers are untouched, and a
+  button that was already passed on when the other arrives stays passed on. SDK:
+  `InputSystem::ReserveChord(buttons, hold_back)`, general, off unless an app asks; it also keeps the packet
+  number moving when what the title sees changes. Checked on Windows with the scripted pad
+  (`REX_PAD_SCRIPT="58:Back:300 58.034:Start:266 66:Start:300 66.034:Back:266 74:Down"`, Back 34 ms ahead
+  of Start and then the other way round) over the Main Menu: the settings opened and closed, the highlight
+  stayed on ARCADE, and the Down after it moved it to EXTRAS; the same run with the hold-back off (new test
+  switch `DT_CHORD_HOLD_BACK=0`) ended on the title screen, as before. A lone scripted Start in a race
+  paused it and the log gave "reaches the title 66.3 ms (4 reads) after it was first read"; a 30 ms tap
+  paused it too; a lone Back on the Main Menu went back as it should (67.7 ms). A review of
+  this change then found a hole in it, closed before any release: the settings opening takes the gamepads
+  away from the game, the game's next read saw "nothing held", and a button that was still being held back
+  at that moment was passed on as a short tap (about one press in three by the reviewer's reckoning, and
+  nearly always on Linux and macOS). Now a button that is being held back when a dialog takes the gamepads
+  is kept, never a tap. Two more things from the same review: the chord is now read the same way on every
+  system (`PollPadChord`, through the SDK's input system, where Linux and macOS used an SDL event watch
+  that saw gamepad events only), so the keyboard's Start and Back keys (Return and Tab) open the settings
+  there too instead of being held back for nothing; and in the SDK's gamepad drivers a button "still held
+  when the pad comes back" is hidden only after a dialog had claimed the gamepads, where the first version
+  did it on every change of the per-thread active answer, which would have hidden every button from a
+  message box that polls the pad in turns with the title (other apps on this SDK, and this one with
+  `--gpu_plugin=xenos`). Checked after those fixes: on Windows three runs of eight scripted chords each
+  (17, 34 and 50 ms apart in both orders, and both at once), opening and closing the settings over the
+  Main Menu: 24 chords, the log has no tap and no Start or Back passed on, the highlight stayed on ARCADE
+  and the Down after them moved it to EXTRAS. On the Linux build in WSL: four scripted pad chords and two
+  keyboard chords (Return+Tab) opened and closed the settings, the highlight stayed on ARCADE and the Down
+  after them moved it to EXTRAS. **Not checked:** a real controller in the hand, and whether 58 ms covers
+  every hand (a chord pressed more than 58 ms apart still lets the first button through, as before); a
+  message box in another app on this SDK. A Steam Deck and a Mac ran the scripted chords afterwards (last
+  entry of this section).
+- **`[Display] vsync` now applies on Steam Deck / Linux and macOS too.** On those systems (the Vulkan path)
+  the native renderer always presented in the mode that may tear, whatever the setting said; v1.1.11 made
+  the setting work on Windows only. With `vsync = true` (the default) it now asks for Vulkan's mailbox
+  present mode: the display shows the newest whole picture at each refresh, and nothing waits for the
+  display, so the game's speed is not tied to it. Where a display offers no mailbox mode (macOS through
+  MoltenVK has none) nothing changes yet and the present stays as it was: the other tear-free mode, FIFO,
+  waits for the display when the game gets ahead of it, which would slow the game on a display below
+  60 Hz, and that has not been measured on a Mac (`DT_PLUME_PRESENT=fifo`, a test switch, asks for it).
+  `vsync = false` is the old behaviour. The log's "swapchain ready" line now names the mode it
+  got. plume fork: `RenderSwapChainDesc::preferMailbox` and `RenderSwapChain::getPresentModeName()`, both
+  additions that change nothing for a caller that does not use them. Checked on the Vulkan path on Windows
+  (new test switch `DT_PLUME_BACKEND=vulkan`, an NVIDIA card, a 100 Hz monitor, in a window), with the
+  autopilot through the menus into a race: mailbox at `refresh_rate = 60` held 60.0 pictures a second;
+  mailbox and FIFO at `refresh_rate = display` both held
+  100.0 pictures and 60.0 game steps a second once the race was on; `vsync = false` still gets the
+  immediate mode. The Linux build, run in WSL (software Vulkan), got mailbox and held 60.0 pictures a
+  second, and immediate with `DT_PLUME_VSYNC=0`. The Direct3D path on Windows is unchanged (run again:
+  100.0 pictures, 60.0 game steps a second). A Steam Deck and a Mac were run afterwards (last entry of this
+  section). **Not checked:** FIFO on a display below 60 Hz, the case that keeps a Mac on the old mode;
+  fullscreen; whether
+  anything tore before on either system (a Deck's own compositor does not tear in either mode).
+- **All of the above, run on a Steam Deck and a Mac before release** (the working tree, not a release
+  build). Steam Deck (OLED, Gaming Mode, a test AppImage started through Steam, a copy of the data folder):
+  the log names the mailbox mode, a race at `refresh_rate = 60` and one at `display` (90.0 pictures, 60.0
+  game steps a second) with no error line; a scripted Start+Back opened the settings over the Main Menu, the
+  cursor went down to Frame rate, A opened its list ("Match the display (90 Hz)"), B closed the list and
+  then the settings, two more pad chords and a keyboard chord opened and closed them, the highlight stayed
+  on ARCADE in every picture and the log has no tap; `--update` showed "You are up to date (v1.2.2; the
+  newest release is v1.2.2)" in the set-up window; Steam's keyboard did not come up. Mac (M3 Max, 120 Hz,
+  the build tree's binary, log only: no picture can be taken there over ssh): it builds; by default the log
+  says the display offers no tear-free present that does not wait and stays on the immediate mode, as
+  v1.2.2; with `DT_PLUME_PRESENT=fifo` a race held 120.0 pictures and 60.0 game steps a second at
+  `display` and 60 at `60`; four scripted pad chords and two keyboard chords opened and closed the settings
+  by the log, with no tap and no Start or Back passed on; `--update` got the same answer from GitHub.
+  **Not checked on either:** a real controller in the hand, `hud_position = edges` (neither has a wide
+  screen), the HUD smoothing by eye, the "Open the release page" button, and on the Mac anything by eye.
+  Seen on the Deck: with the window at 1920x1080 on its 1280x800 screen the settings' text is small.
+- **Old logs are cleaned up** (asked for in issue 12). Every run writes a new `logs/daytona_NNN.log`, and
+  nothing ever removed one: the folder only grew (this project's own test folder had 283 of them, 100 MB).
+  At start, once this run's log is open, the game now keeps the newest 20 by number and deletes the older
+  ones, and says so in the log when it did. Only files named exactly `daytona_<number>.log` are touched,
+  and only in the folder the game names its logs in itself (beside the executable, or `logs/` in the data
+  folder); with `--log_file` nothing is deleted anywhere. `DT_KEEP_LOGS=<n>` keeps another number, `0`
+  keeps them all. Checked on Windows: 284 logs became 20 (numbers 265 to 284), three other files put in the
+  folder (`notes.txt`, `daytona_keep.log`, `other_001.log`) were still there, a run with `DT_KEEP_LOGS=0`
+  left 21, and the next run cut back to 20. On the Linux build in WSL with a data folder holding 30 made-up
+  logs: 20 left (12 to 31) and the text file beside them. **Not checked:** macOS, a Steam Deck.
+- **Two small things in the F4 settings.** The row `mnk_stick_ramp_ms` is now labelled "Steering key ramp
+  (ms)". The key rows for the accelerator, the brake and the stick's up and down no longer carry a conflict
+  mark: this port binds Up / W and Down / S to two controls each on purpose. SDK: an app can answer "may
+  these two binds share a key" (`SetSettingsOverlayKeybindSharing`), asked for a pair of binds, so every
+  other pair is still marked and still refused while rebinding; and the check now compares the keys of a
+  bind one by one, so a clash on one key of "2, Space" is found (before, only two identical lists were).
+  Checked on Windows from captures of the settings: no mark on those four rows and the new label; with
+  `--keybind_x=2` both "A button" (2, Space) and "X button" (2) carry the mark. **Not checked:** rebinding by
+  hand (the refusal while a key is being captured).
+
 ## v1.2.2 — 2026-12-10
 
 Keyboard controls, on all three systems.

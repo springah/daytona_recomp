@@ -133,6 +133,346 @@ float Wanted() {
 
 }  // namespace dt_aspect
 
+namespace {
+
+// dev: who called -- the return addresses up the guest's stack from the frame at `sp` (each
+// frame keeps its caller's return address at back chain - 8).
+std::string GuestCallers(uint32_t sp, const uint8_t* base, int depth_max) {
+    std::string trace;
+    for (int depth = 0; depth < depth_max && dt_guest_mem::Readable(sp, 4); ++depth) {
+        uint32_t be;
+        std::memcpy(&be, base + sp, 4);
+        const uint32_t up = std::byteswap(be);
+        if (up <= sp || !dt_guest_mem::Readable(up - 8, 8)) break;
+        std::memcpy(&be, base + up - 8, 4);
+        char text[12];
+        std::snprintf(text, sizeof text, " %08X", std::byteswap(be));
+        trace += text;
+        sp = up;
+    }
+    return trace;
+}
+
+}  // namespace
+
+// ── hud_position = edges ─────────────────────────────────────────────────────
+//
+// With a wide picture the conversion hook below keeps all 2D in a 16:9 block in the middle.
+// `[Graphics] hud_position = edges` moves the RACE HUD's side items out to the edges of the wide
+// screen: lap and lap times to the left edge, position, traffic radar and course map to the
+// right edge, each as far from its edge as on a 16:9 screen. Everything else stays where it is.
+//
+// What "the race HUD" is, from the game itself. Its HD 2D is made of animation layers with the
+// designer's names (class a2d::aet::Entity; each live one is registered under a number in the
+// map at 0x82557E8C and points at its layer record, whose first word is the name). The race HUD
+// is the set of layers named below, and nothing else in the game uses those names:
+//
+//   left    p_txt_lap_c, p_around_now_c / _slash_c / _max_c   LAP and "1/8"
+//           lap_time_N, p_lap_time_NN_lt, p_lap_NN_rt          the list of lap times
+//   right   p_txt_posi_c, p_order_*                            POSITION and "40/40"
+//           p_txt_traffic_c, game_window_frame                 the radar's label and frame
+//   middle  p_count_*, meter, p_speed*, rolling_go, and any other name: not moved
+//
+// An item is drawn one of two ways, and both end in sub_821E7B70, which puts one sprite on the
+// frame's draw list:
+//
+//   * an Entity draws itself (sub_821257F8; the rev counter, the radar's frame, banners):
+//     every sprite it queues belongs to that layer;
+//   * a digit, a label or a line of text is one of the 252 sprite slots that sub_821803E0
+//     walks (table 0x82B35E28, 68 bytes a slot, the slot being drawn at +17136); a slot names
+//     the Entity it is placed at in its first word.
+//
+// So the side is decided per LAYER, by name: a number's digits and its label are different
+// layers of the same group and move together, and a banner that slides across the screen is
+// one layer and never moves. The sprite is moved as it is queued, by adding the distance to
+// its own position (in the pixels of the mode it was authored for), which the game then
+// converts and draws as usual.
+//
+// The course map and the cars on the radar are not sprites: the game draws them as polygons
+// through the arcade's own "window" projection (sub_821AE090 builds its matrix). While the race
+// HUD is on screen that projection is moved right by the same distance.
+
+namespace {
+
+std::atomic<bool> g_hud_edges{false};
+const std::chrono::steady_clock::time_point g_program_start = std::chrono::steady_clock::now();
+
+enum class Side { kNone, kLeft, kRight };
+
+// `name` is `prefix`, one or two digits, `suffix`.
+bool IsNumbered(std::string_view name, std::string_view prefix, std::string_view suffix) {
+    if (name.size() < prefix.size() + 1 + suffix.size() || name.substr(0, prefix.size()) != prefix ||
+        name.substr(name.size() - suffix.size()) != suffix) {
+        return false;
+    }
+    const std::string_view digits = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+    return !digits.empty() && digits.size() <= 2 &&
+           std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+Side SideOfLayer(std::string_view name) {
+    static constexpr std::string_view kLeft[] = {"p_txt_lap_c", "p_around_now_c", "p_around_slash_c", "p_around_max_c"};
+    static constexpr std::string_view kRight[] = {"p_txt_posi_c",     "p_order_slash_c",  "p_order_now_01_c",
+                                                  "p_order_now_10_c", "p_order_max_01_c", "p_order_max_10_c",
+                                                  "p_txt_traffic_c",  "game_window_frame"};
+    for (std::string_view known : kLeft) {
+        if (name == known) return Side::kLeft;
+    }
+    for (std::string_view known : kRight) {
+        if (name == known) return Side::kRight;
+    }
+    // The list of lap times: one row a lap.
+    if (IsNumbered(name, "lap_time_", "") || IsNumbered(name, "p_lap_time_", "_lt") || IsNumbered(name, "p_lap_", "_rt")) {
+        return Side::kLeft;
+    }
+    return Side::kNone;
+}
+
+uint32_t LoadU32(const uint8_t* base, uint32_t ea) {
+    uint32_t v;
+    std::memcpy(&v, base + ea, 4);
+    return std::byteswap(v);
+}
+
+void StoreF32(uint8_t* base, uint32_t ea, float value) {
+    const uint32_t v = std::byteswap(std::bit_cast<uint32_t>(value));
+    std::memcpy(base + ea, &v, 4);
+}
+
+// The layer name of an Entity, or empty when `entity` is not one.
+std::string_view LayerName(const uint8_t* base, uint32_t entity) {
+    constexpr uint32_t kEntityVtable = 0x820009CC;   // a2d::aet::Entity
+    if (!dt_guest_mem::Readable(entity, 16) || LoadU32(base, entity) != kEntityVtable) return {};
+    const uint32_t layer = LoadU32(base, entity + 12);
+    if (!dt_guest_mem::Readable(layer, 4)) return {};
+    const uint32_t name = LoadU32(base, layer);
+    if (!dt_guest_mem::Readable(name, 32)) return {};
+    const char* text = reinterpret_cast<const char*>(base + name);
+    return std::string_view(text, strnlen(text, 32));
+}
+
+// The Entity registered under `key` (what the game's sub_82127408 answers), or 0.
+uint32_t EntityByKey(const uint8_t* base, uint32_t key) {
+    constexpr uint32_t kEntityMap = 0x82557E8C;   // std::map<number, Entity*>; its head node at +4
+    const uint32_t head = LoadU32(base, kEntityMap + 4);
+    if (!dt_guest_mem::Readable(head, 12)) return 0;
+    uint32_t node = LoadU32(base, head + 4);   // the root
+    for (int depth = 0; depth < 64 && node != head && dt_guest_mem::Readable(node, 20); ++depth) {
+        const uint32_t node_key = LoadU32(base, node + 12);
+        if (key == node_key) return LoadU32(base, node + 16);
+        node = LoadU32(base, node + (key < node_key ? 0 : 8));
+    }
+    return 0;
+}
+
+// "The race HUD is up": the layer of its POSITION label is registered. (Some of the names above
+// are used by other screens too: the circuit select has its own p_lap_NN_rt.) Looked up once a
+// picture; the registered layers are a few dozen.
+bool RaceHudUp(const uint8_t* base) {
+    static uint32_t picture = 0xFFFFFFFFu;   // only the thread that draws the 2D comes here
+    static bool up = false;
+    const uint32_t now = dt_fps_blend::FrameCount();
+    if (now == picture) return up;
+    picture = now;
+    up = false;
+    constexpr uint32_t kEntityMap = 0x82557E8C;
+    const uint32_t head = LoadU32(base, kEntityMap + 4);
+    if (!dt_guest_mem::Readable(head, 12)) return false;
+    // In key order, from the leftmost node: next = the right child's leftmost, else up until
+    // coming from a left child. (The node after the last is the head.)
+    uint32_t node = LoadU32(base, head);
+    for (int n = 0; n < 512 && node != head && dt_guest_mem::Readable(node, 20); ++n) {
+        if (LayerName(base, LoadU32(base, node + 16)) == "p_txt_posi_c") {
+            up = true;
+            break;
+        }
+        uint32_t right = LoadU32(base, node + 8);
+        if (right != head && dt_guest_mem::Readable(right, 20)) {
+            node = right;
+            for (uint32_t left = LoadU32(base, node); left != head && dt_guest_mem::Readable(left, 20);
+                 left = LoadU32(base, node)) {
+                node = left;
+            }
+        } else {
+            uint32_t parent = LoadU32(base, node + 4);
+            while (parent != head && dt_guest_mem::Readable(parent, 20) && LoadU32(base, parent + 8) == node) {
+                node = parent;
+                parent = LoadU32(base, node + 4);
+            }
+            node = parent;
+        }
+    }
+    return up;
+}
+
+// The mode the game runs in, its width in the mode table, and how far a side item moves, in
+// pixels of that mode: half of what the wide screen has more than the table's 16:9.
+constexpr uint32_t kModeTable = 0x82002420;    // 12 bytes a mode: width, height, wide flag
+constexpr uint32_t kModeRecord = 0x82500518;   // the running mode's record; its index first
+
+float EdgeDistance(const uint8_t* base, uint32_t* running_mode) {
+    const float aspect = dt_aspect::Wanted();
+    if (aspect <= 0.0f || !g_hud_edges.load(std::memory_order_relaxed)) return 0.0f;
+    const uint32_t mode = LoadU32(base, kModeRecord);
+    if (mode >= 16 || base[kModeTable + mode * 12 + 8] == 0) return 0.0f;
+    const uint32_t table_w = LoadU32(base, kModeTable + mode * 12);
+    const uint32_t table_h = LoadU32(base, kModeTable + mode * 12 + 4);
+    if (table_w == 0 || table_h == 0) return 0.0f;
+    const uint32_t wide_w = static_cast<uint32_t>(std::lround(static_cast<double>(table_h) * aspect / 2.0)) * 2;
+    if (wide_w <= table_w) return 0.0f;
+    if (running_mode) *running_mode = mode;
+    return (static_cast<float>(wide_w) - static_cast<float>(table_w)) * 0.5f;
+}
+
+// Which layer the sprites being queued belong to, on the thread that draws the 2D.
+thread_local Side t_entity_side = Side::kNone;   // inside an Entity's own draw
+thread_local uint32_t t_slot_table = 0;          // inside the walk over the sprite slots
+
+// When a right-hand HUD item was last queued (steady clock, ms): "the race HUD is on screen",
+// for the map and radar projection.
+std::atomic<int64_t> g_hud_seen_ms{0};
+
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+}  // namespace
+
+namespace dt_aspect {
+
+void SetHudPosition(std::string_view value) {
+    const bool edges = value == "edges" || value == "edge" || value == "Edges";
+    if (g_hud_edges.exchange(edges) != edges) {
+        REXLOG_WARN("aspect: hud_position = {} -- the race HUD's side items {}", edges ? "edges" : "centre",
+                    edges ? "go to the edges of a wide screen" : "stay in the 16:9 block in the middle");
+    }
+}
+
+bool HudAtEdges() {
+    return g_hud_edges.load();
+}
+
+}  // namespace dt_aspect
+
+// sub_821257F8(entity): an Entity draws itself (every registered one, once a frame).
+REX_HOOK_RAW(sub_821257F8) {
+    const Side before = t_entity_side;
+    t_entity_side = g_hud_edges.load(std::memory_order_relaxed) && RaceHudUp(base)
+                        ? SideOfLayer(LayerName(base, ctx.r3.u32))
+                        : Side::kNone;
+    __imp__sub_821257F8(ctx, base);
+    t_entity_side = before;
+}
+
+// sub_821803E0(table): draw the sprite slots.
+REX_HOOK_RAW(sub_821803E0) {
+    {
+        // DT_HUD_POSITION_AT=<seconds> (test runs): switch to `edges` that long after the program
+        // started, so one run shows the same race before and after.
+        static const char* at_env = std::getenv("DT_HUD_POSITION_AT");
+        static bool switched = false;
+        if (at_env && !switched &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - g_program_start).count() >= std::atof(at_env)) {
+            switched = true;
+            dt_aspect::SetHudPosition("edges");
+        }
+    }
+    const uint32_t before = t_slot_table;
+    t_slot_table = ctx.r3.u32;
+    __imp__sub_821803E0(ctx, base);
+    t_slot_table = before;
+}
+
+// sub_821E7B70(sprite, priority, layer, ...): put a sprite on the frame's draw list.
+REX_HOOK_RAW(sub_821E7B70) {
+    const uint32_t sprite = ctx.r3.u32;
+    Side side = t_entity_side;
+    if (side == Side::kNone && t_slot_table != 0 && g_hud_edges.load(std::memory_order_relaxed) && RaceHudUp(base) &&
+        dt_guest_mem::Readable(t_slot_table, 17140)) {
+        const uint32_t slot = LoadU32(base, t_slot_table + 17136);
+        if (slot < 252) {
+            const uint32_t entity = EntityByKey(base, LoadU32(base, t_slot_table + slot * 68));
+            if (entity != 0) side = SideOfLayer(LayerName(base, entity));
+        }
+    }
+    uint32_t running = 0;
+    const float distance = side == Side::kNone ? 0.0f : EdgeDistance(base, &running);
+    if (distance > 0.0f && dt_guest_mem::Readable(sprite, 252)) {
+        // Where each kind of sprite keeps its position and the mode it is authored for.
+        constexpr uint32_t kQuadVtable = 0x82076E04;   // x at +188, mode at +240
+        constexpr uint32_t kTextVtable = 0x82076E20;   // x at +108, mode at +164
+        const uint32_t vtable = LoadU32(base, sprite);
+        const uint32_t x_at = vtable == kQuadVtable ? 188u : vtable == kTextVtable ? 108u : 0u;
+        const uint32_t mode_at = vtable == kQuadVtable ? 240u : 164u;
+        if (x_at != 0) {
+            const uint32_t from = LoadU32(base, sprite + mode_at);
+            // In pixels of `from`: the conversion multiplies by width(running) / width(from).
+            float in_from = distance;
+            if (from < 16) {
+                const uint32_t from_w = LoadU32(base, kModeTable + from * 12);
+                const uint32_t run_w = LoadU32(base, kModeTable + running * 12);
+                if (from_w != 0 && run_w != 0) in_from = distance * static_cast<float>(from_w) / static_cast<float>(run_w);
+            }
+            const float x = std::bit_cast<float>(LoadU32(base, sprite + x_at));
+            StoreF32(base, sprite + x_at, x + (side == Side::kLeft ? -in_from : in_from));
+            if (side == Side::kRight) g_hud_seen_ms.store(NowMs(), std::memory_order_relaxed);
+            static std::atomic<bool> said{false};
+            if (!said.exchange(true)) {
+                REXLOG_WARN("aspect: hud_position = edges -- the race HUD's left items move {:.0f} px left and its right "
+                            "items {:.0f} px right (pixels of mode {})", distance, distance, running);
+            }
+        } else {
+            static std::atomic<bool> said{false};
+            if (!said.exchange(true)) {
+                REXLOG_WARN("aspect: hud_position = edges -- a HUD sprite of a kind not known here (vtable {:08X}) "
+                            "stays where it is", vtable);
+            }
+        }
+    }
+    __imp__sub_821E7B70(ctx, base);
+}
+
+// sub_821AE090(out matrix, view, window 0..3): the projection of one of the arcade's four 2D
+// "windows". In a race these draw the course map and the cars on the traffic radar. The matrix
+// is a perspective one: clip x = x * (float at +0) + z * (float at +8) and w = z, so the float at
+// +8 is where the window's middle is on the screen, in units of half the screen's width, plus
+// to the right. (dev: DT_HUD_EDGE_LOG=1 lists the first 40 matrices built.)
+REX_HOOK_RAW(sub_821AE090) {
+    const uint32_t out = ctx.r3.u32;
+    const uint32_t window = ctx.r5.u32;
+    __imp__sub_821AE090(ctx, base);
+    static const char* log_env = std::getenv("DT_HUD_EDGE_LOG");
+    static std::atomic<int> logged{0};
+    static std::atomic<uint32_t> last_key{0};
+    uint32_t running = 0;
+    const float distance = EdgeDistance(base, &running);
+    const bool hud_on = NowMs() - g_hud_seen_ms.load(std::memory_order_relaxed) < 250;
+    const uint32_t key = dt_guest_mem::Readable(out, 64)
+                             ? (window << 28) ^ (LoadU32(base, out + 8) >> 8) ^ (LoadU32(base, out + 24) << 4) ^ (hud_on ? 1u : 0u)
+                             : 0u;
+    if (log_env && logged.load() < 200 && key != 0 && last_key.exchange(key) != key) {
+        logged.fetch_add(1);
+        REXLOG_WARN("aspect: window projection {} m0={:.4f} m8={:.4f} m20={:.4f} m24={:.4f} hud_on={} distance={:.0f} from{}",
+                    window, std::bit_cast<float>(LoadU32(base, out)), std::bit_cast<float>(LoadU32(base, out + 8)),
+                    std::bit_cast<float>(LoadU32(base, out + 20)), std::bit_cast<float>(LoadU32(base, out + 24)), hud_on,
+                    distance, GuestCallers(ctx.r1.u32, base, 5));
+    }
+    // Window 0 is the main view (the 3D scene): never moved. dev: DT_HUD_EDGE_WINDOWS=<bit mask>.
+    static const uint32_t windows = [] {
+        const char* v = std::getenv("DT_HUD_EDGE_WINDOWS");
+        return v && *v ? static_cast<uint32_t>(std::strtoul(v, nullptr, 0)) : 0xEu;
+    }();
+    if (distance <= 0.0f || !hud_on || window > 3 || ((windows >> window) & 1u) == 0 || !dt_guest_mem::Readable(out, 64)) {
+        return;
+    }
+    const uint32_t table_w = LoadU32(base, kModeTable + running * 12);
+    const float wide_w = static_cast<float>(table_w) + 2.0f * distance;
+    // `distance` px to the right on a screen `wide_w` px wide, in units of half its width.
+    const float m8 = std::bit_cast<float>(LoadU32(base, out + 8));
+    StoreF32(base, out + 8, m8 + 2.0f * distance / wide_w);
+}
+
 // sub_82136AC0(out record, mode index): fill a display-mode record. Mode 16 means "the current
 // one" and copies the global record, which has been through here already.
 REX_HOOK_RAW(sub_82136AC0) {
@@ -226,19 +566,20 @@ REX_HOOK_RAW(sub_82136CA8) {
         // dev: DT_ASPECT_LOG=1 names each caller once, with the position it converted
         static const bool log = std::getenv("DT_ASPECT_LOG") != nullptr;
         static std::atomic<uint32_t> seen[32];
-        // dev: DT_ASPECT_LOG=<seconds> also lists 400 conversions in a row from that time on
+        // dev: DT_ASPECT_LOG=<seconds> also lists 1500 conversions in a row from that time on
         static const double burst_at = log ? std::atof(std::getenv("DT_ASPECT_LOG")) : 0.0;
         static const auto t0 = std::chrono::steady_clock::now();
         static std::atomic<int> burst{0};
-        if (log && burst_at > 1.0 && out && burst.load() < 400 &&
+        if (log && burst_at > 1.0 && out && burst.load() < 1500 &&
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() >= burst_at &&
             dt_guest_mem::Readable(in, 8) && dt_guest_mem::Readable(out, 8)) {
             auto f = [&](uint32_t ea) {
                 uint32_t v; std::memcpy(&v, base + ea, 4);
                 return std::bit_cast<float>(std::byteswap(v));
             };
-            REXLOG_WARN("aspect: #{} lr={:08X} {}->{} out=({:.1f},{:.1f}) in_ea={:08X} out_ea={:08X}",
-                        burst.fetch_add(1), lr, from, to, f(out), f(out + 4), in, out);
+            const std::string trace = GuestCallers(ctx.r1.u32, base, 9);
+            REXLOG_WARN("aspect: #{} lr={:08X} {}->{} in=({:.1f},{:.1f}) out=({:.1f},{:.1f}) in_ea={:08X} out_ea={:08X} from{}",
+                        burst.fetch_add(1), lr, from, to, f(in), f(in + 4), f(out), f(out + 4), in, out, trace);
         }
         if (log && out && dt_guest_mem::Readable(in, 8) && dt_guest_mem::Readable(out, 8)) {
             for (auto& s : seen) {
@@ -313,8 +654,9 @@ REX_HOOK_RAW(sub_82136CA8) {
         }
     }
     {
-        // dev, off by default: DT_HUD_BLEND=1 -- the 2D half of the frame-rate mode (refresh_rate
-        // above 60). The 3D scene is drawn part of the way between two game steps, but a 2D item
+        // The 2D half of the frame-rate mode (refresh_rate above 60): on whenever that mode is
+        // on, off with it; DT_HUD_BLEND=0 turns it off alone (until v1.2.2 it was a test switch,
+        // DT_HUD_BLEND=1). The 3D scene is drawn part of the way between two game steps, but a 2D item
         // that moves (the cars on the traffic radar, the markers on the course map, the rev
         // marker: about 20 small items in a race, DT_HUD_PROBE) still jumps once per step. Here
         // each 2D position is placed the same fraction of the way from where the item was a step
@@ -330,10 +672,12 @@ REX_HOOK_RAW(sub_82136CA8) {
         // line counts the pictures where an item was moved on that trust and the list had in fact
         // changed (a moving item may then have been drawn up to a step's movement off, for that
         // one picture). The sky's sprites (lr 821E7E90) are left alone: the mode moves the sky.
-        static const bool hud_blend = [] {
+        static const bool hud_blend_allowed = [] {
             const char* v = std::getenv("DT_HUD_BLEND");
-            return v != nullptr && *v == '1';
+            return v == nullptr || *v != '0';
         }();
+        // The setting can change while the game runs (the F4 overlay's Frame rate row).
+        const bool hud_blend = hud_blend_allowed && dt_fps_blend::Rate() > 60;
         const bool item = lr == 0x821E55F8 || lr == 0x821E4F88 || lr == 0x821E61F0;
         if (hud_blend && item && out != 0 && dt_guest_mem::Readable(out, 8)) {
             struct Item { uint32_t lr; float x, y; };

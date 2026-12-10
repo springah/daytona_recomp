@@ -987,9 +987,14 @@ void SetInternalResolutionScale(uint32_t scale) {
 // Off: the old behaviour, a present that may tear. Lowest latency, and the
 // right choice on a variable-refresh monitor.
 //
-// D3D12 only for now. On Vulkan plume's vsync is FIFO, which waits, and the
-// Deck's compositor does not tear in either mode; Metal is untested. Those two
-// keep presenting as they did.
+// On Vulkan (Linux, the Deck, and macOS through MoltenVK) the same idea is the
+// mailbox present mode: the display shows the newest whole image at each
+// refresh and neither present nor acquire waits for it. Where a surface has no
+// mailbox mode (MoltenVK has none) the present stays as it was, the immediate
+// mode: the other tear-free mode, FIFO, waits for the display when the game
+// gets ahead of it, which would slow this fixed-step game on a display below
+// 60 Hz, and that has not been measured on a Mac. DT_PLUME_PRESENT=fifo asks
+// for FIFO anywhere, to measure it.
 static std::atomic<bool> g_vsync_request{true};
 
 void SetVsync(bool on) {
@@ -1000,7 +1005,20 @@ static bool TearFreePresent() {
     static const bool on = [] {
         bool want = g_vsync_request.load();
         if (const char* v = std::getenv("DT_PLUME_VSYNC")) want = std::atoi(v) != 0;
-        return want && std::string_view(g_backend) == "D3D12";
+        return want;
+    }();
+    return on;
+}
+
+static bool OnD3D12() {
+    return std::string_view(g_backend) == "D3D12";
+}
+
+// Vulkan: mailbox when the surface has it, unless a test run asks for FIFO.
+static bool FifoAsked() {
+    static const bool on = [] {
+        const char* v = std::getenv("DT_PLUME_PRESENT");
+        return v != nullptr && std::string_view(v) == "fifo";
     }();
     return on;
 }
@@ -1100,8 +1118,13 @@ bool Init() {
                 g_gpuloop ? 1 : 0);
 
 #ifdef _WIN32
-    g_interface = plume::CreateD3D12Interface();
-    g_backend = "D3D12";
+    // DT_PLUME_BACKEND=vulkan: a test switch, to run the Vulkan path the Deck
+    // and the Mac use on a Windows PC. Not a setting.
+    const char* backend_opt = std::getenv("DT_PLUME_BACKEND");
+    if (backend_opt == nullptr || std::string_view(backend_opt) != "vulkan") {
+        g_interface = plume::CreateD3D12Interface();
+        g_backend = "D3D12";
+    }
 #endif
     if (g_interface == nullptr) {
         g_interface = plume::CreateVulkanInterface();
@@ -3935,9 +3958,19 @@ bool TrySwapchain(const char* reason) {
     // The fourth argument is plume's "present wait". Nothing here ever calls
     // wait(); on D3D12 its one other effect is that a vsync-enabled present uses
     // sync interval 0, which is the tear-free, no-wait present SetVsync wants.
+    // On Vulkan "present wait" is a different thing (an extension, and plume
+    // asserts it is there), so it stays off; tear-free is the mailbox present
+    // mode instead, which wants a third image: one on screen, one waiting, one
+    // to draw into. With two, acquire would wait for the display after all.
     const bool tear_free = TearFreePresent();
-    plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, 2, tear_free, 2);
+    const bool d3d12 = OnD3D12();
+    plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, (tear_free && !d3d12) ? 3 : 2,
+                                  tear_free && d3d12, 2);
+    sc.preferMailbox = tear_free && !d3d12 && !FifoAsked();
     auto chain = g_queue->createSwapChain(sc);
+    // Before the first resize(), so a Vulkan swapchain is made in the wanted
+    // mode straight away instead of as FIFO first and again a frame later.
+    if (chain != nullptr) chain->setVsyncEnabled(tear_free);
     // A Vulkan swapchain is BORN empty: plume's ctor only creates the surface,
     // and the VkSwapchainKHR (and the width/height isEmpty() checks) appear on
     // the first resize(). D3D12's is born fully sized, which is why this was
@@ -3945,6 +3978,16 @@ bool TrySwapchain(const char* reason) {
     // perfectly good 1280x722 window.
     if (chain != nullptr && chain->isEmpty()) {
         chain->resize();
+    }
+    // Vulkan, tear-free wanted, and the surface had no mailbox mode, so plume
+    // made a FIFO swapchain: go back to the immediate mode (see SetVsync).
+    bool no_mailbox = false;
+    if (chain != nullptr && !chain->isEmpty() && tear_free && !d3d12 && !FifoAsked() &&
+        std::string_view(chain->getPresentModeName()) == "fifo") {
+        chain->setVsyncEnabled(false);
+        chain->resize();
+        // (A surface with no immediate mode either stays FIFO, and says so.)
+        no_mailbox = std::string_view(chain->getPresentModeName()) != "fifo";
     }
     if (chain == nullptr || chain->isEmpty()) {
         // Say WHICH, because they are different faults with the same symptom:
@@ -3973,12 +4016,25 @@ bool TrySwapchain(const char* reason) {
     // because presenting was a 1:1 copy -- which is why the renderer made its
     // own window at exactly 1280x720, why the ini's `resolution` never did
     // anything, and why going fullscreen froze the picture. The blit scales.
-    g_swapchain->setVsyncEnabled(tear_free);
     RebuildSwapchainTargets();
-    REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, 2 buffers, {}",
+    const std::string_view mode = g_swapchain->getPresentModeName();
+    const char* how = "present may tear (vsync off)";
+    if (no_mailbox) {
+        how = "present may tear (vsync on, but this display offers no tear-free present that "
+              "does not wait)";
+    } else if (tear_free) {
+        if (d3d12 || mode == "mailbox") {
+            how = "tear-free present (vsync on, no wait)";
+        } else {
+            how = "tear-free present (vsync on; waits for the display when the game is ahead of it)";
+        }
+    } else if (!d3d12 && mode != "immediate") {
+        how = "vsync off was asked for, but this display only offers a present that waits";
+    }
+    REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, {} buffers, {}{}{}{}",
                 reason, g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h,
-                tear_free ? "tear-free present (vsync on, no wait)"
-                          : "present may tear (vsync off)");
+                g_swapchain->getTextureCount(), how, mode.empty() ? "" : " [", mode,
+                mode.empty() ? "" : "]");
     return true;
 }
 

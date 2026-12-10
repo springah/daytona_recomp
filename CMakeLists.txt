@@ -65,7 +65,10 @@ cmake_minimum_required(VERSION 3.25)
 # Steam Deck, and the Linux build quits when the system asks it to.
 # 1.2.2: keyboard controls made for the game (arrows or WASD to drive,
 # 1 to 4 for the gears, 5 to 8 for the cameras).
-project(daytona VERSION 1.2.2 LANGUAGES C CXX)
+# 1.2.3: the F4 settings work with a controller alone, the HUD can sit at
+# the edges of a wide screen, the update check on Steam Deck / Linux and
+# macOS, tear-free picture on Steam Deck / Linux, old logs cleaned up.
+project(daytona VERSION 1.2.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

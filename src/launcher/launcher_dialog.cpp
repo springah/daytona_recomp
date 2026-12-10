@@ -22,13 +22,27 @@ namespace daytona::launcher {
 
 namespace {
 
-// The file dialogs, the archive reader (Windows' own tar.exe) and the updater exist on Windows
-// only; on the other systems the window offers what works there: a typed path and the gamedata
-// folder.
+// The file dialogs, the archive reader (Windows' own tar.exe) and the updater's download and
+// install exist on Windows only; on the other systems the window offers what works there: a
+// typed path, the gamedata folder, and the update CHECK with a button to the release page.
 #ifdef _WIN32
 constexpr bool kOnWindows = true;
 #else
 constexpr bool kOnWindows = false;
+#endif
+
+// What a player does with a newer release where this program does not install it by itself.
+#if defined(__APPLE__)
+constexpr const char* kUpdateByHand =
+    "This program does not install it by itself on macOS: download the new Daytona.app from the release page. "
+    "Your game files are inside this app (Contents/MacOS/assets); move them into the new one.";
+#elif defined(_WIN32)
+constexpr const char* kUpdateByHand = "That release has no download this program can install by itself.";
+#else
+constexpr const char* kUpdateByHand =
+    "This program does not install it by itself on Steam Deck / Linux: download the new .AppImage file from the "
+    "release page and put it where this one is. Your game, settings and saved games are in the folder beside it "
+    "and stay as they are.";
 #endif
 
 std::string Utf8(const std::filesystem::path& p) { return rex::path_to_utf8(p); }
@@ -421,15 +435,13 @@ void LauncherDialog::DrawSetup() {
     }
     ImGui::SameLine();
   }
-  if (kOnWindows) {
-    if (ImGui::Button("Check for updates")) {
-      AfterRelease([this] {
-        GoTo(Page::kUpdate);
-        StartUpdateCheck();
-      });
-    }
-    ImGui::SameLine();
+  if (ImGui::Button("Check for updates")) {
+    AfterRelease([this] {
+      GoTo(Page::kUpdate);
+      StartUpdateCheck();
+    });
   }
+  ImGui::SameLine();
   if (ImGui::Button("Quit")) {
     if (env_.on_quit) {
       env_.on_quit();
@@ -538,11 +550,22 @@ void LauncherDialog::DrawUpdate() {
         }
         ImGui::SameLine();
       } else {
-        WrappedText("That release has no download this program can install by itself.");
+        WrappedText(kUpdateByHand);
+        if (!kOnWindows) {
+          // Readable where no browser comes up (a Steam Deck in Game Mode).
+          ImGui::TextDisabled("%s", update_release_.page_url.c_str());
+        }
         FocusHere();
       }
-      if (ImGui::Button("Open the release page")) {
-        if (!recomp::update::OpenInBrowser(env_.update, update_release_.page_url)) {
+      // DT_UPDATE_OPEN_PAGE=1 (test runs): as if the button was pressed, once, when a newer release is found.
+      static bool auto_open = std::getenv("DT_UPDATE_OPEN_PAGE") != nullptr;
+      const bool open_now = auto_open;
+      auto_open = false;
+      if (ImGui::Button("Open the release page") || open_now) {
+        const bool opened = recomp::update::OpenInBrowser(env_.update, update_release_.page_url);
+        REXLOG_WARN("Launcher: update check: the release page {} {}", update_release_.page_url,
+                    opened ? "was handed to the browser" : "could not be opened");
+        if (!opened) {
           update_release_.status = Status::kError;
           update_release_.message = "Could not open a browser: " + update_release_.page_url;
         }
