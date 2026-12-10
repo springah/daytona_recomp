@@ -136,12 +136,13 @@ with "Skip Easy Setup" finds its data.
   and its question; Large was picked and saved with the pad (`settings_text_size = large` in the file, 18
   px), read back at the next start, and reset to normal by "Reset all to defaults"; a 1280x800 window on a
   1280x800 display got 18 px and the button alone. Another test switch, `DT_SETTINGS_TEXT_SIZE=larger`,
-  sets the size for one run. **Not checked:** a Steam Deck. That gamescope reports 1280x800 as the
-  display's size to a game whose window is 1920x1080 is what its documentation and the Deck's pictures
-  suggest, not something measured; the log line above settles it on the first run there, and if it says
-  "shown at 1/1.00", Larger in the row gives the same 33 px. Also not checked: by eye on the Deck's
-  screen, whether 22 px there is large enough; Windows and macOS (not built; rule (1) is compiled out
-  there); the emulated renderer's overlay (`--gpu_plugin=xenos`), which gets the same row and font; a
+  sets the size for one run. Checked after the release build on a Steam Deck (OLED, Gaming Mode, the
+  v1.2.4 AppImage started through Steam): the log said "settings text is 33 px (window 1920x1080,
+  display 1280x800, shown at 1/1.50, settings_text_size = normal)", so gamescope does report 1280x800
+  as the display's size, and a picture showed the larger text with the settings opened, moved in and
+  closed by scripted pad. On Windows and macOS the row was built and run (Normal and Larger at 1280x720
+  on Windows; rule (1) is compiled out on both). **Not checked:** by eye on the Deck's screen, whether
+  22 px there is large enough; Large and Larger on a Deck; the emulated renderer's overlay (`--gpu_plugin=xenos`), which gets the same row and font; a
   window moved to another display after it opened; "Show advanced settings" at the larger sizes.
 - **Under RecompLauncher with "Skip Easy Setup", the data went outside the game's folder.** Found by
   reading RecompLauncher's source (v0.95.0-beta.1) and redoing its steps by hand; see below. The launcher
