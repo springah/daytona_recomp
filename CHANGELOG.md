@@ -140,8 +140,9 @@ with "Skip Easy Setup" finds its data.
   v1.2.4 AppImage started through Steam): the log said "settings text is 33 px (window 1920x1080,
   display 1280x800, shown at 1/1.50, settings_text_size = normal)", so gamescope does report 1280x800
   as the display's size, and a picture showed the larger text with the settings opened, moved in and
-  closed by scripted pad. On Windows and macOS the row was built and run (Normal and Larger at 1280x720
-  on Windows; rule (1) is compiled out on both). **Not checked:** by eye on the Deck's screen, whether
+  closed by scripted pad. On Windows the row was run at Normal and Larger in a 1280x720 window; on macOS
+  it was built and the game ran, but the settings were not opened (rule (1) is compiled out on both).
+  **Not checked:** by eye on the Deck's screen, whether
   22 px there is large enough; Large and Larger on a Deck; the emulated renderer's overlay (`--gpu_plugin=xenos`), which gets the same row and font; a
   window moved to another display after it opened; "Show advanced settings" at the larger sizes.
 - **Under RecompLauncher with "Skip Easy Setup", the data went outside the game's folder.** Found by
