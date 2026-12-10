@@ -70,6 +70,11 @@ SETTINGS
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
   pad, hold Start+Select for 3 seconds to quit.
 
+  Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
+  settings_text_size under [Display]) makes it bigger at once. On a Steam
+  Deck a window larger than the screen (1920x1080 on its 1280x800) gets
+  bigger text by itself, because the Deck shows that window shrunk.
+
   Or edit daytona-data/daytona.ini by hand, then restart; each key has a
   comment. internal_resolution_scale under [Graphics] draws the game above
   720p; aspect_ratio is the picture's shape (16:9 as on the console, or auto

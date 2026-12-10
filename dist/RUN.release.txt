@@ -107,6 +107,9 @@ SETTINGS AND LOGS
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
   pad, hold Start+Select for 3 seconds to quit.
 
+  Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
+  settings_text_size under [Display]) makes it bigger at once.
+
   F11 switches between fullscreen and a window, and the game starts the same
   way next time.
 

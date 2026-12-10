@@ -32,7 +32,7 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.3** is the current release on all three systems. On a Steam Deck the
+**v1.2.4** is the current release on all three systems. On a Steam Deck the
 game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
@@ -42,7 +42,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 
 | Section | What is in it |
 |---------|---------------|
-| `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, and `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same) |
+| `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same), and `settings_text_size` (`normal`, `large` or `larger`: the text of the F4 settings) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K) and `aspect_ratio` (`16:9`, `21:9`, `32:9` or `auto`) |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
 

@@ -4830,6 +4830,12 @@ uint32_t FillWideSides(const Combo& c, std::vector<std::vector<uint8_t>>& slot_b
     const float y1 = std::max(std::max(p[0][1], p[1][1]), std::max(p[2][1], p[3][1]));
     const float width = x1 - x0;
     if (!(width > 1.0f) || !(y1 - y0 > 0.5f)) return 4;
+    // The sky behind a race is built from tiles too (four copies of a panorama, each a flat
+    // quad and four picture tiles), and it already covers the wide screen. Its tiles are of
+    // different textures, so they were never a "row" here, but a tile that began in the side
+    // band was taken for a panel once the sky stood still, and a mirrored copy of it was laid
+    // over the tile to its left (found 2026-12-10). The sky is nobody's panel.
+    if (dt_aspect::IsSkyQuad(x0, y0, x1, y1)) return 4;
     bool right[4], low[4];
     uint32_t corners = 0;
     for (uint32_t v = 0; v < 4; ++v) {

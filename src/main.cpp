@@ -68,6 +68,7 @@ bool Enabled();
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 // One folder for everything the game writes, for launchers that keep a game's
@@ -298,9 +299,19 @@ struct NativeIniSettings {
     int scale = 1;
     std::string rate = "60";   // [Display] refresh_rate: "60", "display" or a number (dt_fps_blend.h)
     std::string hud = "centre";   // [Graphics] hud_position: "centre" or "edges" (dt_aspect.h)
+    // [Display] settings_text_size: "normal", "large" or "larger" (see "The overlay's font").
+    // Takes effect at once, like the HUD position.
+    std::string text_size = "normal";
 };
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
+
+// [Display] settings_text_size as the file or a test switch spells it -> one of
+// the three names; anything else is normal.
+std::string SettingsTextSizeName(std::string_view text) {
+    const std::string name = Lower(Trim(text));
+    return name == "large" || name == "larger" ? name : std::string("normal");
+}
 bool g_native_renderer = false;   // set in OnPreSetup
 
 void SetGpuPluginCvar(std::string_view ini_key, std::string_view ini_value, std::string_view name,
@@ -345,6 +356,11 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# monitor). Or a number, 61 to 480. The HUD still moves 60 times a second.\n"
         << "# (Native renderer only. Can also be changed in the F4 settings.)\n"
         << "refresh_rate = 60\n"
+        << "# The size of the text in the F4 settings: normal, large or larger. It also\n"
+        << "# grows by itself when the window is shown smaller than it is (a 1920x1080\n"
+        << "# window on a Steam Deck's 1280x800 screen). Can also be changed in the F4\n"
+        << "# settings, at once.\n"
+        << "settings_text_size = normal\n"
         << "letterbox = true\n"
         << "safe_area_x = 100\n"
         << "safe_area_y = 100\n"
@@ -684,6 +700,13 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         g_ini_at_start.hud = Lower(v) == "edges" ? "edges" : "centre";
         dt_aspect::SetHudPosition(g_ini_at_start.hud);
     }
+    if (auto it = values.find("display.settings_text_size"); it != values.end()) {
+        g_ini_at_start.text_size = SettingsTextSizeName(it->second);
+    }
+    // DT_SETTINGS_TEXT_SIZE=larger (or large, normal): the same for one run, for tests.
+    if (const char* v = std::getenv("DT_SETTINGS_TEXT_SIZE"); v && *v) {
+        g_ini_at_start.text_size = SettingsTextSizeName(v);
+    }
     g_ini_picked = g_ini_at_start;
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
@@ -876,6 +899,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     picked_changed["graphics.hud_position"] = g_ini_picked.hud != "centre";
     wanted["display.refresh_rate"] = g_ini_picked.rate;
     picked_changed["display.refresh_rate"] = g_ini_picked.rate != "60";
+    wanted["display.settings_text_size"] = g_ini_picked.text_size;
+    picked_changed["display.settings_text_size"] = g_ini_picked.text_size != "normal";
     if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr) {
         wanted["graphics.internal_resolution_scale"] = std::to_string(g_ini_picked.scale);
         picked_changed["graphics.internal_resolution_scale"] = g_ini_picked.scale != 1;
@@ -1156,6 +1181,31 @@ void DrawOverlayDisplayRows() {
         }
     }
 
+    {
+        // Takes effect at once (PickSettingsFont reads the pick every frame).
+        static constexpr std::pair<const char*, const char*> kSizes[] = {
+            {"normal", "Normal"}, {"large", "Large"}, {"larger", "Larger"}};
+        const auto label = [](const std::string& value) {
+            for (const auto& [name, text] : kSizes) {
+                if (value == name) return text;
+            }
+            return kSizes[0].second;
+        };
+        row("Settings text size",
+            "The size of the text in these settings. It also grows by itself when the\n"
+            "window is shown smaller than it is (a 1920x1080 window on a Steam Deck's\n"
+            "own screen), and it stops growing where the settings would no longer fit\n"
+            "in the window. Takes effect at once.");
+        if (ImGui::BeginCombo("##dt_text_size", label(g_ini_picked.text_size))) {
+            for (const auto& [name, text] : kSizes) {
+                const bool selected = g_ini_picked.text_size == name;
+                if (ImGui::Selectable(text, selected)) g_ini_picked.text_size = name;
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+    }
+
     if (!g_native_renderer) return;
 
     {
@@ -1354,7 +1404,8 @@ void AddOverlayFonts(ImFontAtlas* atlas) {
 // 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33; 17 at 720
 // -> 15; 19 on a Steam Deck's 800 -> 18. The largest size that does not exceed
 // the wish, and the smallest one when even that is too big. nullptr before the
-// atlas is built, which keeps the SDK's stretched base font.
+// atlas is built, which keeps the SDK's stretched base font. (The set-up window
+// uses this rule as it is; the settings dialog adds to it, see PickSettingsFont.)
 ImFont* PickOverlayFont(float display_height) {
     const float want = display_height / 42.0f;
     ImFont* best = nullptr;
@@ -1364,6 +1415,96 @@ ImFont* PickOverlayFont(float display_height) {
         }
     }
     return best;
+}
+
+// ── The settings' text size ──────────────────────────────────────────────────
+// The rule above sizes the text for the WINDOW, which is right as long as the
+// window is shown as large as it is. On a Steam Deck in Gaming Mode it is not:
+// gamescope shows a 1920x1080 window on the 1280x800 screen at two thirds of its
+// size, the 22 px text came out under 15 px on a 7 inch screen, and the settings
+// are driven from there with the pad. So the settings dialog and the "Quit game"
+// window pick their font here instead (the set-up window keeps PickOverlayFont):
+//
+//   1. the wish is multiplied by how much the window is shrunk on its display
+//      (window size over display size, when that is above 1; Linux only, where
+//      both are X11 pixels). 1920x1080 on 1280x800: 1.5, so 33 px, drawn 22 px
+//      tall on the screen. A window that fits its display is not touched: on a
+//      desktop this changes nothing;
+//   2. the player's "Settings text size" ([Display] settings_text_size) is one
+//      or two steps up the ladder from there;
+//   3. and never past the largest size at which the dialog still fits in the
+//      window with every row in reach: a 32nd of the window's height (22 px in
+//      a 720-line window, 33 px at 1080), found by trying it at 1280x720.
+//
+// g_shown_display: the size of the display the window opened on, read once on
+// the UI thread (ReadShownDisplay); 0 = not known, no step 1.
+std::atomic<int> g_shown_display_w{0};
+std::atomic<int> g_shown_display_h{0};
+
+void ReadShownDisplay() {
+    int w = 0;
+    int h = 0;
+#if defined(__linux__)
+    int count = 0;
+    if (SDL_Window** windows = SDL_GetWindows(&count)) {
+        if (count > 0) {
+            if (const SDL_DisplayMode* mode =
+                    SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(windows[0]))) {
+                w = mode->w;
+                h = mode->h;
+            }
+        }
+        SDL_free(windows);
+    }
+#endif
+    // DT_DISPLAY_SIZE=1280x800: as if the window were on a display of that size, for tests
+    // (any system).
+    if (const char* v = std::getenv("DT_DISPLAY_SIZE"); v && *v) {
+        if (auto size = ParseResolution(v)) {
+            w = size->first;
+            h = size->second;
+        }
+    }
+    g_shown_display_w.store(w);
+    g_shown_display_h.store(h);
+}
+
+int SettingsTextSteps() {
+    return g_ini_picked.text_size == "larger" ? 2 : g_ini_picked.text_size == "large" ? 1 : 0;
+}
+
+ImFont* PickSettingsFont(float display_height) {
+    constexpr int kCount = int(std::size(kOverlayFontSizes));
+    const float window_w = ImGui::GetIO().DisplaySize.x;
+    const int display_w = g_shown_display_w.load();
+    const int display_h = g_shown_display_h.load();
+    float shrunk = 1.0f;
+    if (display_w > 0 && display_h > 0) {
+        shrunk = std::max({1.0f, window_w / float(display_w), display_height / float(display_h)});
+    }
+    const float want = display_height / 42.0f * shrunk;
+    int index = -1;
+    for (int i = 0; i < kCount; ++i) {
+        if (g_overlay_fonts[i] && (index < 0 || kOverlayFontSizes[i] <= want)) index = i;
+    }
+    if (index < 0) return nullptr;
+    const float limit = display_height / 32.0f;
+    const auto fits = [&](int i) { return g_overlay_fonts[i] && kOverlayFontSizes[i] <= limit; };
+    for (int steps = SettingsTextSteps(); steps > 0 && index + 1 < kCount && fits(index + 1); --steps) {
+        ++index;
+    }
+    while (index > 0 && !fits(index)) --index;
+
+    // One line whenever the answer changes: a report of small text can then be read from the log.
+    static std::atomic<int> logged{-1};
+    const int key = index | (int(display_height) << 4) | (SettingsTextSteps() << 20);
+    if (logged.exchange(key) != key) {
+        REXLOG_WARN("overlay: settings text is {:.0f} px (window {:.0f}x{:.0f}, display {}x{}, "
+                    "shown at 1/{:.2f}, settings_text_size = {})",
+                    kOverlayFontSizes[index], window_w, display_height, display_w, display_h, shrunk,
+                    g_ini_picked.text_size);
+    }
+    return g_overlay_fonts[index];
 }
 
 // The overlay's drawer, for the input system's "the gamepads are taken"
@@ -1398,16 +1539,41 @@ protected:
     }
 
     void OnDraw(ImGuiIO& io) override {
-        SettingsDialog::OnDraw(io);
-
         // Same font and layout unit as the settings dialog beside it.
-        ImFont* font = PickOverlayFont(io.DisplaySize.y);
+        ImFont* font = PickSettingsFont(io.DisplaySize.y);
         const float scale = font ? font->LegacySize / 10.0f
                                  : float(rex::cvar::Query<double>("overlay_scale"));
-        if (font) ImGui::PushFont(font, font->LegacySize);
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 8.0f * scale,
-                                       viewport->WorkPos.y + 8.0f * scale),
+
+        // This window sits in the viewport's top right corner, beside the dialog.
+        // With large text in a small window (a 1280x720 window at "Larger", a
+        // Steam Deck) the dialog wants the whole width and the two would lie on
+        // top of each other: then this window is the button alone (its two
+        // lines of help move to the button's tooltip) and the dialog leaves
+        // that much of the width free. Decided from the dialog's own size
+        // before it is fitted, so at the sizes where both fit nothing changes.
+        static constexpr const char* kHelp[] = {"Pad: LB / RB come round to this button,",
+                                                "or hold Start+Back for 3 s"};
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float margin = 8.0f * scale;
+        bool compact = false;
+        if (font) {
+            const auto width = [&](const char* text) {
+                return font->CalcTextSizeA(font->LegacySize, FLT_MAX, 0.0f, text).x;
+            };
+            const float button = width("Quit game") + style.FramePadding.x * 2.0f;
+            const float full = std::max({button, width(kHelp[0]), width(kHelp[1])}) +
+                               style.WindowPadding.x * 2.0f;
+            const float dialog_right = (kNaturalMargin + kNaturalWidth) * scale;
+            compact = dialog_right + full + margin > viewport->WorkSize.x;
+            SetReservedRight(compact ? button + style.WindowPadding.x * 2.0f + margin * 1.5f : 0.0f);
+        }
+
+        SettingsDialog::OnDraw(io);
+
+        if (font) ImGui::PushFont(font, font->LegacySize);
+        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - margin,
+                                       viewport->WorkPos.y + margin),
                                 ImGuiCond_Always, ImVec2(1.0f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.85f);
         // Not focused as it appears: it opens with the settings dialog, and the
@@ -1436,8 +1602,12 @@ protected:
                 focus_button_ = true;
             }
             if (focus) FocusLastItem();
-            ImGui::TextDisabled("Pad: LB / RB come round to this button,");
-            ImGui::TextDisabled("or hold Start+Back for 3 s");
+            if (!compact) {
+                ImGui::TextDisabled("%s", kHelp[0]);
+                ImGui::TextDisabled("%s", kHelp[1]);
+            } else if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s\n%s", kHelp[0], kHelp[1]);
+            }
         } else {
             ImGui::TextUnformatted("Quit Daytona USA?");
             if (ImGui::Button("Quit")) quit_();
@@ -2034,7 +2204,7 @@ protected:
         daytona_debug::SetStage(daytona_debug::AppStage::kPostSetup);
         // The settings dialog draws with the overlay font (see "The overlay's
         // font"); the fonts themselves are added when a drawer is created.
-        rex::ui::SetSettingsOverlayFontPicker(&PickOverlayFont);
+        rex::ui::SetSettingsOverlayFontPicker(&PickSettingsFont);
         // What the dialog lists, and this port's own Display rows (see "The F4
         // overlay, tidied for a player").
         rex::ui::SetSettingsOverlayHiddenCvars(&OverlayHidesCvar);
@@ -2043,8 +2213,8 @@ protected:
         rex::ui::SetSettingsOverlayKeybindSharing(&OverlayKeybindsMayShare);
         rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
         // "Reset all to defaults" also resets the rows that are not SDK cvars
-        // (frame rate, aspect ratio, HUD position, internal resolution), to what a new
-        // daytona.ini has.
+        // (settings text size, frame rate, aspect ratio, HUD position, internal
+        // resolution), to what a new daytona.ini has.
         rex::ui::SetSettingsOverlayResetHandler([] {
             const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
             g_ini_picked = NativeIniSettings{};
@@ -2205,6 +2375,66 @@ protected:
             if (const char* open = std::getenv("DT_OVERLAY_OPEN"); open && open[0] == '1') {
                 overlay_toggle_requests_.fetch_add(1);
             }
+        }
+
+        // One line for the log: the key each window-level bind (settings, fullscreen)
+        // answers to in this run, read back from the bind itself. These binds are
+        // registered late (the fullscreen one with the window, the settings one just
+        // above), after daytona.ini and the command line were read, and take a saved
+        // key from the SDK's store of values for settings that did not exist yet; this
+        // line is how a log shows that the saved key arrived. A name the key table does
+        // not know (they are case-sensitive: "F6", not "f6") leaves the bind dead, and
+        // the line says so.
+        {
+            std::string text;
+            for (const std::string& name : rex::cvar::ListFlagsByCategory("Input/Keybinds/System")) {
+                const std::string key = rex::cvar::GetFlagByName(name);
+                if (!text.empty()) text += ", ";
+                text += name + " = " + (key.empty() ? "(unbound)" : key);
+                if (!key.empty() && rex::ui::ParseVirtualKey(key) == rex::ui::VirtualKey::kNone) {
+                    text += " (not a key name, so this bind does nothing)";
+                } else if (rex::cvar::HasNonDefaultValue(name)) {
+                    text += " (changed from " + rex::cvar::GetFlagInfo(name)->default_value + ")";
+                }
+            }
+            REXLOG_WARN("keys: {}", text.empty() ? "no window-level binds in this run" : text);
+        }
+
+        // DT_KEY_TEST="50:F6 54:F4": that many seconds from here, hand the app's key-down
+        // handler (ReXApp::OnKeyDown, where the window delivers a pressed key) an event for
+        // the named key, on the UI thread, and log whether a bind took it. An unattended
+        // run can then show which key the settings answer to after a rebind. Nothing is
+        // sent to any window; what it leaves out is the operating system delivering the
+        // key to the window.
+        if (const char* script = std::getenv("DT_KEY_TEST"); script && *script) {
+            std::vector<std::pair<double, std::string>> keys;
+            const std::string_view text(script);
+            for (size_t at = 0; at < text.size();) {
+                const size_t end = std::min(text.find(' ', at), text.size());
+                const std::string_view item = text.substr(at, end - at);
+                at = end + 1;
+                const size_t colon = item.find(':');
+                if (colon == std::string_view::npos) continue;
+                if (auto seconds = ParseDouble(item.substr(0, colon))) {
+                    keys.emplace_back(*seconds, std::string(item.substr(colon + 1)));
+                }
+            }
+            std::sort(keys.begin(), keys.end());
+            std::thread([this, keys] {
+                const auto t0 = std::chrono::steady_clock::now();
+                for (const auto& [seconds, name] : keys) {
+                    std::this_thread::sleep_until(
+                        t0 + std::chrono::milliseconds(static_cast<int64_t>(seconds * 1000.0)));
+                    app_context().CallInUIThread([this, name = name] {
+                        rex::ui::KeyEvent e(window(), rex::ui::ParseVirtualKey(name), 1, false, false,
+                                            false, false, false);
+                        // Through the listener interface, as the window calls it.
+                        static_cast<rex::ui::WindowInputListener*>(this)->OnKeyDown(e);
+                        REXLOG_WARN("DT_KEY_TEST: a key-down for {} was handed to the key binds ({})",
+                                    name, e.is_handled() ? "a bind ran" : "no bind took it");
+                    });
+                }
+            }).detach();
         }
 
         // Start+Select opens settings on a pad, because a Deck in Game Mode
@@ -2398,6 +2628,8 @@ protected:
             dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
             // For `refresh_rate = display`: the rate of the display the window opened on.
             dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
+            // For the settings' text size: the size of that display.
+            ReadShownDisplay();
         }
     }
 

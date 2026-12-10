@@ -6,6 +6,172 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.4 — 2026-12-10
+
+All three systems. A block of sky no longer goes missing on very wide pictures, the F4 settings' text
+has a size setting (and is larger by itself on a Steam Deck), and an install through RecompLauncher
+with "Skip Easy Setup" finds its data.
+
+- **Wide picture: no more block of sky missing at the left of a race.** At 32:9 a black block could stand in
+  the top left corner of a race for a second or more (about 90 to 120 px wide in the captures, as tall as
+  the sky); by the same arithmetic 21:9 had it too, less often (not seen there in this round). The sky behind a race is four copies of a panorama (4096x2048 in
+  the game's 1280x720 units), each an animation layer that draws a flat quad and four picture tiles; the
+  game sets each layer's position, and the layer's quads are then drawn like every other 2D quad. With a
+  wide picture this port moves 2D positions to the middle of the screen where they are drawn, and it did
+  that twice for the sky: once for the layer's position and once more for its quads. So the whole sky sat
+  too far right by the width of one side band (320 px at 21:9, 960 px at 32:9), and whenever the heading put
+  the left copy's start less than that far left of the screen, the left of the screen had no sky: for 5 in
+  100 headings at 21:9 and 16 in 100 at 32:9. It showed only while the sky was turning. With the sky
+  standing still (driving straight), the renderer's "continue a menu panel to the screen's edge" took the
+  first sky tile for a panel and laid a mirrored copy of it over the hole, so the hole was papered over
+  with a mirror image of the sky next to it, which came and went as the car turned. Two changes
+  (`src/dt_aspect.cpp`, `src/dt_plume.cpp`): the sky's position is no longer moved to the middle (its quads
+  still are, once), and the renderer is told where the sky's four copies are and leaves their quads alone.
+  Checked on Windows at 32:9 (`DT_ASPECT=32:9` in a 3840x1080 window, the autopilot's race), with two new
+  dev switches: `DT_SKY_FORCE=<n>` holds the left copy n game pixels from the screen's left edge whatever
+  the heading, and `DT_SKY_LOG` lists the placements. Before (the release's code with only those
+  switches added): a race showed the block again, 91 px wide in one capture and 119 px a second later, and
+  both widths are what "the sky starts at 1.5 x placement + 960" gives for the placements in the log at
+  those moments (-579 and -561); a second race had no block in its captures at nearly the same
+  placements (the sky was all but standing still in them, which is when the mirrored copy covers the hole:
+  that reading was not proven for those captures); with the panel fill off (`DT_ASPECT_FILL=0`) and the sky held at -100 the block
+  was 809 px wide (810 expected); with the fill on and the sky held at -566 the left 111 px were an exact
+  mirror image of the next 111. After: held at -100 with the fill off, no block; held at 0, the sky starts
+  exactly at the screen's edge; held at +20 (a deliberate hole) the block is 29 px, as 1.5 x 20 says; held
+  at -566, the sky is pixel for pixel the same with the fill on and off. Three races with nothing held
+  (two with `hud_position = edges`, one `centre`), each with the sky at -580 to -557 and turning, then at
+  -331 to -43, in the seconds captured, which is where the block stood before: no block in any of the 21
+  captures. At 21:9 (a 2560x1080 window): no block with the sky held at -100 and the fill off, and none in a
+  race with nothing held. The menus' side fill is untouched: the title and the Main Menu at 32:9 and the
+  title at 21:9 still have their bands, checkered strips and panels out to the screen's edges. At 16:9
+  none of this code runs (a race was captured: as before). One race at 32:9 with `refresh_rate = display`
+  (100 pictures a second) and `hud_position = edges`, the sky at -582 to -552 and then -308 to -78 in the
+  captured seconds: no block. **Not checked:** by eye while playing; the other two courses and mirror mode
+  (the sky there is assumed to be built the same way; if a course's sky had tiles of another size, the
+  renderer would not recognise them and could mirror one again, though the sky would still cover the
+  screen); Linux / Steam Deck and macOS (same code, not built or run); the before pictures at 21:9 (the
+  release's code was not run again there).
+- **Looked into and left as it is: the traffic radar behind scenery that is near the camera** (noted under
+  v1.2.3). It is how the game draws, not a fault of the native renderer. The radar's dark panel is one quad
+  that the game draws through its second view window at a depth of 1.5 units, depth-tested (less or equal,
+  no depth write) against the same depth buffer as the main view, with no depth clear between the two
+  windows (one clear a frame, before the scene); the radar's cars and the course map come in one
+  draw of 49 quads with depths from 0.05 to 1.5 (going by what gets hidden, the cars are near 1.5 and the
+  map near 0.05; that split is inferred, the dump lists only the draw's first corners). Every polygon of the main view carries one depth for all its corners, so a railing or wall
+  polygon whose depth is under 1.5 covers the panel and the cars along its whole length, and almost nothing
+  ever covers the map. Read from dumps of the draws (`DT_PLUME_MESHDUMP`) of frames with a railing across
+  the radar: panel `depth=(1.5000,1.5000)` in the second window's projection, a main-view draw with
+  polygons from 0.794 in front of it. The emulated renderer (`--gpu_plugin=xenos`) shows the same at the
+  same place: in the rolling start, whose camera path does not depend on the driver, both renderers lose
+  the whole radar inside the red car and both have the blue car over the panel's lower left corner; in the
+  race the emulated renderer loses the panel against near walls too. (It also draws the panel solid black
+  in many frames and loses parts of the course map, which the native renderer does not; those are its own.)
+  Nothing was changed. Captures at 16:9 in a 1920x1080 window. **Not checked:** an Xbox 360.
+
+
+- **The log names the key of each window-level bind, and a rebound settings key is now known to survive a
+  restart.** A tester's F4 does not reach the game (issue 12), and the advice was: open the settings with
+  Start+Back, Input > Keybinds > System, rebind "Toggle settings overlay", press "Save to config". That had
+  been read from the code and never run; the worry was that the saved key is read before the bind exists
+  (the bind is made late, after `daytona.ini` and the command line were read) and is then lost, or
+  overwritten by the bind's default. It is not: nothing had to be fixed. The saved key is a flat line above
+  the first section of `daytona.ini` (`bind_settings = F6`), the SDK keeps the value of a setting that does
+  not exist yet, and the bind takes it when it is registered. The same holds for the SDK's own fullscreen
+  bind (`bind_fullscreen`). What is new: one line in the log at start, `keys: bind_fullscreen = F11,
+  bind_settings = F4`, read back from the binds themselves, with "(changed from F4)" after a key that is not
+  the default, and a plain statement after a name that is not a key (the names are case-sensitive: `F6`, not
+  `f6`; such a bind does nothing, and until now nothing said so). And a test switch,
+  `DT_KEY_TEST="33:F4 41:F6"`: at those seconds a key-down for the named key is handed to the application's
+  key handler on the UI thread, where the window delivers a pressed key, and the log says whether a bind took
+  it. It sends nothing to any window. Checked on Windows in two runs. First run: both binds changed for the
+  run (`REX_BIND_SETTINGS=F6`, `REX_BIND_FULLSCREEN=F9` in the environment), the settings opened at start, a
+  scripted pad went to the bottom buttons and pressed "Save to config"; the saved file has `bind_fullscreen
+  = F9` and `bind_settings = F6` in its flat block. Second run: started from that file with nothing in the
+  environment; the log line reads `keys: bind_fullscreen = F9 (changed from F11), bind_settings = F6 (changed
+  from F4)`, a capture of Input > Keybinds > System shows F9 and F6, each with its Reset button, a key-down
+  for F4 and one for F11 were taken by no bind (the settings stayed open in the captures), and the key-down
+  for F6 closed the settings. **Not checked:** a key pressed by hand, and so the step before the key
+  handler (Windows delivering the key to the window, which is what fails for that tester with F4); a key
+  captured with "Rebind" in the settings (the changed keys were set from the environment); pressing F9 (it
+  would have put the window into fullscreen on a PC in use); `--gpu_plugin=xenos`, where the SDK makes the
+  settings bind itself; Linux / Steam Deck and macOS. Known and left alone: `DT_SAVE_INI=1`, the test switch
+  that saves at start, runs before the settings bind exists and so would write a file without
+  `bind_settings` (read from the code, not run; the "Save to config" button comes later and does not have
+  this); and "Save to config" also writes `game_data_root` and `user_data_root` into the flat block when
+  they were given on the command line (seen in the saved file of the first run).
+- **The F4 settings' text is readable on a Steam Deck, and has a size setting.** The settings' font was
+  picked from the window's height alone (a 42nd of it: 22 px in a 1920x1080 window, 15 px at 1280x720),
+  which is right while the window is shown as large as it is. On a Steam Deck in Gaming Mode it is not:
+  a 1920x1080 window (what a new `daytona.ini` asks for) is shown on the 1280x800 screen at two thirds of
+  its size, so the 22 px text came out under 15 px tall on a 7 inch screen, and since v1.2.3 that is where
+  the settings are driven from, with the pad. Three changes. (1) The font's size is multiplied by how much
+  the window is shrunk on its display: window size over display size, when that is above 1. 1920x1080 on
+  1280x800 is 1.5, so 33 px, drawn 22 px tall on the Deck's screen. Steam Deck / Linux only (there the
+  window and the display are both counted in X11 pixels; the display's size is read once, when the window
+  opens). A window that fits its display is not touched, so nothing changes on a desktop monitor. (2) New
+  setting `[Display] settings_text_size = normal | large | larger` (default `normal`: no change), also a
+  "Settings text size" row in the settings' Display rows, where it takes effect at once; it is saved by
+  "Save to config" and reset by "Reset all to defaults". Large and Larger are one and two steps up the
+  font ladder (15, 18, 22, 27, 33, 40, 50 px). (3) Neither goes past a 32nd of the window's height (22 px
+  at 720 lines, 33 px at 1080): the largest text at which the dialog still fits in a 1280x720 window with
+  every row and its label whole, so on the Deck's 1080-line window Large and Larger add nothing to what
+  (1) already gives, at some window heights Larger is the same as Large (1440 lines, for one), and from
+  2100 lines up neither adds anything (the ladder ends at 50 px). With text that large the dialog wants the whole width of the window, where
+  "Quit game" sits in the top right corner: when the two would overlap, "Quit game" is now the button
+  alone (its two lines of help are its tooltip) and the dialog leaves that corner free. That was already
+  the case, unfixed, in a 1280x800 window in v1.2.3. The dialog is also sized again when its font
+  changes (it used to keep the size it first opened with, so F11 left a small dialog with large text or
+  the other way round). The log says what was picked and why ("overlay: settings text is 33 px (window
+  1920x1080, display 1280x800, shown at 1/1.50, settings_text_size = normal)"). The set-up window keeps the
+  old rule. SDK: `SettingsDialog::SetReservedRight`, `kNaturalWidth` / `kNaturalHeight` / `kNaturalMargin`,
+  and the re-layout; an app that does not call them gets the re-layout only.
+  Checked on the Linux build in WSL (software renderer), from pictures of the window, with the settings
+  opened at the start and a scripted pad (`REX_PAD_SCRIPT`): at 1280x720 and at 1920x1080 on the PC's own
+  display the settings look as in v1.2.3 (15 and 22 px, "Quit game" with its help beside the dialog); with
+  a new test switch, `DT_DISPLAY_SIZE=1280x800` (as if the window were on a display of that size), the
+  1920x1080 window got 33 px, the dialog and the button side by side, and the cursor went down every row
+  to the last, on to the bottom buttons, and round the panes with LB / RB; at 1280x720 the pad opened the
+  new row's list and picked Larger (the dialog was sized again in the same picture), went down every row
+  to the last with every label whole, and reached "Save to config", "Reset all to defaults", "Quit game"
+  and its question; Large was picked and saved with the pad (`settings_text_size = large` in the file, 18
+  px), read back at the next start, and reset to normal by "Reset all to defaults"; a 1280x800 window on a
+  1280x800 display got 18 px and the button alone. Another test switch, `DT_SETTINGS_TEXT_SIZE=larger`,
+  sets the size for one run. **Not checked:** a Steam Deck. That gamescope reports 1280x800 as the
+  display's size to a game whose window is 1920x1080 is what its documentation and the Deck's pictures
+  suggest, not something measured; the log line above settles it on the first run there, and if it says
+  "shown at 1/1.00", Larger in the row gives the same 33 px. Also not checked: by eye on the Deck's
+  screen, whether 22 px there is large enough; Windows and macOS (not built; rule (1) is compiled out
+  there); the emulated renderer's overlay (`--gpu_plugin=xenos`), which gets the same row and font; a
+  window moved to another display after it opened; "Show advanced settings" at the larger sizes.
+- **Under RecompLauncher with "Skip Easy Setup", the data went outside the game's folder.** Found by
+  reading RecompLauncher's source (v0.95.0-beta.1) and redoing its steps by hand; see below. The launcher
+  never runs an AppImage: it unpacks it into the game's folder in its library, deletes the file, and
+  starts `AppRun` there with `--data_root={data}` (`{data}` is `recompdata` inside the game's folder) and
+  with `RECOMPLAUNCHER_DATA` set to the same folder. That path was right. But for a game the player sets
+  up by hand ("Skip Easy Setup") it starts `AppRun` with no arguments at all, and then `AppRun` took its
+  own default, "daytona-data" beside the folder it is in: a folder next to the game's folder in the
+  launcher's library, which the launcher neither backs up nor removes, and where the game was not found
+  even when Easy Setup had unpacked it before. `dist/AppRun` now reads `RECOMPLAUNCHER_DATA` when no
+  `--data_root` is given (after `DAYTONA_DATA`, before the folder beside it). `recomplauncher.json` needed
+  no change: it passes the launcher's own schema (`docs/recomplauncher.schema.json`) without an error,
+  and `daytona.AppImage` in `start.program` and `prepare.program` is turned into `AppRun` by the launcher
+  once the AppImage is unpacked. Checked in WSL with the released v1.2.3 AppImage, as a reproduction and
+  NOT with the launcher itself (it was not installed, and was not downloaded): the launcher's own checks
+  of the file, redone from its source, accept it (type-2 AppImage, the runtime's section table, a
+  SquashFS payload packed with zstd); unpacked with `unsquashfs` at that offset into "Recomp
+  Library/Daytona USA" and never run as an AppImage, the folder has `AppRun` and `recomplauncher.json` at
+  its top; the setup step, started as the launcher starts it (`AppRun --prepare --game=<package>
+  --data_root=<folder>/recompdata`, in the game's folder, with `RECOMPLAUNCHER=1`, `RECOMPLAUNCHER_DATA`,
+  `APPDIR`, `OWD` and `ARGV0` set and `APPIMAGE` not), unpacked the real package (162 files), printed 165
+  `progress` lines, ended with 0 and left both `done` files; run again without the package it said
+  "Already set up"; Play (`AppRun --data_root=<folder>/recompdata`) showed the title screen and the
+  attract race, and wrote its log and saves in `recompdata` and nothing anywhere else. With no arguments
+  the released `AppRun` made "Recomp Library/daytona-data" and opened the set-up window; the changed one
+  used `recompdata` and found the game, and outside the launcher (no variable) it still uses the folder
+  beside it. **Not checked:** RecompLauncher itself: its own SquashFS reader on this file, its download
+  and checksum step, what it writes into `daytona.ini` for its settings, Big Picture mode, its Flatpak
+  build, a Steam Deck. The fix is in this version's AppImage; v1.2.3's does not have it.
+
 ## v1.2.3 — 2026-12-10
 
 All three systems. The F4 settings work with a controller alone, the race HUD can sit at the edges of a

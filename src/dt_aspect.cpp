@@ -52,6 +52,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -522,6 +523,55 @@ REX_HOOK_RAW(sub_82136AC0) {
 //
 // So: take the widening back out of x, then move the pair so that the left piece starts at or
 // before the wide screen's left edge. The pair is 8192 wide; the screen is at most 2560.
+//
+// What the position set here is, found 2026-12-10: each piece is an animation layer ("stage_bg")
+// that draws five quads, a flat one over the whole 4096x2048 and four 1024x1024 picture tiles
+// along its top. The position goes into the layer's matrix; the quads themselves have origin
+// 0,0, and that origin is moved to the middle of the wide screen when the quad is drawn (the
+// conversion hook below, like every other quad). So the position set here must NOT be moved to
+// the middle as well. Until v1.2.3 it was (this routine's conversion was in that hook's list of
+// places where a position is drawn), and the whole sky sat that distance too far right: 320 px
+// at 21:9, 960 px at 32:9. Whenever the left piece began less than that far left of the screen,
+// the left of the screen had no sky. It showed as a black block only while the sky was turning:
+// with the sky standing still the renderer's "continue a panel to the screen's edge" (dt_plume,
+// FillWideSides) took the first tile for a menu panel and laid a mirrored copy of it over the
+// hole.
+//
+// Where the pieces are is kept for that renderer code, so it leaves the sky alone (IsSkyQuad).
+namespace {
+
+struct SkyPiece {
+    float left = 0.0f, top = 0.0f;     // on the wide screen, in the pixels its quads are drawn in
+    float width = 0.0f, height = 0.0f;
+    int64_t placed_ms = 0;
+};
+std::mutex g_sky_mutex;
+SkyPiece g_sky_pieces[4];
+thread_local int t_sky_piece = -1;   // the piece being placed, inside sub_821E7E10
+
+}  // namespace
+
+namespace dt_aspect {
+
+bool IsSkyQuad(float x0, float y0, float x1, float y1) {
+    const int64_t now = NowMs();
+    std::lock_guard<std::mutex> lock(g_sky_mutex);
+    for (const SkyPiece& piece : g_sky_pieces) {
+        if (piece.width <= 0.0f || now - piece.placed_ms > 500) continue;
+        if (x0 < piece.left - 1.0f || x1 > piece.left + piece.width + 1.0f || y0 < piece.top - 1.0f ||
+            y1 > piece.top + piece.height + 1.0f) {
+            continue;
+        }
+        // On the piece's grid of tiles (an eighth of its width: half a tile), both ends.
+        const float grid = piece.width / 8.0f;
+        const auto on_grid = [grid](float d) { return std::fabs(d - std::round(d / grid) * grid) < 0.75f; };
+        if (on_grid(x0 - piece.left) && on_grid(x1 - piece.left) && on_grid(y0 - piece.top)) return true;
+    }
+    return false;
+}
+
+}  // namespace dt_aspect
+
 REX_HOOK_RAW(sub_821E7E10) {
     const float aspect = dt_aspect::Wanted();
     if (aspect > 0.0f) {
@@ -536,13 +586,27 @@ REX_HOOK_RAW(sub_821E7E10) {
         if (from_left > 0) {
             from_left -= kPeriod;   // now in (-4096, 0]: starts at or before the left edge
         }
+        // dev: DT_SKY_FORCE=<n> puts the left piece n pixels (of mode 12; 0 or below covers the
+        // screen, above 0 leaves a gap that wide) from the screen's left edge whatever the
+        // heading. DT_SKY_LOG=1 lists a placement now and then, DT_SKY_LOG=<n> four in every n.
+        static const char* force = std::getenv("DT_SKY_FORCE");
+        if (force && *force) from_left = std::atoi(force);
+        static const char* log = std::getenv("DT_SKY_LOG");
+        static const uint32_t every = log && std::atoi(log) > 4 ? static_cast<uint32_t>(std::atoi(log)) : 240u;
+        static std::atomic<uint32_t> calls{0};
+        if (log && (calls.fetch_add(1) % every) < 4) {
+            REXLOG_WARN("aspect: sky piece {} x_in={} y={} -> {} px of mode 12 from the screen's left edge", ctx.r4.u32,
+                        ctx.r5.s32, ctx.r6.s32, from_left + ((ctx.r4.u32 & 1u) == 0 ? kPeriod : 0));
+        }
         int32_t x = from_left - extra;
         if ((ctx.r4.u32 & 1u) == 0) {
             x += kPeriod;           // the partner continues to the right
         }
         ctx.r5.s64 = x;
+        t_sky_piece = ctx.r4.u32 < 4 ? static_cast<int>(ctx.r4.u32) : -1;
     }
     __imp__sub_821E7E10(ctx, base);
+    t_sky_piece = -1;
 }
 
 // sub_82136CA8(out xy, to mode, in xy, from mode): move a 2D position authored for one display
@@ -774,19 +838,23 @@ REX_HOOK_RAW(sub_82136CA8) {
     //   sub_821E5598  quad: origin + size   (nearly everything; most quads have origin 0,0)
     //   sub_821E4EA8  filled rectangle, four corners
     //   sub_821E6190  text / button-glyph object, position converted in place
-    //   sub_821E7E10  sprite position, always 12 -> 13
     //
     // and NOT in the passes that feed those:
     //
     //   sub_821803E0, sub_8218A9F8, sub_8217E098  layout item -> position (then drawn as a quad)
     //   sub_82125448, sub_821257F8                a sprite building its matrix
     //   sub_821E7988                              the full-screen rectangle, already widened
-    const bool draws = lr == 0x821E55F8 || lr == 0x821E4F88 || lr == 0x821E61F0 || lr == 0x821E7E90;
+    //   sub_821E7E10                              the sky: a layer's position, always 12 -> 13; its
+    //                                             quads are then drawn through sub_821E5598 (until
+    //                                             v1.2.3 this one was shifted too, and the sky sat
+    //                                             that far to the right: see sub_821E7E10 above)
+    const bool draws = lr == 0x821E55F8 || lr == 0x821E4F88 || lr == 0x821E61F0;
+    const bool places_sky = lr == 0x821E7E90 && t_sky_piece >= 0;
     static const bool off = [] {
         const char* v = std::getenv("DT_ASPECT_HUD");   // dev: "left" keeps the uncorrected placement
         return v && *v == 'l';
     }();
-    if (off || !draws) {
+    if (off || (!draws && !places_sky)) {
         return;
     }
     constexpr uint32_t kModeTable = 0x82002420;   // 12 bytes a mode: width, height, wide flag
@@ -800,6 +868,22 @@ REX_HOOK_RAW(sub_82136CA8) {
     }
     const uint32_t wide_w = static_cast<uint32_t>(std::lround(static_cast<double>(table_h) * aspect / 2.0)) * 2;
     const float shift = (static_cast<float>(wide_w) - static_cast<float>(table_w)) * 0.5f;
+    if (places_sky) {
+        // Not moved (see above); only noted, for IsSkyQuad: where this piece's quads will be
+        // drawn, which is this position plus the shift their own origin gets, and how large the
+        // piece (4096x2048 in pixels of `from`) is there.
+        std::memcpy(&be, base + kModeTable + from * 12, 4);
+        const uint32_t from_w = std::byteswap(be);
+        if (from_w == 0) return;
+        const float scale = static_cast<float>(table_w) / static_cast<float>(from_w);
+        std::memcpy(&be, base + out, 4);
+        const float placed_x = std::bit_cast<float>(std::byteswap(be));
+        std::memcpy(&be, base + out + 4, 4);
+        const float placed_y = std::bit_cast<float>(std::byteswap(be));
+        std::lock_guard<std::mutex> lock(g_sky_mutex);
+        g_sky_pieces[t_sky_piece] = SkyPiece{placed_x + shift, placed_y, 4096.0f * scale, 2048.0f * scale, NowMs()};
+        return;
+    }
     std::memcpy(&be, base + out, 4);
     const float x = std::bit_cast<float>(std::byteswap(be)) + shift;
     be = std::byteswap(std::bit_cast<uint32_t>(x));

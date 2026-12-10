@@ -5,10 +5,18 @@
 # An AppImage is read-only, so everything that is yours lives in a folder
 # outside it: by default "daytona-data" beside the .AppImage file, holding the
 # game (game/), daytona.ini, saves/ and logs/. Pick another place with
-# --data_root=<folder> or the DAYTONA_DATA variable; RecompLauncher passes
-# --data_root itself, and starts this script from the unpacked AppImage (so
-# $APPIMAGE is not set then). If the folder beside the file cannot be written (the
-# AppImage sits somewhere read-only), ~/.local/share/daytona_recomp is used.
+# --data_root=<folder> or the DAYTONA_DATA variable. If the folder beside the
+# file cannot be written (the AppImage sits somewhere read-only),
+# ~/.local/share/daytona_recomp is used.
+#
+# RecompLauncher never runs the AppImage: it unpacks it into the game's folder
+# in its library, deletes the file, and starts this script from there, so
+# $APPIMAGE is not set and $here is the game's folder. It passes --data_root
+# (recomplauncher.json's start.args) and always sets RECOMPLAUNCHER_DATA to
+# the same folder, "recompdata" inside the game's folder. With "Skip Easy
+# Setup" it starts this script with no arguments at all, so the variable is
+# read too: without it the data went to "daytona-data" beside the game's
+# folder, a place the launcher neither backs up nor removes.
 #
 #   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --prepare --game=<your package>
 #       unpacks your Xbox Live Arcade package into the data folder, no window
@@ -34,8 +42,9 @@ done
 if [ -z "$data" ]; then
   # $APPIMAGE is the path of the .AppImage file; it is not set when the
   # unpacked folder is run directly (--appimage-extract), where the folder
-  # holding it serves instead.
-  data="${DAYTONA_DATA:-$(dirname "${APPIMAGE:-$here}")/daytona-data}"
+  # holding it serves instead. Under RecompLauncher its own data folder comes
+  # before that one (and after DAYTONA_DATA, which is the player's own word).
+  data="${DAYTONA_DATA:-${RECOMPLAUNCHER_DATA:-$(dirname "${APPIMAGE:-$here}")/daytona-data}}"
   if ! mkdir -p "$data" 2>/dev/null || [ ! -w "$data" ]; then
     data="${XDG_DATA_HOME:-$HOME/.local/share}/daytona_recomp"
     mkdir -p "$data"

@@ -68,7 +68,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.3: the F4 settings work with a controller alone, the HUD can sit at
 # the edges of a wide screen, the update check on Steam Deck / Linux and
 # macOS, tear-free picture on Steam Deck / Linux, old logs cleaned up.
-project(daytona VERSION 1.2.3 LANGUAGES C CXX)
+# 1.2.4: no more block of sky missing on very wide pictures, a size setting
+# for the F4 settings' text (larger by itself on a Steam Deck), and a fix
+# for RecompLauncher's "Skip Easy Setup".
+project(daytona VERSION 1.2.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

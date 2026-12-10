@@ -28,4 +28,12 @@ float Wanted();
 void SetHudPosition(std::string_view value);
 bool HudAtEdges();
 
+// Is this upright rectangle (in the pixels the game's 2D quads are drawn in on the wide screen)
+// one of the quads of the sky behind a race? The sky is four copies of a panorama, each a flat
+// quad and a row of picture tiles, placed afresh every picture (dt_aspect.cpp, sub_821E7E10);
+// true for a rectangle that lies in one of the four as placed in the last half second, with
+// its left, right and top on that copy's grid of tiles. For the renderer, whose "continue a
+// menu panel to the screen's edge" must not take a sky tile for a panel.
+bool IsSkyQuad(float x0, float y0, float x1, float y1);
+
 }  // namespace dt_aspect
