@@ -138,6 +138,11 @@ emit() {
   echo "  Its licence is placed beside this file as MoltenVK-LICENSE.txt when the"
   echo "  macOS bundle is staged."
   echo
+  echo "  The Steam Deck / Linux AppImage built in the Ubuntu 22.04 userland also"
+  echo "  ships LLVM's C++ runtime (libc++, libc++abi, libunwind; Apache-2.0 with"
+  echo "  LLVM exceptions). Its licence is placed beside this file as"
+  echo "  LLVM-runtime-LICENSE.txt when the AppImage is staged."
+  echo
 
   local missing=0
   for entry in "${COMPONENTS[@]}"; do

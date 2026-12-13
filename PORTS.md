@@ -7,9 +7,9 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.6 (SDK v0.9.3.1 + 36 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.6 (Vulkan; one AppImage; built on Ubuntu 26.04 under WSL, so it needs glibc 2.43 or newer; run on a Steam Deck in desktop mode) |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.6 (Vulkan over MoltenVK) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.7 (SDK v0.9.3.1 + 37 changes, D3D12, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.7 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from the next release on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC
@@ -92,21 +92,58 @@ shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
 - **Steam Deck / Linux:** build the `linux-amd64-release` preset in a git clone
   (WSL counts; a copy without `.git` cannot stamp the SDK version into the
   binaries). Then `APPIMAGETOOL=<path to appimagetool> scripts/stage_appimage.sh
-  <version>` makes `out/release/Daytona-USA-Deck-v<version>-Linux-x64.AppImage`
+  <version>` makes `out/release/Daytona-USA-Deck-v<version>-x86_64.AppImage`
   and its `.sha256`: one file holding `daytona`, the SDK runtime, both GPU
   plugins and `libTracyClient.so` under `usr/bin/`, `dist/AppRun` as the start
   script, the icon and desktop entry, `recomplauncher.json` at the top, and
   `RUN.txt` (from `dist/RUN.appimage.txt`) and the notices under
   `usr/share/doc/daytona/`. The script refuses on a version or SDK-stamp
   mismatch, a runtime with no SDK version, game data, a build-machine path or
-  an unresolved library. Rule 5 below.
+  an unresolved library. Rule 5 below. For a release, build it as "The Linux
+  AppImage for older systems" below says, so the file also starts on older systems.
 - **macOS:** as rule 8 below.
+
+### The Linux AppImage for older systems (Ubuntu 22.04 userland)
+
+A build on the WSL Ubuntu (26.04) needs that system's glibc 2.43 and a GCC 13
+or newer libstdc++ on the player's machine. Release AppImages are therefore
+built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
+`scripts/build_appimage_jammy.sh <git ref> <version>` (run in WSL; copy it to
+`~/dt-jammy/build_release.sh` if you like). Everything lives in `~/dt-jammy`:
+
+- `root/`: ubuntu-base 22.04.5 (cdimage.ubuntu.com, 29 MB) plus about 200 MB
+  of packages: clang-20, lld, libc++ / libc++abi / libunwind from apt.llvm.org,
+  cmake from apt.kitware.com, ninja and the X11 / Wayland / audio / udev
+  headers SDL3 configures against, and mesa's software Vulkan driver for test
+  runs, from archive.ubuntu.com. Set up on the first run, about 1.7 GB.
+- It is entered with `bwrap` as fake root (a user namespace with only your own
+  id, mapped to 0): `build_appimage_jammy.sh enter [command]`. apt works with
+  `APT::Sandbox::User "root"`; packages whose set-up needs other user ids
+  (dbus and friends) cannot be installed, so every install is
+  `--no-install-recommends`.
+- `src/daytona_recomp`: a git clone of `/mnt/d/projects/daytona_recomp` at the
+  ref, submodules cloned from the checkout's own submodule folders (no
+  network), `generated/` copied in. `LOCAL_CHANGES=1` also carries the
+  checkout's uncommitted changes (for a test, not a release).
+- Configure: the `linux-amd64-release` preset with `clang-20`,
+  `-DREXGLUE_BUILD_TESTS=OFF`, `-stdlib=libc++` added to `CMAKE_CXX_FLAGS` and
+  both linker flag sets. No CMake file knows about it; the normal builds are
+  unchanged.
+- `stage_appimage.sh` runs inside the userland; when the binaries need libc++
+  it stages `libc++.so.1`, `libc++abi.so.1` and `libunwind.so.1` into
+  `usr/bin/` and `dist/LLVM-runtime-LICENSE.txt` beside the notices.
+- The script then refuses if any ELF in the AppImage asks for glibc newer than
+  2.35, for any libstdc++ version, or for a library Ubuntu 22.04 cannot find.
+  `TEST=1` adds two unattended runs (`DT_AUTOPILOT`, game data from
+  `~/dt1112/daytona_recomp/extracted`): inside the userland, on the WSLg
+  display with mesa's software Vulkan, and on the WSL system itself.
+- The result is copied to `~/dt-jammy/out/`. First build about 25 minutes.
 
 ## Releases
 
 One SemVer tag per release; per-OS bundles are named
-`Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage` (a
-`.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip`. No game content goes into a bundle or a tag,
+`Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage`
+(`-Linux-x64.AppImage` up to v1.2.6, a `.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip`. No game content goes into a bundle or a tag,
 ever.
 
 Each tag gets a **GitHub Release with the per-OS bundles attached** (from v1.1.4

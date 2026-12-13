@@ -18,11 +18,11 @@
 # read too: without it the data went to "daytona-data" beside the game's
 # folder, a place the launcher neither backs up nor removes.
 #
-#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --prepare --game=<your package>
+#   ./Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage --prepare --game=<your package>
 #       unpacks your Xbox Live Arcade package into the data folder, no window
-#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage
+#   ./Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage
 #       plays
-#   ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --readme     (or --notices)
+#   ./Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage --readme     (or --notices)
 #       prints the help text (or the third-party licences) and exits
 here="$(dirname "$(readlink -f "$0")")"
 bin="$here/usr/bin"
@@ -32,7 +32,9 @@ data=""
 for arg in "$@"; do
   case "$arg" in
     --readme) cat "$doc/RUN.txt"; exit 0 ;;
-    --notices) cat "$doc/THIRD-PARTY-NOTICES.txt" "$doc/AppImage-runtime-LICENSE.txt"; exit 0 ;;
+    --notices) cat "$doc/THIRD-PARTY-NOTICES.txt" "$doc/AppImage-runtime-LICENSE.txt"
+      [ ! -f "$doc/LLVM-runtime-LICENSE.txt" ] || cat "$doc/LLVM-runtime-LICENSE.txt"
+      exit 0 ;;
     --data_root=*) data="${arg#--data_root=}" ;;
     # The setup step opens no window, so it must not need a display.
     --prepare | --prepare=true) export SDL_VIDEODRIVER=offscreen ;;

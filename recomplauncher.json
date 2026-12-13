@@ -89,7 +89,7 @@
   ],
   "system": {
     "windows": { "version": "10" },
-    "linux": { "glibc": "2.43" },
+    "linux": { "glibc": "2.35" },
     "macos": { "version": "13" }
   }
 }

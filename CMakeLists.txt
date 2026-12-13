@@ -76,7 +76,9 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.6: from the first real wheel report (a Thrustmaster T300RS):
 # Thrustmaster pedals right on automatic, the collision push the right way
 # round, and force-feedback test buttons on the Steering wheel page.
-project(daytona VERSION 1.2.6 LANGUAGES C CXX)
+# 1.2.7: the Steam Deck / Linux AppImage starts on older Linux systems
+# (glibc 2.35, Ubuntu 22.04, and newer); its file name ends -x86_64.AppImage.
+project(daytona VERSION 1.2.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

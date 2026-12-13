@@ -6,6 +6,42 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.7 — 2026-12-14
+
+The Steam Deck / Linux AppImage now starts on older Linux systems (glibc 2.35, Ubuntu 22.04, and newer),
+and its file name no longer says "Linux".
+
+- **What was wrong.** The AppImage was built on Ubuntu 26.04 (under WSL), so it asked for that system's C
+  library, glibc 2.43, and used the system's C++ library, which had to be GCC 13's or newer. It started on
+  a Steam Deck and on very new distributions only. Measured on the v1.2.6 file: glibc 2.43 was needed only
+  for five float maths functions (`sqrtf`, `acosf`, `asinf`, `atan2f`, `log10f`), the rest stopped at 2.38.
+  The AppImage catalogue's test, which runs on the oldest Ubuntu LTS still supported, failed for that reason.
+- **What changed.** The AppImage is now built inside an Ubuntu 22.04 userland (the official ubuntu-base
+  system unpacked into one folder and entered with `bwrap` as a user namespace: no admin rights, nothing
+  installed on the build machine), with clang 20 from apt.llvm.org and cmake from Kitware, by the new
+  `scripts/build_appimage_jammy.sh <git ref> <version>` (PORTS.md). It is built against LLVM's libc++
+  instead of the system's libstdc++, and `libc++.so.1`, `libc++abi.so.1` and `libunwind.so.1` travel inside
+  the AppImage next to the game, so the player's own C++ library no longer matters. They are shared
+  libraries rather than linked into each binary because the game is five binaries (the program, the SDK
+  runtime, two GPU plugins and Tracy) that pass C++ objects to each other; one copy of the runtime keeps
+  that safe. Their licence is in the AppImage as `LLVM-runtime-LICENSE.txt` (also shown by `--notices`) and
+  THIRD-PARTY-NOTICES.txt says so. One source change was needed: libc++ 20 has no `std::chrono::clock_cast`,
+  so the stand-in the SDK already had for macOS (`include/rex/chrono/chrono.h`) now also applies to libc++
+  builds; the Windows and macOS builds and a normal Linux build compile exactly as before.
+  `recomplauncher.json` now says glibc 2.35, and RUN.txt in both downloads says glibc 2.35 or newer.
+- **New file name:** `Daytona-USA-Deck-v<version>-x86_64.AppImage` (was `...-Linux-x64.AppImage`), as the
+  AppImage catalogue asks. RecompLauncher still finds it: "Deck", "x86_64" and the .AppImage ending are what
+  it looks for.
+- **What was checked, and how.** Every ELF file in the AppImage was read with `objdump -T`: the newest glibc
+  version asked for is 2.35 (the SDK runtime; everything else 2.34 or older), no libstdc++ version at all,
+  and `ldd` inside the Ubuntu 22.04 userland finds every library. The AppImage was then run unattended
+  (`DT_AUTOPILOT`, 120 s, mesa's software Vulkan driver, the window on the WSLg display) inside the Ubuntu
+  22.04 userland and, the same file, on Ubuntu 26.04 (the Steam Deck's glibc, 2.43): both reached the
+  swapchain, the menus and a race, with no error lines in the log and a clean exit.
+- **What was not checked.** A real Ubuntu 22.04 installation (only its userland, in a sandbox, on WSL's
+  kernel and display), a Steam Deck, any other distribution, a real GPU driver (only mesa's software one),
+  and sound by ear.
+
 ## v1.2.6 — 2026-12-14
 
 From the first detailed report by someone with a real steering wheel (a Thrustmaster T300RS with T3PA

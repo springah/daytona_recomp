@@ -7,7 +7,7 @@ redistribute it.
 Releases, source and bug reports: https://github.com/springah/daytona_recomp
 
 THE FILE AND ITS FOLDER
-  The download is one file, Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage. Make it
+  The download is one file, Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage. Make it
   executable once (Desktop Mode: right-click -> Properties -> Permissions ->
   "Is executable"; or  chmod +x Daytona-USA-Deck-*.AppImage ).
 
@@ -27,7 +27,7 @@ ADD YOUR GAME
   four bytes are the letters LIVE). From a terminal (Konsole), in the folder
   that holds the AppImage:
 
-      ./Daytona-USA-Deck-vX.Y.Z-Linux-x64.AppImage --prepare --game="<path to your package>"
+      ./Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage --prepare --game="<path to your package>"
 
   That unpacks the game (about 230 MB) into daytona-data/game. Your own file
   is only read. A version of the game other than the one this build was made
@@ -46,9 +46,9 @@ TO PLAY
   before the SEGA logo while the game's files are read for the first time.
 
 REQUIREMENTS
-  x86-64 Linux with glibc 2.43 or newer (SteamOS 3.9.7 or later), a Vulkan
-  driver, X11 or XWayland, and FUSE (every desktop Linux and SteamOS have
-  it). If it will not start, send daytona-data/deck-report.txt and the newest
+  x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04 or later, current
+  SteamOS), a Vulkan driver, X11 or XWayland, and FUSE (every desktop Linux
+  and SteamOS have it). If it will not start, send daytona-data/deck-report.txt and the newest
   file from daytona-data/logs/ with your report.
 
 CONTROLS

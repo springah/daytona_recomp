@@ -69,7 +69,7 @@ macOS AND STEAM DECK / LINUX
     and logs live in a folder named daytona-data beside it. From a terminal,
       ./Daytona-USA-Deck-*.AppImage --prepare --game="<path to your package>"
     unpacks your package there without a window. Needs a Vulkan driver,
-    X11/XWayland and glibc 2.43+ (SteamOS 3.9.7 or later). On the Deck, add
+    X11/XWayland and glibc 2.35+ (Ubuntu 22.04 or later, current SteamOS). On the Deck, add
     the AppImage to Steam as a non-Steam game to run it from Game Mode.
 
 CONTROLS

@@ -14,8 +14,17 @@
 # holding librexruntime.so and libTracyClient.so (default: the SDK submodule's
 # out/linux-amd64).
 #
-# The file is named <Game>-Deck-v<version>-Linux-x64.AppImage: RecompLauncher picks a
-# release's file for the player's system from the system and processor words in its name.
+# The file is named <Game>-Deck-v<version>-x86_64.AppImage: RecompLauncher picks a
+# release's file for the player's system from the words in its name ("Deck", "x86_64"
+# and the .AppImage ending are enough). No "Linux" in it: the AppImage catalogue asks
+# for that (up to v1.2.6 the name ended in -Linux-x64.AppImage).
+#
+# Which C library the file needs is decided by where it was built: a build in
+# the Ubuntu 22.04 userland (scripts/build_appimage_jammy.sh, PORTS.md) needs
+# glibc 2.35 or newer; a build on a newer system needs that system's glibc.
+# A build against LLVM's libc++ (the jammy build) needs libc++.so.1 and its
+# helpers: they are staged into usr/bin/ beside the game, so the player's own
+# C++ library does not matter.
 #
 # Run on Linux (WSL counts), never from Windows: the mode bits have to survive.
 # What goes in is this list and nothing else; no game data, ever.
@@ -27,7 +36,7 @@ build="${2:-$repo/out/build/linux-amd64-release}"
 out="${3:-$repo/out/release}"
 sdk_lib="${SDK_LIB:-$repo/thirdparty/rexglue-sdk/out/linux-amd64}"
 tool="${APPIMAGETOOL:?set APPIMAGETOOL to the path of appimagetool-x86_64.AppImage}"
-name="Daytona-USA-Deck-v$version-Linux-x64"
+name="Daytona-USA-Deck-v$version-x86_64"
 
 say() { printf '== %s\n' "$*"; }
 die() { printf 'REFUSED: %s\n' "$*" >&2; exit 1; }
@@ -60,6 +69,18 @@ app="$work/$name.AppDir"
 mkdir -p "$app/usr/bin" "$app/usr/share/doc/daytona"
 install -m 755 "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" \
   "$sdk_lib/librexruntime.so" "$sdk_lib/libTracyClient.so" "$app/usr/bin/"
+# A build against LLVM's libc++ (the Ubuntu 22.04 build) needs its C++ runtime,
+# which few systems have: stage the files the build machine resolves, next to
+# the game (AppRun puts usr/bin/ first on the library path). A libstdc++ build
+# needs none of them and stages nothing here.
+for lib in libc++.so.1 libc++abi.so.1 libunwind.so.1; do
+  p="$(LD_LIBRARY_PATH="$app/usr/bin" ldd "$app/usr/bin/"* 2>/dev/null |
+    awk -v l="$lib" '$1 == l && $3 ~ /^\// && !p { p = $3 } END { if (p) print p }' || true)"
+  [ -n "$p" ] || continue
+  install -m 755 "$(readlink -f "$p")" "$app/usr/bin/$lib"
+  echo "   staged $lib from $(readlink -f "$p")"
+  install -m 644 "$repo/dist/LLVM-runtime-LICENSE.txt" "$app/usr/share/doc/daytona/LLVM-runtime-LICENSE.txt"
+done
 install -m 755 "$repo/dist/AppRun" "$app/AppRun"
 install -m 644 "$repo/dist/daytona.desktop" "$app/daytona.desktop"
 install -m 644 "$repo/dist/RUN.appimage.txt" "$app/usr/share/doc/daytona/RUN.txt"
@@ -93,7 +114,7 @@ if find "$app" -iname '*.xex' -o -iname '*.xgs' -o -iname '*.xwb' | grep -q .; t
   die "game data in the staged tree"
 fi
 # No build-machine folder in anything that ships (PORTS.md rule 6).
-for needle in "$HOME" "/mnt/c/Users" "/mnt/d/"; do
+for needle in "$HOME/" "$repo" "/mnt/c/Users" "/mnt/d/"; do
   if grep -rlF -- "$needle" "$app" >/dev/null 2>&1; then
     grep -rlF -- "$needle" "$app" | sed 's/^/   path found in: /'
     die "a build-machine path ($needle) is recorded in a staged file"

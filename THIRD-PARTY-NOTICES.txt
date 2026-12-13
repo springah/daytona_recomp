@@ -71,6 +71,11 @@ COMPONENTS
   Its licence is placed beside this file as MoltenVK-LICENSE.txt when the
   macOS bundle is staged.
 
+  The Steam Deck / Linux AppImage built in the Ubuntu 22.04 userland also
+  ships LLVM's C++ runtime (libc++, libc++abi, libunwind; Apache-2.0 with
+  LLVM exceptions). Its licence is placed beside this file as
+  LLVM-runtime-LICENSE.txt when the AppImage is staged.
+
 
 ===============================================================================
 ReXGlue SDK (rexruntime, xenos GPU plugin; incl. Xenia-derived portions)
