@@ -9,7 +9,7 @@ per-platform build and packaging notes.
 ## v1.2.5 — 2026-12-13
 
 Steering wheels: pedals and buttons are set up by pressing them in the F4 settings, and pedals on a USB
-cable of their own are read. Windows and Steam Deck / Linux first; the macOS build follows.
+cable of their own are read. All three systems.
 
 - **Steering wheel: pedals and buttons set up by pressing them, in the F4 settings.** The first report from a
   real wheel (a Moza R5) was that the wheel buttons could not be remapped and the pedals did nothing. The

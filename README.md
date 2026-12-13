@@ -32,7 +32,7 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.5** is the current release on Windows and Steam Deck / Linux; its macOS build follows, and v1.2.4 is the newest one for macOS until then. On a Steam Deck the
+**v1.2.5** is the current release on all three systems. On a Steam Deck the
 game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
