@@ -290,6 +290,10 @@ struct GpuPluginIniSetting {
 };
 std::vector<GpuPluginIniSetting> g_ini_gpu_plugin_only;
 
+// [Wheel] force_feedback_reverse as the file had it (retired, ignored; see
+// LoadDaytonaIni); empty when the file has no such line.
+std::string g_ini_retired_reverse;
+
 // The [Graphics] settings of the native renderer that the F4 overlay edits and
 // that are not SDK cvars: what daytona.ini said at start, and what the overlay
 // has picked since. SaveDaytonaIni writes the picked values back; both take
@@ -407,14 +411,18 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# itself asks for about a third of the wheel's full force).\n"
         << "force_feedback_strength = 100\n"
         << "# true turns the sideways push of a collision around, for a wheel that\n"
-        << "# pushes toward the wall instead of away from it.\n"
-        << "force_feedback_reverse = false\n"
+        << "# pushes toward the wall instead of away from it. (It replaces\n"
+        << "# force_feedback_reverse, which is now ignored: the push already goes the\n"
+        << "# way that setting's true sent it.) F4 > Input > Steering wheel has test\n"
+        << "# buttons (centring spring, push left, push right) to see what the wheel does.\n"
+        << "force_feedback_flip_push = false\n"
         << "# Which joystick axis is which. Easiest set in the game: F4 > Input >\n"
         << "# Steering wheel, Assign, then press the pedal (or turn the wheel); Save to\n"
         << "# config writes it here. By hand: auto, or a number. A wheel is not a\n"
         << "# gamepad, so every make numbers its axes its own way; auto is steering 0,\n"
-        << "# accelerator 1, brake 2. Add - to an axis whose value falls as the pedal\n"
-        << "# goes down (accelerator_axis = 2-), + to one whose value rises, and half\n"
+        << "# accelerator 1, brake 2 (on a Thrustmaster accelerator 2, brake 1). Add -\n"
+        << "# to an axis whose value falls as the pedal goes down\n"
+        << "# (accelerator_axis = 2-), + to one whose value rises, and half\n"
         << "# to a pedal that rests at the centre of its range (1+half). Pedals on a\n"
         << "# USB cable of their own: their vendor:product id first (1DD2:100C/1-).\n"
         << "steering_axis = auto\n"
@@ -753,8 +761,15 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             SetCvarInt("wheel_force_feedback_strength", ClampInt(*value, 0, 400));
         }
     }
+    if (auto it = values.find("wheel.force_feedback_flip_push"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_flip_push", *value);
+    }
+    // Retired on 2026-12-14: the push's default direction was turned around (a
+    // Thrustmaster T300RS needed `true`), so the old key is read and ignored: a
+    // file with `true` gets the push it had, one with `false` the corrected one.
+    // Said once at start (OnPreSetup); "Save to config" renames the line.
     if (auto it = values.find("wheel.force_feedback_reverse"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_reverse", *value);
+        g_ini_retired_reverse = Trim(it->second);
     }
     for (const auto& [key, cvar] : {std::pair{"wheel.device", "wheel_device"},
                                     std::pair{"wheel.steering_axis", "wheel_steering_axis"},
@@ -831,7 +846,7 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "rotation", "wheel_rotation", nullptr},
     {"wheel", "force_feedback", "wheel_force_feedback", nullptr},
     {"wheel", "force_feedback_strength", "wheel_force_feedback_strength", nullptr},
-    {"wheel", "force_feedback_reverse", "wheel_force_feedback_reverse", nullptr},
+    {"wheel", "force_feedback_flip_push", "wheel_force_feedback_flip_push", nullptr},
     {"wheel", "steering_axis", "wheel_steering_axis", nullptr},
     {"wheel", "accelerator_axis", "wheel_accelerator_axis", nullptr},
     {"wheel", "brake_axis", "wheel_brake_axis", nullptr},
@@ -916,6 +931,7 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     std::string section;
     size_t first_section = std::string::npos;
     bool drop_blank = false;
+    bool flip_push_renamed = false;   // the retired force_feedback_reverse line became it
     for (const std::string& raw : lines) {
         const std::string text = Trim(raw);
         if (text == kFlatMarker) {   // the flat block of an earlier save, regenerated below
@@ -943,6 +959,17 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
         }
         if (is_setting) {
             const std::string id = section + "." + Lower(Trim(raw.substr(0, eq)));
+            // The retired key (LoadDaytonaIni) becomes its successor in the same place,
+            // under the comment that described it; a second one is dropped.
+            if (id == "wheel.force_feedback_reverse") {
+                if (auto it = wanted.find("wheel.force_feedback_flip_push"); it != wanted.end()) {
+                    out.push_back("force_feedback_flip_push = " + it->second);
+                    wanted.erase(it);
+                    flip_push_renamed = true;
+                }
+                continue;
+            }
+            if (id == "wheel.force_feedback_flip_push" && flip_push_renamed) continue;   // written above
             if (auto it = wanted.find(id); it != wanted.end()) {
                 const size_t comment = raw.find_first_of("#;", eq + 1);
                 std::string line = raw.substr(0, eq + 1) + " " + it->second;
@@ -1101,7 +1128,8 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
 // Window size row below sets the window alone.
 bool OverlayHidesCvar(std::string_view name) {
     // plume_vblank_hz belongs to the frame-rate mode (the "Frame rate" row sets it safely).
-    return name == "resolution" || name == "plume_vblank_hz";
+    // wheel_force_feedback_reverse is retired (ignored; see LoadDaytonaIni).
+    return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse";
 }
 
 // Still there with "Show advanced settings" on. The window rows repeat the
@@ -1127,7 +1155,7 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "wheel_rotation") return "Wheel rotation (degrees)";
     if (name == "wheel_force_feedback") return "Wheel force feedback";
     if (name == "wheel_force_feedback_strength") return "Force feedback strength (%)";
-    if (name == "wheel_force_feedback_reverse") return "Reverse collision push";
+    if (name == "wheel_force_feedback_flip_push") return "Turn collision push around";
     return {};
 }
 
@@ -1712,6 +1740,74 @@ public:
         SetExtraPanes(1);
     }
 
+    // The force-feedback test rows of the Steering wheel section: buttons that
+    // make the wheel play one known force (InputSystem::WheelFFTest), so a tester
+    // can say what the wheel really did. The SDK makes each test an effect of
+    // its own beside the game's, at the strength setting, logs what it sent and
+    // what the wheel answered, and removes it when its time is up. Without a
+    // wheel, or with one that has no force feedback, one line says so.
+    static void DrawForceFeedbackTests(rex::input::InputSystem* input,
+                                       const std::function<void()>& item_drawn) {
+        using rex::input::WheelFFTestKind;
+        constexpr uint32_t kUser = rex::input::kWheelUserIndex;
+        const ImVec4 kPrompt(1.0f, 0.85f, 0.3f, 1.0f);
+        const ImVec4 disabled = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        const auto wrapped = [](const ImVec4& color, const std::string& text) {
+            ImGui::PushStyleColor(ImGuiCol_Text, color);
+            ImGui::TextWrapped("%s", text.c_str());
+            ImGui::PopStyleColor();
+        };
+        ImGui::Spacing();
+        ImGui::TextDisabled("Force feedback test");
+        rex::input::WheelFFTestInfo ff;
+        if (input == nullptr || !input->GetWheelFFTestInfo(kUser, &ff)) {
+            wrapped(disabled, "No steering wheel: there is no force feedback to test.");
+            return;
+        }
+        if (!ff.available) {
+            wrapped(disabled, ff.why_not + " There is nothing to test.");
+            return;
+        }
+        wrapped(disabled, "This wheel offers: " + ff.effects);
+        wrapped(disabled, "Centring spring: for 3 seconds the wheel should pull back to the middle and resist "
+                          "being turned. Push left / right: the rim should turn that way for 1 second. At the "
+                          "strength setting (" + std::to_string(ff.strength_percent) + " %).");
+        if (!ff.enabled) {
+            wrapped(kPrompt, "Force feedback is switched off (Wheel force feedback): the tests send nothing.");
+        }
+        if (ff.flip_push) {
+            wrapped(kPrompt, "Turn collision push around is on: the two pushes are turned around as well.");
+        }
+        // The buttons on one line where they fit, else on the next.
+        const float right_edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        bool first = true;
+        // (No tooltips: the line above says what each does, and a tooltip would
+        // cover the answer below while the pad's cursor is on a button.)
+        const auto button = [&](const char* label, WheelFFTestKind kind) {
+            if (!first) {
+                const ImGuiStyle& style = ImGui::GetStyle();
+                const float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;
+                if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right_edge) ImGui::SameLine();
+            }
+            first = false;
+            if (ImGui::SmallButton(label)) input->WheelFFTest(kUser, kind);
+            item_drawn();
+        };
+        ImGui::PushID("##dt_ff_test");
+        button("Centring spring", WheelFFTestKind::kSpring);
+        button("Push left", WheelFFTestKind::kPushLeft);    // the rim should turn to the left
+        button("Push right", WheelFFTestKind::kPushRight);
+        button("Stop", WheelFFTestKind::kStop);
+        ImGui::PopID();
+        if (ff.playing) {
+            const char* names[] = {"Centring spring", "Push left", "Push right", "Stop"};
+            const int kind = std::clamp(static_cast<int>(ff.playing_kind), 0, 3);
+            wrapped(kPrompt, std::string("Playing: ") + names[kind] + ", " +
+                                 std::to_string(int(std::ceil(ff.seconds_left))) + " s left.");
+        }
+        if (!ff.last.empty()) wrapped(kPrompt, ff.last);
+    }
+
     // F4 > Input > Steering wheel (see wheel_ui above), handed to the SDK as a
     // section of the dialog (SetSettingsOverlaySection). A member only for the
     // dialog's FocusLastItem.
@@ -1736,6 +1832,16 @@ public:
         if (input == nullptr || !input->GetWheelSetupInfo(kUser, &info)) {
             g_state.target.clear();
             g_state.cancel_pending = false;
+            // The dry run (DT_WHEEL_PROBE): a wheel with no device, so nothing to set
+            // up, but the force-feedback tests run and are logged.
+            rex::input::WheelFFTestInfo ff;
+            if (input != nullptr && input->GetWheelFFTestInfo(kUser, &ff) && ff.dry_run) {
+                wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                        "Dry run (DT_WHEEL_PROBE): a wheel with no device behind it. There is nothing to "
+                        "set up; the force-feedback tests below are written to the log only.");
+                DrawForceFeedbackTests(input, item_drawn);
+                return;
+            }
             wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                     rex::cvar::Query<bool>("wheel")
                         ? "No steering wheel found. Plug it in and start the game again to set it up here."
@@ -1890,6 +1996,8 @@ public:
             ImGui::EndTable();
         }
         if (!g_state.message.empty()) wrapped(kPrompt, g_state.message);
+
+        DrawForceFeedbackTests(input, item_drawn);
 
         ImGui::Spacing();
         ImGui::TextDisabled("%s", info.buttons_auto ? "Buttons (auto: the usual layout)" : "Buttons");
@@ -2516,6 +2624,14 @@ protected:
             } else {
                 config.gpu_plugin = "plume";
             }
+        }
+
+        if (!g_ini_retired_reverse.empty()) {
+            REXLOG_WARN("daytona.ini: [Wheel] force_feedback_reverse = {} is ignored: it was retired on "
+                        "2026-12-14. A collision now pushes the way force_feedback_reverse = true did (the "
+                        "first real wheel to report, a Thrustmaster T300RS, needed that); "
+                        "force_feedback_flip_push = true turns it around. Save to config renames the line.",
+                        g_ini_retired_reverse);
         }
 
         g_native_renderer = config.gpu_plugin == "plume";

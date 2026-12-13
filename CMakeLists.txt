@@ -73,7 +73,10 @@ cmake_minimum_required(VERSION 3.25)
 # for RecompLauncher's "Skip Easy Setup".
 # 1.2.5: steering wheel pedals and buttons are set up by pressing them in
 # the F4 settings, and pedals on a USB cable of their own are read.
-project(daytona VERSION 1.2.5 LANGUAGES C CXX)
+# 1.2.6: from the first real wheel report (a Thrustmaster T300RS):
+# Thrustmaster pedals right on automatic, the collision push the right way
+# round, and force-feedback test buttons on the Steering wheel page.
+project(daytona VERSION 1.2.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

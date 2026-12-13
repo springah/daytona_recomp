@@ -6,6 +6,79 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.6 — 2026-12-14
+
+From the first detailed report by someone with a real steering wheel (a Thrustmaster T300RS with T3PA
+pedals, issue 8): Thrustmaster pedals are right on automatic, the collision push goes the right way by
+default, and the Steering wheel page can play test forces. All three systems.
+
+Steering wheels, after the first detailed report from a real wheel: a Thrustmaster T300RS with T3PA pedals
+(vendor 044F, product B66E; SDL lists it as a wheel and reads it as a plain joystick, 4 axes, 13 buttons, 1
+hat). Its log and words said three things: on auto the brake worked as the accelerator and the other way
+round; a collision pushed the wheel the wrong way until `force_feedback_reverse = true`; and the game's
+centring spring and inertia were created and started without an error, yet he felt no centring and no
+resistance. **Nobody here has a wheel: no force was felt by anyone for any of the changes below.**
+
+- **Thrustmaster pedals right on auto.** Auto read accelerator = axis 1 and brake = axis 2 (Logitech's order)
+  on every wheel read as a plain joystick. On the T300RS the brake is axis 1 and the accelerator axis 2
+  (the clutch is axis 3; all three rest at the top, +32512, and go to -32768). Auto now looks the wheel's
+  USB vendor up in a small table (`kPedalLayouts` in `thirdparty/rexglue-sdk/src/input/sdl/sdl_wheel.cpp`):
+  vendor 044F (Thrustmaster) means accelerator 2, brake 1; every other make keeps the old rule, and an
+  explicit `accelerator_axis` / `brake_axis` still wins. The table is per vendor, so other Thrustmaster
+  wheels get the same order; that is a guess for any model but the T300RS. The log line that announces the
+  wheel now ends with the layout auto uses and why ("pedals on auto: accelerator axis 2, brake axis 1
+  (Thrustmaster's order: vendor 044F, from a T300RS report)"), and the Steering wheel page's "auto (axis N)"
+  shows the axis read.
+- **A collision pushes the other way by default, and `force_feedback_reverse` is retired.** The game's push
+  to the left now goes out as a negative SDL level on the steering axis and its push to the right as a
+  positive one: exactly what `force_feedback_reverse = true` sent until now. (That a positive level turns
+  the rim to the right is inferred from this one wheel on Windows; no documentation says so.) The old key
+  would now have meant the opposite of what it said, so it is retired: `[Wheel] force_feedback_reverse` is
+  read and ignored, with one line in the log at start ("... is ignored: it was retired on 2026-12-14 ..."),
+  and no longer written. The new key **`force_feedback_flip_push`** (default `false`; the SDK setting
+  `wheel_force_feedback_flip_push`; F4 row "Turn collision push around") turns the push around for a wheel
+  that disagrees. **What happens to an existing daytona.ini:** every shipped one has
+  `force_feedback_reverse = false`; that line is now ignored, so such a wheel gets the corrected push. The
+  tester's `force_feedback_reverse = true` is ignored too, and the new default is the push he set by hand,
+  so his wheel stays right. Neither needs editing. The first "Save to config" replaces the old line, in its
+  place under its comment (which still describes it), with `force_feedback_flip_push = <the setting now>`,
+  `false` unless it was switched on in F4. The SDK keeps the old cvar `wheel_force_feedback_reverse`
+  (hidden, ignored; an app that sets it to true gets the same one log line) so old configs still load.
+- **Force-feedback test buttons on F4 > Input > Steering wheel**, so a tester can say what their wheel
+  really plays: a line with the effect types the wheel offers (as SDL reports them, with its room for
+  effects), **Centring spring** (a spring at full strength for 3 seconds), **Push left** and **Push right**
+  (a constant force for 1 second that should turn the rim that way; they go through the same sign rule as
+  the game's pushes, so "Push left" and the game's push to the left agree, and `force_feedback_flip_push`
+  turns both), and **Stop**, below the pedal rows, reached with the pad like the rest. Each test is an
+  effect of its own (the game's effects are not touched), with an SDL length of its own and removed when its
+  time is up; it is at the strength setting (above 100 % it is the wheel's full force), and on a wheel with
+  a gain control the device gain is 100 % while it plays and the game's gain is put back after. Force
+  feedback switched off: nothing is sent, and the page and the log say so. Every test logs what was sent,
+  the strength, the gain, whether the wheel accepted it (or its SDL error) and which of the game's effects
+  were playing ("wheel: force feedback test Push left: SDL constant force on the steering axis, level
+  -32767 ..."). Without a wheel, or on a wheel without force feedback, one line says so instead. SDK
+  side: `InputSystem::GetWheelFFTestInfo` / `WheelFFTest` through the SDL driver under its lock (the
+  overlay draws on the render thread), types in `rex/input/wheel.h`; an app that does not call them sees
+  no change. The test spring is meant to answer the open question of the report: whether this wheel plays an
+  SDL spring at all (his Thrustmaster control panel's spring setting, or our translation, are both still
+  possible causes; nothing in the translation of the game's spring was changed).
+- Checked on Windows at 1280x720 with the settings text at "Larger", the pad scripted (`REX_PAD_SCRIPT`):
+  a fake T300 (`REX_FAKE_JOYSTICKS="Fake T300|044F:B66E|wheel|4|13|0,32512,32512,32512"`) with axis 2
+  pressed then axis 1 (`wheel_log` lines: "accelerator 1.00 brake 0.00", then "accelerator 0.00 brake
+  1.00"), the announcing line as quoted above, the page showing "auto (axis 2, reversed)" and "auto (axis 1,
+  reversed)" and, the virtual joystick having no force feedback, the one line instead of the test rows; a
+  fake 046D:C24F keeping accelerator 1, brake 2 ("Logitech's order"); without a wheel, the page's one line.
+  In the dry run (`DT_WHEEL_PROBE=1`) the page has the test rows; the pad pressed Centring spring, Push left,
+  Push right and Stop, and the log has each request as it would be sent and each ending. The game's two
+  pushes as translated: with `force_feedback_reverse = true` (ignored) effect 2 (its push to the left) is
+  level -32767 and effect 1 +32767; with `force_feedback_reverse = false` (ignored) and
+  `force_feedback_flip_push = true`, +32767 and -32767, and the test pushes turned the same way (at strength
+  50 %, ±16384). Save to config (`DT_SAVE_INI=1`) turned the old line into `force_feedback_flip_push =
+  false` in the first case and `= true` in the second. **Not checked:** any real wheel, any force at all
+  (whether the default push is now right on other wheels, whether the test spring is felt on the T300RS,
+  whether a wheel accepts a seventh effect beside the game's six), a test with a game force playing, Linux,
+  macOS and the Steam Deck.
+
 ## v1.2.5 — 2026-12-13
 
 Steering wheels: pedals and buttons are set up by pressing them in the F4 settings, and pedals on a USB

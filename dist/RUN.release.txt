@@ -92,7 +92,16 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   shifter itself and sends its own force feedback (centring, friction on the
   grid, the push of a wall or another car). The settings are under [Wheel]
   in daytona.ini: rotation, force_feedback, force_feedback_strength,
-  force_feedback_reverse, and which axis and button is which.
+  force_feedback_flip_push, and which axis and button is which. (The old
+  force_feedback_reverse is now ignored: a wall pushes the way its true
+  did, which a Thrustmaster T300RS needed. If yours pushes toward the
+  wall, set force_feedback_flip_push = true.) On a Thrustmaster, auto
+  takes axis 2 as the accelerator and axis 1 as the brake.
+
+  To see what your wheel's force feedback does: F4 > Input > Steering
+  wheel, Force feedback test. Centring spring should pull the wheel back
+  to the middle for 3 seconds; Push left / Push right should turn the rim
+  that way for 1 second; Stop ends it. Each is written to the log.
 
   If a pedal or a button does nothing, set it up by pressing it: F4 > Input >
   Steering wheel, Assign beside Accelerator (or Brake, Steering, a button),
@@ -105,10 +114,12 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   Nobody has driven this on a wheel yet, so tell me how it goes. The most
   useful report: set "log = true"
   under [Wheel], start the game, turn the wheel, press each pedal and
-  button once, drive into a wall, quit, and attach the newest file from
-  logs/. Say which wheel it is, and what you felt: whether the wheel
-  centres itself, whether a wall pushes it away from the wall or toward it,
-  and how strong it is. enabled = false switches all of it off.
+  button once, press the three force feedback test buttons, drive into a
+  wall, quit, and attach the newest file from logs/. Say which wheel it
+  is, and what you felt: whether the wheel centres itself (in the race
+  and with the test spring), which way each test push turned the rim,
+  whether a wall pushes it away from the wall or toward it, and how strong
+  it is. enabled = false switches all of it off.
 
 SETTINGS AND LOGS
   Press F4 (or Start+Select together on a pad) for the in-game settings

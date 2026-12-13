@@ -67,7 +67,12 @@ CONTROLS
   itself. If a pedal or a button does nothing, set it up by pressing it: F4 >
   Input > Steering wheel, Assign, then press the pedal all the way down (or
   the button); the bars there show what the game reads. Pedals on a USB cable
-  of their own are found the same way. Save to config keeps it.
+  of their own are found the same way. Save to config keeps it. On a
+  Thrustmaster, auto takes axis 2 as the accelerator and axis 1 as the brake.
+  The same page has force feedback tests: Centring spring (3 seconds), Push
+  left and Push right (1 second each, the rim should turn that way) and Stop.
+  If a wall pushes the wheel toward it, set force_feedback_flip_push = true
+  under [Wheel] in daytona.ini (the old force_feedback_reverse is ignored).
 
 SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
