@@ -24,6 +24,7 @@
 #include <rex/platform/env.h>
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
+#include <rex/system/kernel_state.h>
 #include <rex/system/xthread.h>
 #include <rex/ui/flags.h>
 #include <rex/ui/imgui_drawer.h>
@@ -408,18 +409,23 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true turns the sideways push of a collision around, for a wheel that\n"
         << "# pushes toward the wall instead of away from it.\n"
         << "force_feedback_reverse = false\n"
-        << "# Which joystick axis is which: auto, or a number. A wheel is not a\n"
+        << "# Which joystick axis is which. Easiest set in the game: F4 > Input >\n"
+        << "# Steering wheel, Assign, then press the pedal (or turn the wheel); Save to\n"
+        << "# config writes it here. By hand: auto, or a number. A wheel is not a\n"
         << "# gamepad, so every make numbers its axes its own way; auto is steering 0,\n"
-        << "# accelerator 1, brake 2. If a pedal is wrong, set log = true, press each\n"
-        << "# pedal and read the numbers in logs/. Add - to an axis that runs\n"
-        << "# backwards (accelerator_axis = 2-).\n"
+        << "# accelerator 1, brake 2. Add - to an axis whose value falls as the pedal\n"
+        << "# goes down (accelerator_axis = 2-), + to one whose value rises, and half\n"
+        << "# to a pedal that rests at the centre of its range (1+half). Pedals on a\n"
+        << "# USB cable of their own: their vendor:product id first (1DD2:100C/1-).\n"
         << "steering_axis = auto\n"
         << "accelerator_axis = auto\n"
         << "brake_axis = auto\n"
-        << "# Which button is which, as name:number pairs. auto is\n"
+        << "# Which button is which, as name:number pairs (also set in F4 > Input >\n"
+        << "# Steering wheel, by pressing them). auto is\n"
         << "# a:0 b:1 x:2 y:3 shift_up:4 shift_down:5 back:8 start:9 (Logitech's\n"
         << "# order) with the d-pad from the hat. For an H-pattern shifter add its\n"
-        << "# positions: gear1:12 gear2:13 gear3:14 gear4:15\n"
+        << "# positions: gear1:12 gear2:13 gear3:14 gear4:15. A button on another\n"
+        << "# device: name:vendor:product/number (shift_up:1DD2:100C/0).\n"
         << "buttons = auto\n"
         << "# Part of the device's name, for a wheel that is not recognised as one.\n"
         << "device =\n"
@@ -1512,6 +1518,160 @@ ImFont* PickSettingsFont(float display_height) {
 // is cleared before the drawer goes.
 std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
 
+// ── The settings' steering-wheel section ─────────────────────────────────────
+// F4 > Input > Steering wheel: which axis is the steering, the accelerator and
+// the brake, and which wheel button is which, set by pressing them, with live
+// bars that show what the game reads. (Until 2026-12-13 a player had to edit
+// [Wheel] in daytona.ini with numbers read out of the log; the first report
+// from a real wheel, a Moza R5, was that its pedals did nothing.) The SDK does
+// the watching (InputSystem::WheelCaptureStart: the wheel and every other
+// joystick that is not a gamepad, so pedals on a cable of their own are found
+// too) and writes nothing; this section puts each result into the wheel_*
+// setting in that setting's own format, so "Save to config" stores it in
+// [Wheel] like any other setting. Drawn on the render thread; the input system
+// is asked afresh every frame (it is gone once the game shuts down).
+namespace wheel_ui {
+
+rex::input::InputSystem* Input() {
+    auto* kernel_state = REX_KERNEL_STATE();
+    auto* emulator = kernel_state ? kernel_state->emulator() : nullptr;
+    return emulator ? static_cast<rex::input::InputSystem*>(emulator->input_system()) : nullptr;
+}
+
+// The buttons in the order a player looks for them, with their labels.
+constexpr std::pair<const char*, const char*> kButtonRows[] = {
+    {"a", "A"},           {"b", "B"},           {"x", "X"},
+    {"y", "Y"},           {"start", "Start"},   {"back", "Back"},
+    {"shift_up", "Shift up"},  {"shift_down", "Shift down"},
+    {"gear1", "Gear 1"},  {"gear2", "Gear 2"},  {"gear3", "Gear 3"},
+    {"gear4", "Gear 4"},  {"gear5", "Gear 5"},  {"gear6", "Gear 6"},
+    {"lb", "LB"},         {"rb", "RB"},         {"ls", "Left stick press"},
+    {"rs", "Right stick press"}, {"up", "D-pad up"}, {"down", "D-pad down"},
+    {"left", "D-pad left"}, {"right", "D-pad right"},
+};
+
+struct Axis {
+    const char* id;       // the capture target
+    const char* label;
+    const char* cvar;
+    rex::input::WheelCaptureKind kind;
+    const char* prompt;
+};
+constexpr Axis kAxes[] = {
+    {"steer", "Steering", "wheel_steering_axis", rex::input::WheelCaptureKind::kSteering,
+     "Turn the wheel to the right (a quarter turn or more)"},
+    {"accel", "Accelerator", "wheel_accelerator_axis", rex::input::WheelCaptureKind::kPedal,
+     "Press the accelerator all the way down"},
+    {"brake", "Brake", "wheel_brake_axis", rex::input::WheelCaptureKind::kPedal,
+     "Press the brake all the way down"},
+};
+
+// What a capture is for, and the steps around it. Render thread only.
+struct State {
+    std::string target;           // "steer", "accel", "brake", or a button name; empty = none
+    bool by_pad = false;          // started with the gamepad: the cursor follows the row
+    bool focus_cancel = false;    // put the cursor on the row's Cancel button
+    std::string focus_assign;     // after a capture: put it back on that row's Assign
+    bool cancel_pending = false;  // B was pressed during a button capture (see Cancel)
+    std::chrono::steady_clock::time_point cancel_at{};
+    std::chrono::steady_clock::time_point quiet_until{};   // Assign does nothing until then
+    std::string message;          // what the last capture did
+};
+State g_state;
+
+bool Capturing() {
+    return !g_state.target.empty();
+}
+
+void StopCapture(const char* why) {
+    if (!Capturing()) return;
+    if (auto* input = Input()) input->WheelCaptureCancel(rex::input::kWheelUserIndex);
+    g_state.message = why;
+    g_state.focus_assign = g_state.by_pad ? g_state.target : std::string();
+    g_state.target.clear();
+    g_state.cancel_pending = false;
+    g_state.quiet_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+}
+
+// B on the gamepad while a capture runs. A wheel that SDL reads as a gamepad
+// (an Xbox wheel) moves the settings with its own buttons too, and its B may be
+// the very button being assigned: a button capture is therefore given a
+// quarter of a second to see that press before B counts as "cancel".
+void CancelFromPad() {
+    if (!Capturing() || g_state.cancel_pending) return;
+    bool button = false;
+    for (const auto& [name, label] : kButtonRows) button = button || g_state.target == name;
+    if (!button) {
+        StopCapture("Cancelled.");
+        return;
+    }
+    g_state.cancel_pending = true;
+    g_state.cancel_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+}
+
+std::string DeviceText(uint16_t vendor, uint16_t product, const std::string& name) {
+    char id[16];
+    std::snprintf(id, sizeof(id), "%04X:%04X", vendor, product);
+    return name.empty() ? std::string(id) : name + " (" + id + ")";
+}
+
+// "auto (axis 1, reversed)", "axis 2 on Pedals (1DD2:100C)", ...
+std::string DescribeAxis(const rex::input::WheelAxisInfo& a, bool pedal) {
+    if (a.mapped) return "auto (the wheel's own layout)";
+    std::string text = "axis " + std::to_string(a.index);
+    if (a.direction < 0) text += ", reversed";
+    if (a.half) text += ", from the centre";
+    if (pedal && a.automatic && a.centre_guess) text += ", rests mid-way?";
+    if (!a.on_wheel) {
+        text += " on " + DeviceText(a.vendor, a.product, a.device_name);
+        if (!a.device_connected) text += " (not connected)";
+    }
+    return a.automatic ? "auto (" + text + ")" : text;
+}
+
+// wheel_buttons as name -> value ("5", "1DD2:100C/3"), in the order written.
+std::vector<std::pair<std::string, std::string>> ParseButtons(std::string_view text) {
+    std::vector<std::pair<std::string, std::string>> pairs;
+    while (!text.empty()) {
+        const size_t end = text.find_first_of(" ,;\t");
+        const std::string_view pair = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        const size_t sep = pair.find_first_of(":=");
+        if (pair.empty() || sep == std::string_view::npos) continue;
+        pairs.emplace_back(Lower(std::string(pair.substr(0, sep))), std::string(pair.substr(sep + 1)));
+    }
+    return pairs;
+}
+
+std::string JoinButtons(const std::vector<std::pair<std::string, std::string>>& pairs) {
+    std::string text;
+    for (const auto& [name, value] : pairs) {
+        if (!text.empty()) text += ' ';
+        text += name + ":" + value;
+    }
+    return text;
+}
+
+// The map in force, with `name` on `value` (empty = cleared): whatever that
+// name had goes, and so does any other name on that same button.
+std::string WithButton(const std::string& in_force, const std::string& name, const std::string& value) {
+    auto pairs = ParseButtons(in_force);
+    std::erase_if(pairs, [&](const auto& p) {
+        return p.first == name || (!value.empty() && Lower(p.second) == Lower(value));
+    });
+    if (!value.empty()) pairs.emplace_back(name, value);
+    return JoinButtons(pairs);
+}
+
+const char* ButtonLabel(std::string_view name) {
+    for (const auto& [n, label] : kButtonRows) {
+        if (name == n) return label;
+    }
+    return "?";
+}
+
+}  // namespace wheel_ui
+
 // The settings overlay plus a "Quit game" button (GitHub issue #5: fullscreen
 // had no obvious way out but Alt+F4). A small second window pinned to the top
 // right, with a confirm step, because the overlay is opened mid-race too. A
@@ -1528,10 +1688,251 @@ public:
         SetExtraPanes(1);
     }
 
+    // F4 > Input > Steering wheel (see wheel_ui above), handed to the SDK as a
+    // section of the dialog (SetSettingsOverlaySection). A member only for the
+    // dialog's FocusLastItem.
+    static void DrawWheelSection(const std::function<void()>& item_drawn) {
+        using namespace wheel_ui;
+        using rex::input::WheelCaptureKind;
+        using rex::input::WheelCaptureStatus;
+        constexpr uint32_t kUser = rex::input::kWheelUserIndex;
+        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
+                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
+        const ImVec4 kPrompt(1.0f, 0.85f, 0.3f, 1.0f);
+        const ImVec4 kHeld(0.45f, 1.0f, 0.45f, 1.0f);
+        const auto wrapped = [](const ImVec4& color, const std::string& text) {
+            ImGui::PushStyleColor(ImGuiCol_Text, color);
+            ImGui::TextWrapped("%s", text.c_str());
+            ImGui::PopStyleColor();
+        };
+
+        ImGui::SeparatorText("Steering wheel");
+        rex::input::InputSystem* input = Input();
+        rex::input::WheelSetupInfo info;
+        if (input == nullptr || !input->GetWheelSetupInfo(kUser, &info)) {
+            g_state.target.clear();
+            g_state.cancel_pending = false;
+            wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                    rex::cvar::Query<bool>("wheel")
+                        ? "No steering wheel found. Plug it in and start the game again to set it up here."
+                        : "The steering wheel is switched off (Steering wheel, under Input). Switch it "
+                          "on, then start the game again with the wheel plugged in.");
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+
+        // The capture, once a frame: Escape cancels at once, B after a moment
+        // (CancelFromPad), and the SDK gives up by itself after 8 seconds.
+        float seconds_left = 0.0f;
+        if (Capturing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) StopCapture("Cancelled.");
+        if (Capturing()) {
+            rex::input::WheelCaptureResult result;
+            input->WheelCapturePoll(kUser, &result);
+            const auto finish = [](std::string message) {
+                g_state.message = std::move(message);
+                g_state.focus_assign = g_state.by_pad ? g_state.target : std::string();
+                g_state.target.clear();
+                g_state.cancel_pending = false;
+                g_state.quiet_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            };
+            const std::string where =
+                result.on_wheel ? std::string()
+                                : " on " + DeviceText(result.vendor, result.product, result.device_name);
+            if (result.status == WheelCaptureStatus::kWaiting) {
+                seconds_left = result.seconds_left;
+            } else if (result.status == WheelCaptureStatus::kDone) {
+                const Axis* axis = nullptr;
+                for (const Axis& a : kAxes) {
+                    if (g_state.target == a.id) axis = &a;
+                }
+                if (axis != nullptr) {
+                    rex::cvar::SetFlagByName(axis->cvar, result.setting);
+                    std::string text = std::string(axis->label) + ": axis " + std::to_string(result.index);
+                    if (result.direction < 0) text += ", reversed";
+                    if (result.half) text += ", from the centre";
+                    finish(text + where + ".");
+                } else {
+                    // Whatever this name and this button had before goes.
+                    std::string taken;
+                    for (const auto& [name, value] : ParseButtons(info.buttons_map)) {
+                        if (name != g_state.target && Lower(value) == Lower(result.setting)) {
+                            taken += std::string(taken.empty() ? "" : ", ") + ButtonLabel(name);
+                        }
+                    }
+                    rex::cvar::SetFlagByName("wheel_buttons",
+                                             WithButton(info.buttons_map, g_state.target, result.setting));
+                    std::string text = std::string(ButtonLabel(g_state.target)) + ": button " +
+                                       std::to_string(result.index) + where;
+                    if (!taken.empty()) text += " (taken from " + taken + ")";
+                    finish(text + ".");
+                }
+            } else if (result.status == WheelCaptureStatus::kTimedOut) {
+                finish("Nothing was pressed in 8 seconds; left as it was.");
+            } else {
+                finish("The wheel went away; left as it was.");
+            }
+            if (Capturing() && g_state.cancel_pending && now >= g_state.cancel_at) {
+                StopCapture("Cancelled.");
+            }
+        }
+        const auto start = [&](const char* target, WheelCaptureKind kind) {
+            if (now < g_state.quiet_until || Capturing()) return;   // the press that just ended one
+            if (input->WheelCaptureStart(kUser, kind)) {
+                g_state.target = target;
+                g_state.by_pad = ImGui::GetIO().NavVisible;
+                g_state.focus_cancel = g_state.by_pad;
+                g_state.message.clear();
+            } else {
+                g_state.message = "The wheel could not be watched.";
+            }
+        };
+        // While a capture runs: the prompt, the seconds left and Cancel.
+        const auto capture_cell = [&](const char* prompt) {
+            wrapped(kPrompt, std::string(prompt) + "...  " +
+                                 std::to_string(int(std::ceil(seconds_left))) + " s");
+            if (ImGui::SmallButton("Cancel")) StopCapture("Cancelled.");
+            if (g_state.focus_cancel) {
+                g_state.focus_cancel = false;
+                FocusLastItem();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(B or Esc)");
+        };
+        // After a capture started from the pad, the cursor goes back to its Assign.
+        const auto assign_focus = [](const char* target) {
+            if (g_state.focus_assign == target) {
+                g_state.focus_assign.clear();
+                FocusLastItem();
+            }
+        };
+
+        ImGui::TextDisabled("%s", DeviceText(info.vendor, info.product, info.name).c_str());
+        if (!info.other_devices.empty()) {
+            std::string others;
+            for (const std::string& name : info.other_devices) others += (others.empty() ? "" : ", ") + name;
+            wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "Also watched while assigning: " + others);
+        }
+
+        if (ImGui::BeginTable("##dt_wheel_axes", 2, kFlags)) {
+            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+            for (const Axis& axis : kAxes) {
+                const bool pedal = axis.kind == WheelCaptureKind::kPedal;
+                const rex::input::WheelAxisInfo& a = std::string_view(axis.id) == "steer" ? info.steering_axis
+                                                     : std::string_view(axis.id) == "accel"
+                                                         ? info.accelerator_axis
+                                                         : info.brake_axis;
+                ImGui::PushID(axis.id);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(axis.label);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Assign, then %s. Auto puts it back to the usual axis.",
+                                      pedal ? "press the pedal all the way down" : "turn the wheel to the right");
+                }
+                ImGui::TableNextColumn();
+                if (g_state.target == axis.id) {
+                    capture_cell(axis.prompt);
+                } else {
+                    if (ImGui::SmallButton("Assign")) start(axis.id, axis.kind);
+                    item_drawn();
+                    assign_focus(axis.id);
+                    if (!a.automatic) {
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Auto")) rex::cvar::SetFlagByName(axis.cvar, "auto");
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextWrapped("%s", DescribeAxis(a, pedal).c_str());
+                }
+                ImGui::PopID();
+            }
+            // What the game reads now, so a pedal can be seen to work.
+            const auto bar = [](const char* label, float fraction, const char* text) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("%s", label);
+                ImGui::TableNextColumn();
+                ImGui::ProgressBar(std::clamp(fraction, 0.0f, 1.0f), ImVec2(-FLT_MIN, 0.0f), text);
+            };
+            char text[32];
+            std::snprintf(text, sizeof(text), "%+d %%", int(std::lround(info.steering * 100.0f)));
+            bar("  steering now", (info.steering + 1.0f) * 0.5f, text);
+            std::snprintf(text, sizeof(text), "%d %%", int(std::lround(info.accelerator * 100.0f)));
+            bar("  accelerator now", info.accelerator, text);
+            std::snprintf(text, sizeof(text), "%d %%", int(std::lround(info.brake * 100.0f)));
+            bar("  brake now", info.brake, text);
+            ImGui::EndTable();
+        }
+        if (!g_state.message.empty()) wrapped(kPrompt, g_state.message);
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", info.buttons_auto ? "Buttons (auto: the usual layout)" : "Buttons");
+        if (ImGui::BeginTable("##dt_wheel_buttons", 2, kFlags)) {
+            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+            const auto pairs = ParseButtons(info.buttons_map);
+            for (const auto& [name, label] : kButtonRows) {
+                std::string value;
+                for (const auto& [n, v] : pairs) {
+                    if (n == name) value = v;
+                }
+                const auto slot = std::find(rex::input::kWheelButtonNames.begin(),
+                                            rex::input::kWheelButtonNames.end(), name);
+                const bool held = slot != rex::input::kWheelButtonNames.end() &&
+                                  (info.names_held >> (slot - rex::input::kWheelButtonNames.begin()) & 1u);
+                ImGui::PushID(name);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(label);
+                if (held) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(kHeld, "held");
+                }
+                ImGui::TableNextColumn();
+                if (g_state.target == name) {
+                    capture_cell("Press the button on the wheel");
+                } else {
+                    if (ImGui::SmallButton("Assign")) start(name, WheelCaptureKind::kButton);
+                    item_drawn();
+                    assign_focus(name);
+                    if (!value.empty()) {
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Clear")) {
+                            rex::cvar::SetFlagByName("wheel_buttons", WithButton(info.buttons_map, name, ""));
+                        }
+                    }
+                    ImGui::SameLine();
+                    if (value.empty()) {
+                        ImGui::TextDisabled("not set");
+                    } else if (const size_t slash = value.find('/'); slash != std::string::npos) {
+                        ImGui::Text("button %s on %s", value.c_str() + slash + 1, value.substr(0, slash).c_str());
+                    } else {
+                        ImGui::Text("button %s", value.c_str());
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        if (!info.buttons_auto) {
+            if (ImGui::SmallButton("All buttons to auto")) rex::cvar::SetFlagByName("wheel_buttons", "auto");
+            ImGui::SameLine();
+        }
+        ImGui::TextDisabled("Held on the wheel now: %s", info.raw_held.empty() ? "none" : info.raw_held.c_str());
+    }
+
 protected:
     static constexpr int kQuitPane = kPaneCount;
 
     bool OnGamepadBack() override {
+        // B while the wheel section waits for a pedal or a button cancels that.
+        if (wheel_ui::Capturing()) {
+            wheel_ui::CancelFromPad();
+            return true;
+        }
         if (!confirm_) return false;
         confirm_ = false;
         focus_button_ = true;
@@ -2212,10 +2613,14 @@ protected:
         rex::ui::SetSettingsOverlayCvarLabels(&OverlayCvarLabel);
         rex::ui::SetSettingsOverlayKeybindSharing(&OverlayKeybindsMayShare);
         rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
+        // F4 > Input > Steering wheel: the wheel set up by pressing (wheel_ui).
+        rex::ui::SetSettingsOverlaySection("Input/Steering wheel",
+                                           &DaytonaSettingsDialog::DrawWheelSection);
         // "Reset all to defaults" also resets the rows that are not SDK cvars
         // (settings text size, frame rate, aspect ratio, HUD position, internal
         // resolution), to what a new daytona.ini has.
         rex::ui::SetSettingsOverlayResetHandler([] {
+            wheel_ui::StopCapture("");   // the wheel settings it would write were just reset
             const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
             g_ini_picked = NativeIniSettings{};
             dt_aspect::SetHudPosition(g_ini_picked.hud);

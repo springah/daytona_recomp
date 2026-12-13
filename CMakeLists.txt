@@ -71,7 +71,9 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.4: no more block of sky missing on very wide pictures, a size setting
 # for the F4 settings' text (larger by itself on a Steam Deck), and a fix
 # for RecompLauncher's "Skip Easy Setup".
-project(daytona VERSION 1.2.4 LANGUAGES C CXX)
+# 1.2.5: steering wheel pedals and buttons are set up by pressing them in
+# the F4 settings, and pedals on a USB cable of their own are read.
+project(daytona VERSION 1.2.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

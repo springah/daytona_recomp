@@ -63,6 +63,11 @@ CONTROLS
       menus             arrows or WASD to move, Space or Enter to choose,
                         Backspace to go back
   Every key can be changed in the settings overlay (SETTINGS).
+  A steering wheel plugged in before the game starts becomes player 1's by
+  itself. If a pedal or a button does nothing, set it up by pressing it: F4 >
+  Input > Steering wheel, Assign, then press the pedal all the way down (or
+  the button); the bars there show what the game reads. Pedals on a USB cable
+  of their own are found the same way. Save to config keeps it.
 
 SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings

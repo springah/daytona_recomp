@@ -93,8 +93,16 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   in daytona.ini: rotation, force_feedback, force_feedback_strength,
   force_feedback_reverse, and which axis and button is which.
 
-  Nobody has driven this on a wheel yet, so expect a pedal or a button on
-  the wrong number, and tell me. The most useful report: set "log = true"
+  If a pedal or a button does nothing, set it up by pressing it: F4 > Input >
+  Steering wheel, Assign beside Accelerator (or Brake, Steering, a button),
+  then press that pedal all the way down and let go (turn the wheel to the
+  right; press the button). B or Esc cancels; after 8 seconds it gives up by
+  itself. The bars below show what the game reads, so you can see a pedal
+  work. Pedals on a USB cable of their own are found the same way. Save to
+  config keeps it in daytona.ini.
+
+  Nobody has driven this on a wheel yet, so tell me how it goes. The most
+  useful report: set "log = true"
   under [Wheel], start the game, turn the wheel, press each pedal and
   button once, drive into a wall, quit, and attach the newest file from
   logs/. Say which wheel it is, and what you felt: whether the wheel

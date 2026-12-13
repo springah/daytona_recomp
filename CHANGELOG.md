@@ -6,6 +6,58 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.5 — 2026-12-13
+
+Steering wheels: pedals and buttons are set up by pressing them in the F4 settings, and pedals on a USB
+cable of their own are read. Windows and Steam Deck / Linux first; the macOS build follows.
+
+- **Steering wheel: pedals and buttons set up by pressing them, in the F4 settings.** The first report from a
+  real wheel (a Moza R5) was that the wheel buttons could not be remapped and the pedals did nothing. The
+  settings showed the wheel's on/off, rotation and force-feedback rows but not which axis or button is
+  which: a player had to edit [Wheel] in daytona.ini with numbers read out of the log. There is now a
+  section **F4 > Input > Steering wheel** (`src/main.cpp`, `wheel_ui` and `DaytonaSettingsDialog::DrawWheelSection`):
+  a row each for steering, accelerator and brake that shows what is set ("auto (axis 1, reversed)", "axis 0
+  on Pedals (1DD2:100C)") with **Assign** (then press the pedal all the way down, or turn the wheel to the
+  right; the axis that moved furthest from where it rested wins, its direction is the way it moved) and
+  **Auto**; live bars of the steering, accelerator and brake the game reads; and a row for every wheel
+  button (A, B, X, Y, Start, Back, shift up / down, gears 1 to 6, LB, RB, the stick presses, the d-pad) with
+  **Assign** (the next button pressed on the wheel; whatever that name or that button had goes), **Clear**,
+  a "held" mark and "All buttons to auto". B or Esc cancels a wait, which also gives up by itself after 8
+  seconds. Results go into the existing `wheel_*_axis` / `wheel_buttons` settings in their existing format,
+  so "Save to config" writes them to [Wheel] and "Reset all to defaults" puts them back to auto. Without a
+  wheel the section says so in one line. Everything is reached with the pad alone (LB to the category tree,
+  down to "Steering wheel", Right, then A), and with the mouse.
+- **Pedals on a USB cable of their own.** Such pedals are a joystick of their own and were never read. An
+  Assign watches the wheel and every other joystick that is not a gamepad, so pressing a pedal on a second
+  device assigns that device's axis; it is stored as `vendor:product/axis` (`brake_axis = 1DD2:100C/0+`),
+  which survives a restart and another plug order, and a plain number still means the wheel, so old ini
+  files read as before. A device a setting names is opened at start (and when it is plugged in) and read for
+  that pedal; buttons work the same way (`shift_up:1DD2:100C/0`). The SDK side (`thirdparty/rexglue-sdk`):
+  `SDLWheel` keeps such devices open, and a capture interface goes through `InputSystem` and the SDL driver
+  under the driver's lock (`GetWheelSetupInfo`, `WheelCaptureStart` / `Poll` / `Cancel`, types in
+  `rex/input/wheel.h`); the overlay has a hook for a section of the app's own (`SetSettingsOverlaySection`).
+  An app that uses none of these sees no change.
+- **A pedal that rests at the centre of its range.** On auto a pedal's direction comes from the first value
+  it reports, and a first value near the middle was taken as "rests at the top", so it read half pressed.
+  Nothing on auto can tell such a pedal from one that was half pressed as the game started, so auto keeps its
+  rule and now says once in the log which setting to change, with the values to try; the settings row
+  shows "rests mid-way?". A new suffix, `half`, reads a pedal from the centre to the end it moves toward
+  (`1+half`), and Assign writes it by itself for a pedal that rested near the centre and never went past it.
+- Checked on Windows at 1280x720 with the settings text at "Larger", with a new test switch,
+  `REX_FAKE_JOYSTICKS` / `REX_FAKE_JOYSTICK_SCRIPT` (`rex/input/sdl/sdl_fake_joysticks.h`): one or two
+  joysticks that are not there, attached to SDL as virtual joysticks (so SDL and the driver read them with the
+  same code as a real device) and moved on the same clock as `REX_PAD_SCRIPT`, which pressed every button in
+  the overlay. Seen in window pictures and the log: steering assigned; the accelerator assigned on a
+  reversed axis (`1-`); the brake on the second fake device (`1DD2:100C/0+`); the accelerator then on a
+  pedal resting at the centre of the second device (`1DD2:100C/1+half`, 50 % at a quarter of the range);
+  the bars moving with each; Shift up assigned to wheel button 7, cancelled with B, left to time out, and
+  cleared; a "held" mark on B; Save to config writing [Wheel]; a new start with that [Wheel] opening the
+  second device by itself and the game reading 100 % accelerator and 50 % brake from it (`log = true`);
+  Reset all putting everything back to auto; the one-line message without a wheel; and the log warning for
+  an auto pedal that first reported 0. **Not checked: any real wheel or pedal set** (a Moza R5 above all:
+  whether its pedals are axes of the wheel or a device of their own, and which way they move), a wheel SDL
+  reads through a gamepad mapping (an Xbox wheel), Linux, macOS and the Steam Deck.
+
 ## v1.2.4 — 2026-12-10
 
 All three systems. A block of sky no longer goes missing on very wide pictures, the F4 settings' text
