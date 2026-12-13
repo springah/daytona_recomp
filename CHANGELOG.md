@@ -12,7 +12,7 @@ Steering wheels: pedals and buttons are set up by pressing them in the F4 settin
 cable of their own are read; and the F4 settings have a "Check for updates" button. All three systems.
 
 Re-released the same day under the same number with the two update entries below added (the tag was
-moved): a copy of v1.2.5 downloaded before about 07:00 UTC on 13 December lacks them and is not offered
+moved): a copy of v1.2.5 downloaded before about 03:00 UTC on 13 December lacks them and is not offered
 the newer build by the updater.
 
 - **The Updates page no longer starts with the cursor on "Download and install".** When a newer release
