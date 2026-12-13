@@ -73,7 +73,12 @@ SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
-  pad, hold Start+Select for 3 seconds to quit.
+  pad, hold Start+Select for 3 seconds to quit. Below it, "Check for updates"
+  asks GitHub once whether a newer release exists (only when you press it;
+  the game keeps running). When there is one, it shows the release page's
+  address and "Open release page" opens it in your browser (none comes up in
+  Game Mode: use the address); nothing is downloaded, a new version is a new
+  AppImage that you put in this one's place.
 
   Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once. On a Steam
@@ -91,7 +96,8 @@ SETTINGS
 OTHER SWITCHES
   --update               open the set-up window and ask GitHub whether a newer
                          release exists (nothing is downloaded: a new version
-                         is a new AppImage that you put in this one's place)
+                         is a new AppImage that you put in this one's place;
+                         the F4 settings have the same check, see SETTINGS)
   --data_root=<folder>   keep the game, settings, saves and logs there instead
   --readme               print this text
   --notices              print the third-party licences

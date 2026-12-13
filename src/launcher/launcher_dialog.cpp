@@ -18,7 +18,48 @@
 #include <mutex>
 #include <system_error>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace daytona::launcher {
+
+bool RestartOnUpdatePage() {
+#ifdef _WIN32
+  wchar_t exe[MAX_PATH * 4] = {};
+  const DWORD length = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
+  if (length == 0 || length >= std::size(exe)) {
+    return false;
+  }
+  // The same command line (--data_root and the like stay as they were) with --update at the end.
+  std::wstring command = GetCommandLineW();
+  command += L" --update";
+  // Test switches belong to the run they were set for: a scripted pad or a quit timer must not drive the
+  // Updates page of the new program.
+  for (const wchar_t* name : {L"REX_PAD_SCRIPT", L"DT_QUIT_AFTER", L"DT_OVERLAY_OPEN"}) {
+    SetEnvironmentVariableW(name, nullptr);
+  }
+  STARTUPINFOW startup = {};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process = {};
+  if (!CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+    REXLOG_WARN("update: could not start the program again with --update (error {})", GetLastError());
+    return false;
+  }
+  REXLOG_WARN("update: started the program again with --update (process {})", process.dwProcessId);
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return true;
+#else
+  return false;
+#endif
+}
 
 namespace {
 
@@ -540,7 +581,9 @@ void LauncherDialog::DrawUpdate() {
       if (installable) {
         WrappedText("Download and install replaces " + env_.update.exe_name +
                     " and the text files beside it. Your game files, saved games and daytona.ini are not touched.");
-        FocusHere();
+        // The cursor does NOT start here (it starts on "Back", below): this window can come to the front
+        // while the player is typing somewhere else, and a stray Enter must not start an install. Seen
+        // 2026-12-13, when a test's Updates window took a key press meant for another program.
         if (ImGui::Button("Download and install")) {
           AfterRelease([this] {
             update_progress_ = std::make_shared<recomp::update::Progress>();
@@ -580,7 +623,11 @@ void LauncherDialog::DrawUpdate() {
     }
   }
   if (!checking && !installing) {
-    if (!update_answered_ && !update_installed_) {
+    // "Back" has the cursor before the check has answered, and when the answer offers an install (see above).
+    const bool install_offered = update_answered_ && !update_installed_ &&
+                                 update_release_.status == Status::kNewer && !update_release_.zip_url.empty() &&
+                                 !update_release_.sha_url.empty();
+    if ((!update_answered_ && !update_installed_) || install_offered) {
       FocusHere();
     }
     if (ImGui::Button("Back") || BackPressed()) {

@@ -1672,10 +1672,30 @@ const char* ButtonLabel(std::string_view name) {
 
 }  // namespace wheel_ui
 
+// ── F4 > Check for updates ───────────────────────────────────────────────────
+// The answer of the in-game update check (src/update/self_update.h, the same
+// check as the set-up window's Updates page). Kept outside the dialog so that
+// closing and opening F4 neither loses the answer nor asks again; the request
+// runs on a thread of the updater's own and the future is only polled. Render
+// thread only (the settings dialog's draw). Nothing here asks the network by
+// itself: only the button does.
+namespace ingame_update {
+std::future<recomp::update::Release> g_check;
+recomp::update::Release g_answer;
+bool g_answered = false;
+}  // namespace ingame_update
+
 // The settings overlay plus a "Quit game" button (GitHub issue #5: fullscreen
 // had no obvious way out but Alt+F4). A small second window pinned to the top
 // right, with a confirm step, because the overlay is opened mid-race too. A
 // subclass, so the SDK's dialog is untouched.
+//
+// The same window has "Check for updates" (below "Quit game"): one request to
+// GitHub when it is pressed, the answer below it, and when a newer release
+// exists, on Windows "Quit and update" (after a question: the game ends and
+// starts again on the set-up window's Updates page, which downloads and
+// installs with the game not running), elsewhere "Open release page" and the
+// page's address.
 //
 // On a gamepad the quit window is one more pane of the dialog's LB / RB round
 // (after categories, settings and the bottom buttons), and B backs out of the
@@ -1683,8 +1703,12 @@ const char* ButtonLabel(std::string_view name) {
 class DaytonaSettingsDialog : public rex::ui::SettingsDialog {
 public:
     DaytonaSettingsDialog(rex::ui::ImGuiDrawer* drawer, std::filesystem::path config_path,
-                          std::function<void()> quit)
-        : SettingsDialog(drawer, std::move(config_path)), quit_(std::move(quit)) {
+                          std::function<void()> quit, recomp::update::Config updater,
+                          std::function<bool()> quit_and_update)
+        : SettingsDialog(drawer, std::move(config_path)),
+          quit_(std::move(quit)),
+          updater_(std::move(updater)),
+          quit_and_update_(std::move(quit_and_update)) {
         SetExtraPanes(1);
     }
 
@@ -1933,10 +1957,101 @@ protected:
             wheel_ui::CancelFromPad();
             return true;
         }
-        if (!confirm_) return false;
-        confirm_ = false;
+        if (confirm_ == Confirm::kNone) return false;
+        focus_target_ = confirm_ == Confirm::kUpdate ? FocusTarget::kUpdateAction : FocusTarget::kQuitButton;
+        confirm_ = Confirm::kNone;
         focus_button_ = true;
         return true;
+    }
+
+    // What a newer release offers here: Windows installs it (through the
+    // Updates page of a new start), the other systems only show the page.
+#ifdef _WIN32
+    static constexpr bool kInstallsUpdates = true;
+    static constexpr const char* kUpdateAction = "Quit and update";
+#else
+    static constexpr bool kInstallsUpdates = false;
+    static constexpr const char* kUpdateAction = "Open release page";
+#endif
+
+    // "Check for updates": one request, unless one is already on its way.
+    void StartUpdateCheck() {
+        using namespace ingame_update;
+        if (g_check.valid()) return;
+        g_answered = false;
+        REXLOG_WARN("overlay: Check for updates pressed -- asking GitHub for the newest release");
+        g_check = recomp::update::Check(updater_);
+    }
+
+    // The check's answer, a line of help after it, and what a newer release
+    // offers. Wrapped at the window's column width.
+    void DrawUpdateStatus(const ImVec2& button_size, bool focus_action) {
+        using namespace ingame_update;
+        using Status = recomp::update::Release::Status;
+        if (g_check.valid() && g_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            g_answer = g_check.get();
+            g_answered = true;
+            REXLOG_WARN("overlay: update check: {}", g_answer.message);
+        }
+        const float wrap = ImGui::GetCursorPosX() + button_size.x;
+        const auto wrapped = [wrap](const ImVec4* color, const std::string& text) {
+            ImGui::PushTextWrapPos(wrap);
+            if (color) ImGui::PushStyleColor(ImGuiCol_Text, *color);
+            ImGui::TextWrapped("%s", text.c_str());
+            if (color) ImGui::PopStyleColor();
+            ImGui::PopTextWrapPos();
+        };
+        if (g_check.valid()) {
+            const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+            wrapped(&dim, "Asking GitHub for the newest release...");
+            return;
+        }
+        if (!g_answered) return;
+        const ImVec4 kNewer(0.45f, 1.0f, 0.45f, 1.0f);
+        const ImVec4 kFailed(1.0f, 0.85f, 0.3f, 1.0f);
+        if (g_answer.status == Status::kUpToDate) {
+            wrapped(nullptr, g_answer.message);
+            return;
+        }
+        if (g_answer.status == Status::kError) {
+            wrapped(&kFailed, g_answer.message);
+            if (g_answer.message.rfind("Could not check", 0) == 0) {
+                const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+                wrapped(&dim, "Check the internet connection and try again.");
+            }
+            return;
+        }
+        wrapped(&kNewer, g_answer.message);
+        if (kInstallsUpdates) {
+            if (ImGui::Button(kUpdateAction, button_size)) {
+                confirm_ = Confirm::kUpdate;
+                focus_button_ = true;
+            }
+            if (focus_action) FocusLastItem();
+        } else {
+#if defined(__APPLE__)
+            const char* how = "Get the new Daytona.app from the release page:";
+#else
+            const char* how = "Get the new .AppImage from the release page and put it where this one is:";
+#endif
+            wrapped(nullptr, how);
+            const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+            wrapped(&dim, g_answer.page_url);
+            // DT_UPDATE_OPEN_PAGE=1 (test runs): as if the button was pressed, once.
+            static bool auto_open = std::getenv("DT_UPDATE_OPEN_PAGE") != nullptr;
+            const bool open_now = auto_open;
+            auto_open = false;
+            if (ImGui::Button(kUpdateAction, button_size) || open_now) {
+                const bool opened = recomp::update::OpenInBrowser(updater_, g_answer.page_url);
+                REXLOG_WARN("overlay: update check: the release page {} {}", g_answer.page_url,
+                            opened ? "was handed to the browser" : "could not be opened");
+                if (!opened) {
+                    g_answer.status = Status::kError;
+                    g_answer.message = "Could not open a browser: " + g_answer.page_url;
+                }
+            }
+            if (focus_action) FocusLastItem();
+        }
     }
 
     void OnDraw(ImGuiIO& io) override {
@@ -1953,7 +2068,7 @@ protected:
         // lines of help move to the button's tooltip) and the dialog leaves
         // that much of the width free. Decided from the dialog's own size
         // before it is fitted, so at the sizes where both fit nothing changes.
-        static constexpr const char* kHelp[] = {"Pad: LB / RB come round to this button,",
+        static constexpr const char* kHelp[] = {"Pad: LB / RB come round to these buttons,",
                                                 "or hold Start+Back for 3 s"};
         const ImGuiStyle& style = ImGui::GetStyle();
         const float margin = 8.0f * scale;
@@ -1962,7 +2077,8 @@ protected:
             const auto width = [&](const char* text) {
                 return font->CalcTextSizeA(font->LegacySize, FLT_MAX, 0.0f, text).x;
             };
-            const float button = width("Quit game") + style.FramePadding.x * 2.0f;
+            const float button = std::max({width("Quit game"), width("Check for updates"), width(kUpdateAction)}) +
+                                 style.FramePadding.x * 2.0f;
             const float full = std::max({button, width(kHelp[0]), width(kHelp[1])}) +
                                style.WindowPadding.x * 2.0f;
             const float dialog_right = (kNaturalMargin + kNaturalWidth) * scale;
@@ -1993,29 +2109,67 @@ protected:
         // The cursor goes to this window's button when LB / RB came round to
         // it, and follows the confirm step when that was reached with the pad.
         bool focus = TakePaneFocusRequest(kQuitPane);
+        if (focus) focus_target_ = FocusTarget::kQuitButton;
         if (focus_button_) {
             focus_button_ = false;
             focus = focus || io.NavVisible;
         }
-        if (!confirm_) {
-            if (ImGui::Button("Quit game")) {
-                confirm_ = true;
+        // The column the buttons and the answer of the update check share: the
+        // widest button, or the two lines of help when they are shown.
+        const auto text_w = [](const char* text) { return ImGui::CalcTextSize(text).x; };
+        float column = std::max({text_w("Quit game"), text_w("Check for updates"), text_w(kUpdateAction)}) +
+                       style.FramePadding.x * 2.0f;
+        if (!compact) column = std::max({column, text_w(kHelp[0]), text_w(kHelp[1])});
+        const ImVec2 button_size(column, 0.0f);
+        if (confirm_ == Confirm::kNone) {
+            if (ImGui::Button("Quit game", button_size)) {
+                confirm_ = Confirm::kQuit;
                 focus_button_ = true;
             }
-            if (focus) FocusLastItem();
+            if (focus && focus_target_ == FocusTarget::kQuitButton) FocusLastItem();
             if (!compact) {
                 ImGui::TextDisabled("%s", kHelp[0]);
                 ImGui::TextDisabled("%s", kHelp[1]);
             } else if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s\n%s", kHelp[0], kHelp[1]);
             }
-        } else {
+            ImGui::Spacing();
+            if (ImGui::Button("Check for updates", button_size)) StartUpdateCheck();
+            if (focus && focus_target_ == FocusTarget::kCheckButton) FocusLastItem();
+            DrawUpdateStatus(button_size, focus && focus_target_ == FocusTarget::kUpdateAction);
+        } else if (confirm_ == Confirm::kQuit) {
             ImGui::TextUnformatted("Quit Daytona USA?");
             if (ImGui::Button("Quit")) quit_();
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) {
-                confirm_ = false;
+                confirm_ = Confirm::kNone;
+                focus_target_ = FocusTarget::kQuitButton;
                 focus_button_ = true;
+            }
+            if (focus) FocusLastItem();   // on Cancel: a second A must not quit
+        } else {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
+            ImGui::TextWrapped("Quit Daytona USA and open the Updates page?");
+            ImGui::PopTextWrapPos();
+            if (!update_failed_.empty()) {
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.3f, 1.0f));
+                ImGui::TextWrapped("%s", update_failed_.c_str());
+                ImGui::PopStyleColor();
+                ImGui::PopTextWrapPos();
+            }
+            if (ImGui::Button("Quit")) {
+                REXLOG_WARN("overlay: Quit and update accepted -- starting the Updates page, then quitting");
+                if (!quit_and_update_ || !quit_and_update_()) {
+                    update_failed_ = "The game could not be started again. Quit, then start it with --update.";
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                confirm_ = Confirm::kNone;
+                focus_target_ = FocusTarget::kUpdateAction;
+                focus_button_ = true;
+                update_failed_.clear();
             }
             if (focus) FocusLastItem();   // on Cancel: a second A must not quit
         }
@@ -2024,9 +2178,15 @@ protected:
     }
 
 private:
+    enum class Confirm { kNone, kQuit, kUpdate };
+    enum class FocusTarget { kQuitButton, kCheckButton, kUpdateAction };
     std::function<void()> quit_;
-    bool confirm_ = false;
+    recomp::update::Config updater_;
+    std::function<bool()> quit_and_update_;
+    Confirm confirm_ = Confirm::kNone;
     bool focus_button_ = false;   // the window's buttons changed: the cursor follows
+    FocusTarget focus_target_ = FocusTarget::kQuitButton;   // where it lands then
+    std::string update_failed_;   // the new program could not be started
 };
 
 }  // namespace
@@ -2755,7 +2915,14 @@ protected:
                 } else {
                     overlay_settings_ = std::make_unique<DaytonaSettingsDialog>(
                         overlay_imgui_.get(), overlay_config_path_,
-                        [this] { RequestQuit("overlay button"); });
+                        [this] { RequestQuit("overlay button"); }, UpdaterConfig(), [this] {
+                            // F4 > Check for updates > Quit and update (Windows): the
+                            // new start opens the set-up window's Updates page, which
+                            // installs with this game gone.
+                            if (!daytona::launcher::RestartOnUpdatePage()) return false;
+                            RequestQuit("overlay: quit and update");
+                            return true;
+                        });
                     overlay_settings_->SetSaveHandler(
                         [path = overlay_config_path_] { SaveDaytonaIni(path); });
                     // B on a gamepad, with nothing left to back out of: one

@@ -59,7 +59,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | More than 60 pictures a second (90, 100, 120, 144: your display's rate), with the game still running at its proper speed | Done: `refresh_rate = display`. The HUD's moving parts follow it too |
 | Set-up window: takes your game package and unpacks it | Done. File dialogs and archives on Windows, a typed path on the other two |
 | One file to download: `daytona.exe` with no DLLs on Windows, an AppImage on Steam Deck / Linux | Done |
-| Update check (`--update`, or the set-up window) | Windows downloads and installs; Steam Deck / Linux and macOS say when a new version is out and open its page |
+| Update check ("Check for updates" in the F4 settings, `--update`, or the set-up window) | Windows downloads and installs; Steam Deck / Linux and macOS say when a new version is out and open its page |
 | Picture without tearing (`vsync`) | Windows and Steam Deck / Linux. Not yet on macOS |
 | Steering wheel and force feedback | Built. One report from a real wheel so far ([#16](https://github.com/springah/daytona_recomp/issues/16)); pedals and buttons are set up by pressing them in the F4 settings. More reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
 | Keyboard controls | Done: arrows or WASD to drive, 1 to 4 for the gears, 5 to 8 for the cameras; every key can be rebound in the F4 settings |

@@ -51,9 +51,10 @@ macOS AND STEAM DECK / LINUX
   - The set-up window opens on these systems too, with less in it: there are
     no file dialogs and archives are not opened. Type or paste the path of
     your package (or of a folder it was unpacked to) into its box and press
-    Install. "Check for updates" only says whether a newer release exists
-    and opens its page in your browser; you put the new download in place
-    yourself.
+    Install. "Check for updates" (in the set-up window and in the F4
+    settings) only says whether a newer release exists, shows its page's
+    address and opens that page in your browser; you put the new download in
+    place yourself.
   - macOS: the bundle is Daytona.app. The game is kept INSIDE the app, in
     Contents/MacOS/assets: the set-up window's Install puts it there. By
     hand: right-click Daytona.app -> Show Package Contents, and put assets/
@@ -158,8 +159,15 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   when there is one, offers to download it, check its SHA-256 and put it in
   place: the program files next to daytona.exe are replaced, your game
   files, saved games and daytona.ini are not touched. "Restart now" then
-  starts the new version; Play starts the one you have. Nothing is asked of
-  the network unless you open that page.
+  starts the new version; Play starts the one you have.
+  While playing: press F4 (or Start+Select on a pad) and "Check for updates"
+  in the small window at the top right (on a pad, LB / RB come round to it).
+  It asks GitHub once, the game keeps running, and the answer shows below the
+  button. When a newer release exists, "Quit and update" asks first (Cancel,
+  or B on a pad, takes it back), then ends the game and starts it again on
+  the Updates page above, which installs it with the game not running.
+  Nothing is asked of the network unless you press one of these buttons or
+  start with --update.
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer and

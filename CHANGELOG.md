@@ -9,8 +9,58 @@ per-platform build and packaging notes.
 ## v1.2.5 — 2026-12-13
 
 Steering wheels: pedals and buttons are set up by pressing them in the F4 settings, and pedals on a USB
-cable of their own are read. All three systems.
+cable of their own are read; and the F4 settings have a "Check for updates" button. All three systems.
 
+Re-released the same day under the same number with the two update entries below added (the tag was
+moved): a copy of v1.2.5 downloaded before about 07:00 UTC on 13 December lacks them and is not offered
+the newer build by the updater.
+
+- **The Updates page no longer starts with the cursor on "Download and install".** When a newer release
+  with a download was found, the cursor went to that button as soon as the check answered, so one Enter,
+  Space or A in a window that had only just appeared started an install. Seen on 2026-12-13: a test's
+  Updates window came to the front while someone was typing in another program, and the key press
+  started an install (against a stand-in server; it stopped at a missing file and changed nothing). The
+  cursor now starts on "Back"; the install takes one deliberate move to its button. "Restart now" after
+  a finished install and "Open the release page" keep the cursor as before. Checked on Windows against
+  the stand-in server: with "v9.9.9 is available" and "Download and install" on offer, a picture of the
+  page shows the cursor on "Back". **Not checked:** Linux and macOS (no install is offered there), and
+  pressing the buttons by hand.
+- **"Check for updates" in the F4 settings.** A player with a working install could not reach the updater
+  from inside the game: it opened only with `daytona.exe --update` or from the set-up window, which shows
+  itself only when the game data is missing. The small window at the top right of the F4 settings (the one
+  with "Quit game", one more pane of the pad's LB / RB round) now has a **Check for updates** button below
+  "Quit game" (`src/main.cpp`, `DaytonaSettingsDialog` and `ingame_update`). Pressing it asks GitHub once,
+  with the same check as the Updates page (`recomp::update::Check`, on a thread of its own: the settings
+  stay responsive and the game keeps running), and the answer shows below the button, wrapped to its width:
+  "Asking GitHub for the newest release...", "You are up to date (...)", "vY is available (this is vX)", or
+  the check's failure message with "Check the internet connection and try again." The answer is kept when
+  F4 is closed and opened again; the network is contacted only when the button is pressed. When a newer
+  release exists: on Windows a **Quit and update** button, which asks "Quit Daytona USA and open the Updates
+  page?" with the cursor on Cancel (B or Cancel takes it back, to the same button), then starts the same
+  program again with this run's command line plus `--update` and quits, so the set-up window's Updates page
+  downloads and installs with the game not running (`daytona::launcher::RestartOnUpdatePage`,
+  `src/launcher/launcher_dialog.cpp`; the test switches `REX_PAD_SCRIPT`, `DT_QUIT_AFTER` and
+  `DT_OVERLAY_OPEN` are not passed on to it). On Steam Deck / Linux and macOS, what to do, the release
+  page's address and **Open release page** (the browser, as on the set-up window; `DT_UPDATE_OPEN_PAGE=1`
+  works here too). At the sizes where the window is the button alone (1280x720 at "Larger", a Steam Deck)
+  it is as wide as its widest button and the settings dialog leaves that room free. `--update` and the
+  set-up window's button are unchanged; `src/update/self_update.cpp` and the SDK were not touched.
+- Checked on Windows at 1280x720 with the settings text at "Larger", F4 open at the start and a scripted pad
+  only (`REX_PAD_SCRIPT="38:RB 39.5:RB 41:Down 42.5:A ..."`: RB twice to the window, Down, A), from window
+  pictures and the log: against the real GitHub "You are up to date (v1.2.5; the newest release is
+  v1.2.5)" (one of three tries hung past 8 s and was not answered before that run ended, as this network's
+  DNS does at times; "Asking GitHub..." was on screen meanwhile); against a stand-in server on 127.0.0.1
+  (`RECOMP_UPDATE_TEST_URL`) naming a v9.9.9, "v9.9.9 is available (this is v1.2.5)" and Quit and update;
+  the question, B taking it back with the cursor on Quit and update, the question again, Left to Quit, A:
+  the log says the program was started again with `--update`, the game ended, and the new process (the
+  same command line plus ` --update`) showed the Updates page with "v9.9.9 is available"; it was then ended
+  by hand. (In a second such run that page got a key press the test did not send, 0.8 s after it came to
+  the front, which pressed its focused "Download and install": it stopped at the stand-in's 404 for the
+  checksum and nothing was changed.) With nothing listening, "Could not check for updates: cannot connect to 127.0.0.1" and the hint.
+  At 1920x1080 with normal text the window keeps its two lines of help and the answer fits on one line.
+  **Not checked:** Linux and macOS (not built: the non-Windows lines compile only there), the mouse and the
+  keyboard on the new buttons (ImGui buttons like the rest of the window; no clicks or key presses are sent
+  in these tests), a real newer release, and the install itself after the hand-over.
 - **Steering wheel: pedals and buttons set up by pressing them, in the F4 settings.** The first report from a
   real wheel (a Moza R5) was that the wheel buttons could not be remapped and the pedals did nothing. The
   settings showed the wheel's on/off, rotation and force-feedback rows but not which axis or button is
