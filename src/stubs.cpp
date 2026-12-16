@@ -76,7 +76,6 @@ DT_STUB_BLADE(__imp__XamShowAchievementsUI)   // user-confirmed: froze the main 
 DT_STUB_BLADE(__imp__XamShowGamerCardUI)
 DT_STUB_BLADE(__imp__XamShowMarketplaceUI)
 DT_STUB_BLADE(__imp__XamShowFriendsUI)
-DT_STUB_BLADE(__imp__XamShowMessageComposeUI)
 // The game has wrappers for these three as well (daytona_symbols.h, the
 // UiShow* table). Without an override here they resolve to the SDK's
 // REX_EXPORT_STUB -- success with no notification, the Achievements freeze by
@@ -87,16 +86,15 @@ DT_STUB_BLADE(__imp__XamShowGameInviteUI)
 
 // ── Network stubs (offline — XNetConnect/GetConnectStatus no-op) ─────────────
 // Wrappers: NetXNetConnect, NetGetConnectStatus
-DT_STUB(__imp__NetDll_XNetUnregisterInAddr)
 DT_STUB(__imp__NetDll_XNetConnect)
 DT_STUB(__imp__NetDll_XNetGetConnectStatus)
 
 // ── Leaderboard / Achievement stubs (no Xbox Live) ───────────────────────────
-// These return data, not UI, so a plain zero is the right answer for them.
-DT_STUB(__imp__XUserWriteAchievements)
-DT_STUB(__imp__XUserCreateStatsEnumeratorByRank)
-DT_STUB(__imp__XUserCreateStatsEnumeratorByXuid)
-// ...but this one IS a blade, despite sitting with the leaderboard calls.
+// Only calls the game imports get a stand-in here (the import list is
+// generated/default/daytona_init.h). XUserWriteAchievements and the two
+// XUserCreateStatsEnumeratorBy* calls used to have one and were never called:
+// the game unlocks achievements through an XGI message (0xB0008), which the
+// SDK answers. This one is a blade, despite sitting with the leaderboard calls.
 DT_STUB_BLADE(__imp__XamShowGamerCardUIForXUID)
 
 // ── Kernel I/O stubs (device driver path unused on PC) ───────────────────────

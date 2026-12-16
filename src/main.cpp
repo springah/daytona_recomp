@@ -495,7 +495,10 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "debug_overlay = false\n"
         << "log_level = warn\n"
         << "log_max_files = 5\n"
-        << "log_max_file_size_mb = 5\n";
+        << "log_max_file_size_mb = 5\n"
+        << "# true writes what the game makes of the stick, and what the stick\n"
+        << "# settings did to it, into the log (also a switch on the F4 Debug page).\n"
+        << "stick_log = false\n";
 }
 
 std::unordered_map<std::string, std::string> ReadIni(const std::filesystem::path& path) {

@@ -30,6 +30,13 @@ Four small gaps closed. Not built or run on a Mac.
   Multiplayer, which only shows the game's own "You do not have sufficient Xbox LIVE privileges" box (there
   is no lobby to reach in this port): nothing cut off. Not reached: name entry, which needs a ranked
   finish.
+- **A new daytona.ini has `stick_log`.** "Save to config" wrote that line under `[Diagnostics]` and a
+  freshly written file did not have it. It is in the writer and in the shipped file now (146 lines).
+- **Housekeeping.** `dist/RUN.ff.txt`, the readme of the first friends-and-family beta, is gone: it told
+  people to install the Visual C++ Redistributable and that the Linux build stalls, and nothing shipped or
+  referenced it. Five stand-ins in `src/stubs.cpp` for calls the game does not import are gone as well
+  (`XUserWriteAchievements`, the two `XUserCreateStatsEnumeratorBy*`, `XamShowMessageComposeUI`,
+  `NetDll_XNetUnregisterInAddr`); each was compared with the import list in `generated/`.
 - **What was checked, and how.** A stand-in T300RS: Assign with its accelerator held down from before the
   press, then let go: "moved and did not come back in 3 s ... nothing assigned" and the message on the
   page; then a press and release: "setting 2-". A stand-in whose brake axis rests mid-way: the hint on the
