@@ -75,9 +75,12 @@ CONTROLS
 
   A steering wheel plugged in before the game starts becomes player 1's by
   itself. If a pedal or a button does nothing, set it up by pressing it: F4 >
-  Input > Steering wheel, Assign, then press the pedal all the way down (or
-  the button); the bars there show what the game reads. Pedals on a USB cable
-  of their own are found the same way. Save to config keeps it. On a
+  Input > Steering wheel, Assign, then press the pedal all the way down and
+  let go (or press the button); a pedal held down as you press Assign is not
+  taken. The bars there show what the game reads. Pedals that share one axis
+  ("Combined") cannot be read on auto, and the page says so: set them to
+  "Separate" in the wheel's software, or Assign each pedal. Pedals on a USB
+  cable of their own are found the same way. Save to config keeps it. On a
   Thrustmaster, auto takes axis 2 as the accelerator and axis 1 as the brake,
   and a T300RS gets its own button order. If the forces are too weak in a
   race, raise Force feedback strength (it goes to 400 %).
@@ -104,7 +107,7 @@ SETTINGS
 
   Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once. On a Steam
-  Deck a window larger than the screen (1920x1080 on its 1280x800) gets
+  Deck a window larger than the screen (an older install's 1920x1080) gets
   bigger text by itself, because the Deck shows that window shrunk.
 
   Or edit daytona-data/daytona.ini by hand, then restart; each key has a
@@ -114,7 +117,9 @@ SETTINGS
   to fill a Steam Deck's screen, 21:9 / 32:9 for a wide one, or auto, which
   takes the window's shape and follows it); both can be changed in the F4
   settings and take effect at once. A new install on a Steam Deck starts at
-  1280x800, auto and the screen's own frame rate; hud_position = edges puts the race HUD's
+  1280x800, auto and the screen's own frame rate, with no bars (an older
+  daytona.ini is not changed: set resolution = 1280x800, aspect_ratio =
+  auto and refresh_rate = display, or pick them in F4); hud_position = edges puts the race HUD's
   lap, position, radar and map at the edges of a wide picture (centre, the
   default, keeps them in the middle); refresh_rate under [Display] is pictures
   per second (60, display, or a number) with the game's speed unchanged.

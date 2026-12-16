@@ -1,5 +1,5 @@
 Daytona USA (recompiled) - public build
-Xbox 360 / XBLA (2011) statically recompiled for PC, Steam Deck and macOS. No
+Xbox 360 / XBLA (2011) statically recompiled for PC and Steam Deck / Linux. No
 game data is included - no content package, no game executable, no textures,
 no audio; you must own the game and supply your own copy. This build does
 contain the game's own program code, recompiled, so it is only for people who
@@ -46,8 +46,9 @@ REQUIREMENTS
   Nothing else to install: the game is one file, daytona.exe.
 
 macOS AND STEAM DECK / LINUX
-  The sections above are written for the Windows zip; the other bundles work
-  the same way with these differences:
+  The sections above are written for the Windows zip; the other bundles (the
+  Linux AppImage, and the macOS app up to v1.2.7) work the same way with
+  these differences:
   - The set-up window opens on these systems too, with less in it: there are
     no file dialogs and archives are not opened. Type or paste the path of
     your package (or of a folder it was unpacked to) into its box and press
@@ -55,8 +56,10 @@ macOS AND STEAM DECK / LINUX
     settings) only says whether a newer release exists, shows its page's
     address and opens that page in your browser; you put the new download in
     place yourself.
-  - macOS: the bundle is Daytona.app. The game is kept INSIDE the app, in
-    Contents/MacOS/assets: the set-up window's Install puts it there. By
+  - macOS: the macOS version is on hold. v1.2.7 is the last build for it;
+    newer versions are Windows and Linux only. Its bundle is Daytona.app.
+    The game is kept INSIDE the app, in Contents/MacOS/assets: the set-up
+    window's Install puts it there. By
     hand: right-click Daytona.app -> Show Package Contents, and put assets/
     in Contents/MacOS/, or run the extractor from the folder that holds the
     app (python3 comes with macOS):
@@ -70,7 +73,9 @@ macOS AND STEAM DECK / LINUX
       ./Daytona-USA-Deck-*.AppImage --prepare --game="<path to your package>"
     unpacks your package there without a window. Needs a Vulkan driver,
     X11/XWayland and glibc 2.35+ (Ubuntu 22.04 or later, current SteamOS). On the Deck, add
-    the AppImage to Steam as a non-Steam game to run it from Game Mode.
+    the AppImage to Steam as a non-Steam game to run it from Game Mode. A new
+    install on a Deck starts at 1280x800, aspect_ratio = auto and
+    refresh_rate = display: the screen filled, no bars.
 
 CONTROLS
   An Xbox controller works out of the box. On the keyboard:
@@ -136,9 +141,13 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   If a pedal or a button does nothing, set it up by pressing it: F4 > Input >
   Steering wheel, Assign beside Accelerator (or Brake, Steering, a button),
   then press that pedal all the way down and let go (turn the wheel to the
-  right; press the button). B or Esc cancels; after 8 seconds it gives up by
+  right; press the button). Keep your feet off the pedals as you press
+  Assign: a pedal that was already held down and does not come back is not
+  assigned. B or Esc cancels; after 8 seconds it gives up by
   itself. The bars below show what the game reads, so you can see a pedal
-  work. Pedals on a USB cable of their own are found the same way. Save to
+  work. Pedals that share one axis ("Combined") cannot be read on auto, and
+  the page says so: set them to "Separate", or Assign each pedal. Pedals on
+  a USB cable of their own are found the same way. Save to
   config keeps it in daytona.ini.
 
   It has been driven on a Thrustmaster T300RS and a Logitech G923 by their

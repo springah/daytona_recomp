@@ -8,7 +8,7 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 | OS | Build | Status |
 |----|-------|--------|
 | Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.12 (SDK v0.9.3.1 + 40 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.12 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from the next release on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.12 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode) |
 | macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 32 changes (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 41 changes (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, the app's own
@@ -41,7 +41,10 @@ says how far a function key got; `fadc8b78`, text input is on only while an
 overlay text box is active (no Steam keyboard over the game on a Deck);
 `e0560d67`, a quit request from the system closes the app; `3ded40dd`, an app
 can set a setting's default; and `8147e210`, keyboard binds with several
-keys, a stick ramp and scripted keys for tests.
+keys, a stick ramp and scripted keys for tests. The later ones are mostly the
+overlay with a pad alone and the steering wheel work (assigning by pressing,
+force feedback settings and tests, the T300RS fixes and the pedal capture);
+v1.2.12 was built at `4bb09ea7`, one change before the current pin.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.
@@ -101,7 +104,8 @@ shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
   mismatch, a runtime with no SDK version, game data, a build-machine path or
   an unresolved library. Rule 5 below. For a release, build it as "The Linux
   AppImage for older systems" below says, so the file also starts on older systems.
-- **macOS:** as rule 8 below.
+- **macOS:** as rule 8 below. On hold since v1.2.8: releases are the Windows
+  zip and the Linux AppImage only.
 
 ### The Linux AppImage for older systems (Ubuntu 22.04 userland)
 
@@ -143,7 +147,7 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
 
 One SemVer tag per release; per-OS bundles are named
 `Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage`
-(`-Linux-x64.AppImage` up to v1.2.6, a `.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip`. No game content goes into a bundle or a tag,
+(`-Linux-x64.AppImage` up to v1.2.6, a `.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip` (up to v1.2.7). No game content goes into a bundle or a tag,
 ever.
 
 Each tag gets a **GitHub Release with the per-OS bundles attached** (from v1.1.4

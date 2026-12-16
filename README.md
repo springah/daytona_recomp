@@ -2,8 +2,8 @@
 
 ![Daytona USA's title screen in a 21:9 window](docs/title-21x9.jpg)
 
-**Daytona USA** (Xbox 360 / XBLA, 2011) recompiled to run natively on Windows,
-Steam Deck / Linux and macOS, built on the
+**Daytona USA** (Xbox 360 / XBLA, 2011) recompiled to run natively on Windows
+and Steam Deck / Linux (macOS is on hold: v1.2.7 is its last build), built on the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). The whole game is drawn
 by a native renderer (D3D12 or Vulkan) instead of GPU emulation. No game files
 are included: you bring your own copy.
@@ -21,7 +21,8 @@ are included: you bring your own copy.
 
 1. Download the file for your system from
    [Releases](https://github.com/springah/daytona_recomp/releases): a Windows
-   zip, a Steam Deck / Linux AppImage or a macOS app (in a zip).
+   zip or a Steam Deck / Linux AppImage (the last macOS app, in a zip, is
+   v1.2.7's).
 2. Start `daytona.exe` (or the AppImage, or `Daytona.app`).
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it. On Windows it has file dialogs; on the other two you type or
@@ -32,8 +33,9 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.12** is the current release for Windows and Steam Deck / Linux. The macOS version is on hold: v1.2.7 is its newest build. On a Steam Deck the
-game, settings and saves live in a `daytona-data` folder beside the AppImage.
+**v1.2.12** is the current release for Windows and Steam Deck / Linux. The macOS version is on hold: v1.2.7 is its last build, and newer versions are Windows and Linux only. On a Steam Deck the
+game, settings and saves live in a `daytona-data` folder beside the AppImage,
+and a new install starts at the Deck's 1280x800 with a 16:10 picture and no bars.
 
 ## Settings
 
@@ -45,7 +47,10 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same), and `settings_text_size` (`normal`, `large` or `larger`: the text of the F4 settings) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K, or `window` for the window's own size, following it) and `aspect_ratio` (`16:9`, `16:10`, `21:9`, `32:9`, or `auto` for the window's shape, following it) |
 | `[Controller]` | The stick as steering: `stick_dead_zone` (percent, 9 is the game's own), `stick_response` (`game`, `quick`, `direct`, `gentle`) and `stick_speed` |
-| `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
+| `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, centring spring, centre dead zone, light steering, and which axis and button is which |
+
+The **Debug** page of the F4 settings is for bug reports: the wheel and stick
+log switches, which file this run's log is, and "Mark the log".
 
 ## Roadmap
 
@@ -61,8 +66,8 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Set-up window: takes your game package and unpacks it | Done. File dialogs and archives on Windows, a typed path on the other two |
 | One file to download: `daytona.exe` with no DLLs on Windows, an AppImage on Steam Deck / Linux | Done |
 | Update check ("Check for updates" in the F4 settings, `--update`, or the set-up window) | Windows downloads and installs; Steam Deck / Linux and macOS say when a new version is out and open its page |
-| Picture without tearing (`vsync`) | Windows and Steam Deck / Linux. Not yet on macOS |
-| Steering wheel and force feedback | Built. One report from a real wheel so far ([#16](https://github.com/springah/daytona_recomp/issues/16)); pedals and buttons are set up by pressing them in the F4 settings. More reports wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) |
+| Picture without tearing (`vsync`) | Windows and Steam Deck / Linux. Not in the macOS build (v1.2.7) |
+| Steering wheel and force feedback | Built. Reports from three real wheels so far, a Moza R5 ([#16](https://github.com/springah/daytona_recomp/issues/16)), a Thrustmaster T300RS and a Logitech G923 ([#8](https://github.com/springah/daytona_recomp/issues/8)); nobody here has a wheel. Pedals and buttons are set up by pressing them in the F4 settings. More reports wanted in #8 |
 | Keyboard controls | Done: arrows or WASD to drive, 1 to 4 for the gears, 5 to 8 for the cameras; every key can be rebound in the F4 settings |
 
 What each item does, and what was and was not tested, is in
