@@ -4338,6 +4338,12 @@ void FrameSizeFor(uint32_t* scale, uint32_t* out_w, uint32_t* out_h) {
     while (*scale > 1 && max_size != 0 && uint64_t(frame_width(*scale)) > max_size) --*scale;
     *out_w = frame_width(*scale);
     *out_h = kBaseFrameH * *scale;
+    // A shape narrower than 16:9 (16:10, a Steam Deck's screen) keeps the width and gets the
+    // extra as lines: 1280x800 at 1x, which is that screen pixel for pixel.
+    if (wide_aspect > 0.0f && wide_aspect < 16.0f / 9.0f) {
+        *out_w = kBaseFrameW * *scale;
+        *out_h = (uint32_t(float(*out_w) / wide_aspect + 0.5f) + 1u) & ~1u;
+    }
 }
 
 // Everything that is made at the frame's size, made together so that a resize

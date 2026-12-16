@@ -172,7 +172,8 @@ SETTINGS AND LOGS
   under [Graphics] draws the game above 720p: 2 is 2560x1440, 3 is
   3840x2160, and "window" draws it at the window's own size, pixel for
   pixel, following the window when it is resized or goes fullscreen (F11).
-  aspect_ratio under [Graphics] is the picture's shape: 16:9 as
+  aspect_ratio under [Graphics] is the picture's shape (16:10 fills a
+  16:10 screen such as a Steam Deck's): 16:9 as
   on the console, or auto / 21:9 / 32:9 for an ultrawide monitor, which
   shows more of the track to the sides (the HUD and the menus' text stay in
   the middle; the menus' bars and panels run on to the screen's edges). auto

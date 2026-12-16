@@ -6,6 +6,36 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.12 — 2026-12-17
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
+
+A 16:10 picture, so a Steam Deck's 1280x800 screen is filled with no bars. Not built or run on a Mac.
+
+- **`aspect_ratio` goes down to 16:10** (it went from 16:9 upward): `16:10` in daytona.ini and in the F4
+  list, and `auto` takes it from a 16:10 window. The game is told that its 1080-line screen is 1728 wide
+  (the same hook that tells it 2520 for 21:9): it draws a taller view, and its 2D, authored 1920 wide,
+  loses 96 px at each side, which is the room it had to spare: the title, the menus, Circuit Select and
+  the race HUD all still fit. Narrower would not (4:3 cuts 240 px off each side, the lap counter and the
+  position with it), so 16:10 is the limit: a 4:3 window on `auto` gets a 16:10 picture with bars.
+- **The frame for a 16:10 picture keeps its width and gains lines**: 1280x800 at 1x (2560x1600 at 2x), which
+  on a Deck is the screen pixel for pixel; `internal_resolution_scale = window` gives the same there.
+- **A new install on a Steam Deck** (Steam sets `SteamDeck=1`) **writes a daytona.ini for its screen**:
+  `resolution = 1280x800` (the old 1920x1080 window was drawn half as large again and shrunk by the Deck),
+  `aspect_ratio = auto`, `refresh_rate = display` (90 pictures a second on an OLED model, the game's speed
+  unchanged). A daytona.ini that exists is not touched: to get it on an installed copy, set those three
+  lines, or pick them on the F4 screen and "Save to config".
+- **What was checked, and how** (Windows, the autopilot): a 1280x800 window with `16:10`, and with `auto`
+  at 1x and at `window`: a 1280x800 frame, no bars, the title, Main Menu, Extras, Circuit Select, "Gentlemen
+  start your engines" and a race looked at in pictures, nothing cut off; a 4:3 window: a 16:10 picture with
+  bars; from 1280x800 to fullscreen on a 3440x1440 monitor and back: 1.6 > 2.39 > 1.6 while running; a
+  16:9 window: unchanged (1280x720). On a Steam Deck (an OLED model, Gaming Mode, started through its Steam
+  entry): `auto` at 1280x800 gives a 1280x800 frame at 90 pictures a second, and screenshots of the Deck's
+  own screen (title, Circuit Select, a race) have no black row at the top or the bottom and nothing cut
+  off. **Not checked:** the results and name entry screens and the
+  multiplayer lobby at 16:10; the "Rolling start" banner at the very edges; `hud_position = edges` (it does
+  nothing below 16:9).
+
 ## v1.2.11 — 2026-12-17
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).

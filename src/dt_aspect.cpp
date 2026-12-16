@@ -67,14 +67,23 @@ std::string g_ini_value;   // written once at start-up, before the game's thread
 std::atomic<uint32_t> g_window_w{0};   // the window as it opened, for "auto"
 std::atomic<uint32_t> g_window_h{0};
 
-// "auto" -> the shape of the window as it opened: the monitor when the game starts fullscreen,
-// the `resolution` window otherwise. Not wider than 16:9 (a 16:10 Deck, a 4:3 window) is the
-// game's own 16:9, and wider than 4:1 is held to 4:1.
+// The picture's shape can be anything from 16:10 to 4:1. Wider than 16:9 was the first half
+// (2026-12-07); 16:10, for a Steam Deck's 1280x800 screen, is from 2026-12-17: told that its
+// 1080-line screen is 1728 wide, the game draws a taller view and its 2D, authored 1920 wide,
+// loses 96 px at each side, which is the room it had to spare: the title, the menus, Circuit
+// Select and the race HUD all still fit. Narrower than that they would not (4:3 would cut 240 px
+// off each side, the lap counter and the position with it), so 16:10 is the limit and a window
+// narrower than 16:10 gets a 16:10 picture with bars.
+constexpr float kNarrowest = 1.6f;
+constexpr float kSixteenNine = 16.0f / 9.0f;
+
+// "auto" -> the shape of the window: the monitor when the game starts fullscreen, the
+// `resolution` window otherwise, held between 16:10 and 4:1.
 // The shape `auto` gives a window of that size (0 = the game's own 16:9), with nothing logged.
 float ShapeOfWindow(uint32_t w, uint32_t h) {
     if (w == 0 || h == 0) return 0.0f;
-    const float aspect = std::min(static_cast<float>(w) / static_cast<float>(h), 4.0f);
-    return aspect < 16.0f / 9.0f + 0.01f ? 0.0f : aspect;
+    const float aspect = std::clamp(static_cast<float>(w) / static_cast<float>(h), kNarrowest, 4.0f);
+    return std::abs(aspect - kSixteenNine) < 0.01f ? 0.0f : aspect;
 }
 
 float FromWindow(const char* where) {
@@ -84,9 +93,9 @@ float FromWindow(const char* where) {
         REXLOG_WARN("aspect: {} = auto, but the window has no size yet; staying 16:9", where);
         return 0.0f;
     }
-    const float aspect = std::min(static_cast<float>(w) / static_cast<float>(h), 4.0f);
-    if (aspect < 16.0f / 9.0f + 0.01f) {
-        REXLOG_WARN("aspect: {} = auto -- the window is {}x{}, not wider than 16:9; staying 16:9", where, w, h);
+    const float aspect = ShapeOfWindow(w, h);
+    if (aspect <= 0.0f) {
+        REXLOG_WARN("aspect: {} = auto -- the window is {}x{}, which is 16:9; staying 16:9", where, w, h);
         return 0.0f;
     }
     REXLOG_WARN("aspect: {} = auto -- the window is {}x{}, so the game is told its screen is {:.4f}:1 "
@@ -112,9 +121,9 @@ float Parse(const std::string& text, const char* where) {
     if (aspect > 16.0f / 9.0f - 0.01f && aspect < 16.0f / 9.0f + 0.01f) {
         return 0.0f;   // 16:9: the game's own
     }
-    // Narrower than 16:9 is the game's own business (its 4:3 modes); wider than 4:1 is a typo.
-    if (!(aspect > 16.0f / 9.0f) || aspect > 4.0f) {
-        REXLOG_WARN("aspect: {} = {} ignored (want something between 16:9 and 4:1)", where, text);
+    // Narrower than 16:10 would cut the HUD off at the sides; wider than 4:1 is a typo.
+    if (!(aspect > kNarrowest - 0.005f) || aspect > 4.0f) {
+        REXLOG_WARN("aspect: {} = {} ignored (want something between 16:10 and 4:1)", where, text);
         return 0.0f;
     }
     REXLOG_WARN("aspect: {} = {} -- the game is told its screen is {:.4f}:1 instead of 16:9", where, text, aspect);

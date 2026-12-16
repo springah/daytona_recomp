@@ -91,7 +91,10 @@ cmake_minimum_required(VERSION 3.25)
 # whole wheel stack (test buttons push the way they say, pedals that have not
 # reported yet, a wheel taken by another program), and a Debug page in the F4
 # settings.
-project(daytona VERSION 1.2.11 LANGUAGES C CXX)
+# 1.2.12: a 16:10 picture (aspect_ratio = 16:10, or auto on a 16:10 screen),
+# so a Steam Deck's 1280x800 screen is filled; a new install on a Deck starts
+# with settings for its screen.
+project(daytona VERSION 1.2.12 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

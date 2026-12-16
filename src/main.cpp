@@ -341,6 +341,17 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         return;
     }
 
+    // A Steam Deck (Steam sets SteamDeck=1 for what it starts there) gets a file
+    // for its own screen: a 1280x800 window (1920x1080 there is drawn half as
+    // large again and shrunk), a picture of the screen's own shape, and the
+    // screen's 90 pictures a second. Only in a NEW file: one that exists is
+    // the player's.
+    const char* deck_env = std::getenv("SteamDeck");
+    const bool deck = deck_env != nullptr && deck_env[0] == '1';
+    const char* const resolution_line = deck ? "resolution = 1280x800\n" : "resolution = 1920x1080\n";
+    const char* const refresh_line = deck ? "refresh_rate = display\n" : "refresh_rate = 60\n";
+    const char* const aspect_line = deck ? "aspect_ratio = auto\n" : "aspect_ratio = 16:9\n";
+
     file
         << "# Daytona USA Recompiled PC settings\n"
         << "# Edit this file, then restart the game.\n"
@@ -348,7 +359,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "[Display]\n"
         << "# Window size as WxH (host window). game_resolution is the guest\n"
         << "# render resolution; leave it at 1280x720 for authentic output.\n"
-        << "resolution = 1920x1080\n"
+        << resolution_line
         << "game_resolution = 1280x720\n"
         << "fullscreen = false\n"
         << "monitor = 0\n"
@@ -361,7 +372,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# console. display = as many as your monitor shows (100 on a 100 Hz\n"
         << "# monitor). Or a number, 61 to 480. The HUD still moves 60 times a second.\n"
         << "# (Native renderer only. Can also be changed in the F4 settings.)\n"
-        << "refresh_rate = 60\n"
+        << refresh_line
         << "# The size of the text in the F4 settings: normal, large or larger. It also\n"
         << "# grows by itself when the window is shown smaller than it is (a 1920x1080\n"
         << "# window on a Steam Deck's 1280x800 screen). Can also be changed in the F4\n"
@@ -378,13 +389,14 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# following the window when it is resized or goes fullscreen. The picture's\n"
         << "# shape is aspect_ratio below at every setting.\n"
         << "internal_resolution_scale = 1\n"
-        << "# The shape of the picture: 16:9 (as on the console), 21:9, 32:9, any\n"
-        << "# width:height, or auto (the shape of the window: your monitor's when\n"
-        << "# fullscreen; it follows the window when that is resized or goes fullscreen\n"
-        << "# while the game runs). A wider setting shows MORE of the track to the sides,\n"
-        << "# not a stretched picture; the HUD and the menus stay in a 16:9 block in the\n"
-        << "# middle. Read at start; the F4 settings change it at once.\n"
-        << "aspect_ratio = 16:9\n"
+        << "# The shape of the picture: 16:9 (as on the console), 16:10 (a Steam Deck's\n"
+        << "# screen), 21:9, 32:9, any width:height from 16:10 to 4:1, or auto (the shape\n"
+        << "# of the window: your monitor's when fullscreen; it follows the window when\n"
+        << "# that is resized or goes fullscreen while the game runs). A wider setting\n"
+        << "# shows MORE of the track to the sides and 16:10 more above and below, not a\n"
+        << "# stretched picture; on a wider one the HUD and the menus stay in a 16:9\n"
+        << "# block in the middle. Read at start; the F4 settings change it at once.\n"
+        << aspect_line
         << "# Where the race HUD sits when aspect_ratio is wider than 16:9. centre = all\n"
         << "# of it in the 16:9 block in the middle. edges = lap and lap times at the\n"
         << "# left edge of the screen, position, traffic radar and course map at the\n"
@@ -1377,12 +1389,13 @@ void DrawOverlayDisplayRows() {
     }
 
     {
-        static constexpr const char* kShapes[] = {"16:9", "auto", "21:9", "32:9"};
+        static constexpr const char* kShapes[] = {"16:9", "auto", "16:10", "21:9", "32:9"};
         row("Aspect ratio",
             "The picture's shape. 16:9 is the console's. auto takes the shape of the\n"
             "window (the monitor's when fullscreen) and follows it when the window is\n"
-            "resized. A wider shape shows more of the track to the sides; nothing is\n"
-            "stretched. Takes effect at once.");
+            "resized. A wider shape shows more of the track to the sides, 16:10 (a\n"
+            "Steam Deck's screen) more above and below; nothing is stretched. Takes\n"
+            "effect at once.");
         if (ImGui::BeginCombo("##dt_aspect", g_ini_picked.aspect.c_str())) {
             bool listed = false;
             for (const char* shape : kShapes) {
