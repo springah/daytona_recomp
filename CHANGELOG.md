@@ -6,6 +6,36 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+Four small gaps closed. Not built or run on a Mac.
+
+- **Assign no longer takes a pedal that was held down as it started.** Such a pedal looks, when it is let
+  go, exactly like one being pressed the other way, and the setting came out upside down. A pedal axis that
+  moves and does not come back within three seconds is now not assigned, and the page says: "The pedal did
+  not come back. Let go of it, press Assign, then press it down once and let go." (Steering is as before:
+  a wheel turned and held is the answer.) SDK: `WheelCaptureStatus::kNotReleased`.
+- **Pedals that share one axis** (Thrustmaster's "Combined" setting) cannot be read on auto, and nothing
+  on the page said why a pedal sat at 50 %. Under the bars the Steering wheel page now says so and what to
+  do (set them to "Separate" in the wheel's software, or Assign each pedal), whenever a pedal on auto does
+  not rest at an end of its axis. Auto still cannot read them: which half is which pedal is not known for
+  any wheel here.
+- **The daytona.ini in the zip is the file the game writes for a new install.** They had drifted: the zip's
+  lacked `settings_text_size` and `aspect_ratio` and three comments differed (the vsync one was wrong in
+  both: it called vsync a setting of the emulated renderer only, or of Windows only). The writer's text is
+  corrected and the shipped file is now its output; `scripts/stage_release.ps1` asks the built exe for a new
+  file at every release and refuses if the two differ.
+- **More screens looked at in 16:10** (a 1280x800 window): the Results screen and "GAME OVER" at the end of
+  a race that ran out of time, the Ranking tables and the "Try four views" page of the attract mode, and
+  Multiplayer, which only shows the game's own "You do not have sufficient Xbox LIVE privileges" box (there
+  is no lobby to reach in this port): nothing cut off. Not reached: name entry, which needs a ranked
+  finish.
+- **What was checked, and how.** A stand-in T300RS: Assign with its accelerator held down from before the
+  press, then let go: "moved and did not come back in 3 s ... nothing assigned" and the message on the
+  page; then a press and release: "setting 2-". A stand-in whose brake axis rests mid-way: the hint on the
+  page, the brake at 50 %. The staging script run into a scratch folder: "the same 143 lines"; with one
+  line of daytona.ini changed: refused. **Not checked:** a real wheel; real "Combined" pedals.
+
 ## v1.2.12 — 2026-12-17
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).

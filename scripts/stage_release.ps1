@@ -371,6 +371,36 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail "$Out is not covered by .gitignore: a zip could be committed" }
     }
 
+    # --- daytona.ini: the shipped file must be what the game writes for a new install ---
+    # The zip carries the repo's daytona.ini; a folder without one gets the file
+    # the game writes itself (WriteDefaultIni in src\main.cpp). They drifted
+    # once (two keys and three comments, found 2026-12-17), so the built exe is
+    # asked for a new file here and the two are compared line by line.
+    if ($IniFromRepo) {
+        Step "$IniFromRepo is what the game writes for a new install"
+        $fresh = Join-Path ([System.IO.Path]::GetTempPath()) ('dt-fresh-ini-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $fresh | Out-Null
+        $savedQuit = $env:DT_QUIT_AFTER; $savedDeck = $env:SteamDeck
+        try {
+            $env:DT_QUIT_AFTER = '5'; $env:SteamDeck = $null   # a Deck gets other values: not what ships
+            $p = Start-Process -FilePath $exe -ArgumentList "--data_root `"$fresh`"" -WorkingDirectory $Build -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
+        } finally {
+            $env:DT_QUIT_AFTER = $savedQuit; $env:SteamDeck = $savedDeck
+        }
+        $written = Join-Path $fresh 'daytona.ini'
+        if (-not (Test-Path -LiteralPath $written)) { Fail "$GameExe wrote no daytona.ini into an empty data folder" }
+        $a = @(Get-Content -LiteralPath (Join-Path $Root $IniFromRepo))
+        $b = @(Get-Content -LiteralPath $written)
+        $diff = @(Compare-Object $a $b -SyncWindow 0)
+        Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+        if ($a.Count -ne $b.Count -or $diff.Count -ne 0) {
+            $first = if ($diff.Count) { "$($diff[0].SideIndicator) $($diff[0].InputObject)" } else { 'the line counts differ' }
+            Fail "$IniFromRepo is not what $GameExe writes for a new install ($($diff.Count) lines differ; first: $first). Change one to match the other (src\main.cpp WriteDefaultIni)."
+        }
+        Info "the same $($a.Count) lines"
+    }
+
     # --- notices: the committed file must be what the generator writes now -----
     Step 'THIRD-PARTY-NOTICES.txt is current'
     $bash = $null

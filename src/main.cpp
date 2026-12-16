@@ -364,7 +364,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "fullscreen = false\n"
         << "monitor = 0\n"
         << "# true shows the picture without tearing; it does not slow the game.\n"
-        << "# (Native renderer: Windows only, read when the game starts.)\n"
+        << "# Read when the game starts.\n"
         << "vsync = true\n"
         << "# Pictures per second. The game itself always runs 60 steps a second, at\n"
         << "# its normal speed; this only adds pictures in between, with the scene and\n"
@@ -386,8 +386,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
         << "# 1 = 1280x720 (as on the console), 2 = 2560x1440, 3 = 3840x2160 (4K),\n"
         << "# up to 6. Or `window`: drawn at the window's own size, pixel for pixel,\n"
-        << "# following the window when it is resized or goes fullscreen. The picture's\n"
-        << "# shape is aspect_ratio below at every setting.\n"
+        << "# following the window when it is resized or goes fullscreen. The F4\n"
+        << "# settings change it at once. The picture's shape is aspect_ratio below at\n"
+        << "# every setting.\n"
         << "internal_resolution_scale = 1\n"
         << "# The shape of the picture: 16:9 (as on the console), 16:10 (a Steam Deck's\n"
         << "# screen), 21:9, 32:9, any width:height from 16:10 to 4:1, or auto (the shape\n"
@@ -2195,6 +2196,9 @@ public:
                     if (!taken.empty()) text += " (taken from " + taken + ")";
                     finish(text + ".");
                 }
+            } else if (result.status == WheelCaptureStatus::kNotReleased) {
+                finish("The pedal did not come back. Let go of it, press Assign, then press it down once "
+                       "and let go.");
             } else if (result.status == WheelCaptureStatus::kOwnDpad) {
                 finish("That is the wheel's own D-pad: it is the D-pad already, nothing to assign.");
             } else if (result.status == WheelCaptureStatus::kTimedOut) {
@@ -2295,6 +2299,17 @@ public:
             std::snprintf(text, sizeof(text), "%d %%", int(std::lround(info.brake * 100.0f)));
             bar("  brake now", info.brake, text);
             ImGui::EndTable();
+        }
+        // A pedal on auto whose axis does not rest at an end: most often two
+        // pedals sharing one axis (a wheel's "Combined" pedal setting), which
+        // auto cannot read. Say what to do where the player is looking.
+        if ((info.accelerator_axis.automatic && info.accelerator_axis.centre_guess) ||
+            (info.brake_axis.automatic && info.brake_axis.centre_guess)) {
+            wrapped(kPrompt,
+                    "A pedal on auto does not rest at an end of its axis, so it may read half pressed. If "
+                    "both pedals share one axis (\"Combined\" in Thrustmaster's control panel), set them "
+                    "to \"Separate\" there; or press Assign beside each pedal, then press it down once "
+                    "and let go.");
         }
         if (!g_state.message.empty()) wrapped(kPrompt, g_state.message);
 
