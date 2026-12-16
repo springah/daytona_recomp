@@ -9,7 +9,7 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 |----|-------|--------|
 | Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.8 (SDK v0.9.3.1 + 38 changes, D3D12, one `daytona.exe`) |
 | Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.8 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from the next release on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode) |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.8 (Vulkan over MoltenVK) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC

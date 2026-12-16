@@ -32,7 +32,7 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.8** is the current release on all three systems. On a Steam Deck the
+**v1.2.8** is the current release for Windows and Steam Deck / Linux. The macOS version is on hold: v1.2.7 is its newest build. On a Steam Deck the
 game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
@@ -51,7 +51,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 | Feature | Status |
 |---------|--------|
 | Native renderer (D3D12 / Vulkan), no GPU emulation | Done |
-| Windows, Steam Deck / Linux and macOS builds | Done (beta) |
+| Windows, Steam Deck / Linux and macOS builds | Done (beta). macOS is on hold since v1.2.8; v1.2.7 is its newest build |
 | Settings overlay: rebinding, display, save, quit | Done. Works with a controller alone (Start+Select opens it; D-pad or stick, A, B, LB / RB) |
 | Any window size, fullscreen | Done |
 | Render above 720p, up to 4K | Done |

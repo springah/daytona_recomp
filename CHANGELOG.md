@@ -8,6 +8,9 @@ per-platform build and packaging notes.
 
 ## v1.2.8 — 2026-12-16
 
+Windows and Steam Deck / Linux. **The macOS version is on hold from this release on:** no macOS build was
+made, v1.2.7 is the newest one, and the changes below were not built or run on a Mac.
+
 Steering-wheel force feedback, after two more reports from real wheels. **Nobody here has a wheel: no force
 was felt by anyone for any of the changes below.**
 
