@@ -85,6 +85,15 @@ CONTROLS
                         Backspace to go back
   Every key can be changed in the settings overlay (below).
 
+  The stick's steering can be tuned in the same place (F4, the first page)
+  or under [Controller] in daytona.ini: "Stick dead zone" is the part of the
+  stick's travel around the centre that does nothing (9 % is the game's own;
+  smaller for a precise stick, larger for one that drifts); "Stick steering
+  response" is how the travel becomes steering (game = the game's own curve,
+  where half stick is a quarter of the steering; quick and direct give more
+  for a small push; gentle gives less); "Stick steering speed" is how fast
+  the steering follows the stick. All three take effect at once.
+
 STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   Plug the wheel in before starting the game. A wheel that is recognised as
   one becomes player 1's by itself, beside the keyboard and a gamepad, and

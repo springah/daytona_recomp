@@ -32,7 +32,7 @@ are included: you bring your own copy.
 The bundles are **for people who own the game**: they hold the port and the
 game's own program code, recompiled, and no game data. See [Legal](#legal).
 
-**v1.2.9** is the current release for Windows and Steam Deck / Linux. The macOS version is on hold: v1.2.7 is its newest build. On a Steam Deck the
+**v1.2.10** is the current release for Windows and Steam Deck / Linux. The macOS version is on hold: v1.2.7 is its newest build. On a Steam Deck the
 game, settings and saves live in a `daytona-data` folder beside the AppImage.
 
 ## Settings
@@ -44,6 +44,7 @@ or edit `daytona.ini` beside the executable; each key has a comment there.
 |---------|---------------|
 | `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same), and `settings_text_size` (`normal`, `large` or `larger`: the text of the F4 settings) |
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K, or `window` for the window's own size, following it) and `aspect_ratio` (`16:9`, `21:9`, `32:9`, or `auto` for the window's shape, following it) |
+| `[Controller]` | The stick as steering: `stick_dead_zone` (percent, 9 is the game's own), `stick_response` (`game`, `quick`, `direct`, `gentle`) and `stick_speed` |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, and which axis and button is which |
 
 ## Roadmap

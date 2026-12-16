@@ -6,6 +6,60 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.10 — 2026-12-17
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
+
+Stick steering settings, and a fix to the Windows build scripts. Not built or run on a Mac.
+
+- **What the game does with the stick by itself** (read from the recompiled code, measured with the new
+  dev switch `DT_STICK_LOG=1`): the raw stick is scaled to -1..1; a dead zone of 9 % around the centre is
+  dropped and the rest stretched back over the whole range (the number is a float in the game's pad record,
+  +60); then `sub_8214A598` makes the target `|stick| ^ p` with `p = 2.0 - 0.1 x pedals`, so the stick is
+  squared (half stick is a quarter of the steering), and moves the steering it holds toward that target by
+  a limited step each frame, slower on the throttle. A wheel does not go through that last function.
+- **Three settings on those three points** (`src/dt_stick.cpp`; rows on the first page of the F4 settings,
+  `[Controller]` in daytona.ini, all live):
+  - **Stick dead zone** (`stick_dead_zone`, 0 to 30 %, default 9): written where the game keeps its own
+    number, after every pad update, so the game's own arithmetic does the rest. At 9 the game's constant
+    is used bit for bit.
+  - **Stick steering response** (`stick_response`: `direct`, `quick`, `game`, `gentle`; default `game`):
+    the whole curve's exponent becomes 1, 1.5, 2 or 3 by raising the stick to exponent / 2 just before the
+    game squares it. `direct` is a straight line.
+  - **Stick steering speed** (`stick_speed`: `slower`, `game`, `faster`, `fastest`; default `game`): the
+    step the game took toward its target is made 0.6, 1, 1.6 or 3 times as long, never past the target (the
+    target is worked out again with the game's own constants; a step that does not lie between the old
+    value and the target is left as the game made it).
+  At the defaults nothing is written and nothing is changed. The steering keys go the same way as the stick
+  (to the game they are the stick): held, they are full lock under any response; their 120 ms ramp passes
+  through the response and speed settings like a stick being pushed. The menus read the raw stick and are
+  not affected.
+- "Save to config" on a daytona.ini from an older version writes a new section's name as the shipped file
+  spells it (`[Controller]`, not `[controller]`).
+- **Build scripts:** `build.ps1` and `scripts/stage_release.ps1` move a Unix tool set that has put itself
+  first on the PATH (devkitPro's installer does: its `msys2\usr\bin` holds a `cmd`, a `git`, a `cmake` and a
+  `link` of its own) to the end of their own process's PATH. With it first, `cmd /c` ran a file that is not
+  the Windows command processor and the build did nothing, with an empty exit code.
+- SDK: a developer switch `REX_PAD_SENSOR_PROBE=1` that logs whether SDL sees motion sensors on each pad
+  and a few readings (for finding out whether tilt steering is possible on a given set-up). Nothing reads
+  the sensors otherwise.
+- **Gyro (tilt) steering was looked at and not built.** The probe on a Steam Deck in Gaming Mode: started
+  through its Steam entry, the game is given Steam's stand-in pad ("Steam Deck Controller", a Steam handle
+  set), which has no gyro and no accelerometer as SDL sees it; started outside Steam, SDL finds both
+  sensors on the Deck's own controller but every reading is zero. So the port cannot read the Deck's
+  motion sensors the way players start it. Steam's own controller settings for the game can turn the gyro
+  into left-stick movement, which the stick settings above then apply to. A pad with sensors on a PC with
+  no Steam Input in between (DualSense, Switch Pro) was not tried: none was connected.
+- **What was checked, and how** (Windows, the autopilot's own stick, `DT_STICK_LOG`): at the defaults the
+  logged numbers are the game's own (stick 0.197 gives a target of 0.039); dead zone 20 / direct / fastest:
+  the pad record holds 0.20, a stick of 0.0655 is shaped to 0.256 and the steering goes to 0.0655, in steps
+  three times the game's and not past the target; dead zone 0 / gentle / slower: the record holds 0, a
+  stick of 0.260 gives a target of 0.0175 (its cube) in steps 0.6 times the game's; the three rows show on
+  the F4 screen; a changed value is saved to and read from daytona.ini.
+- **What was not checked.** A hand on a stick: whether any of the choices feels better than the game's own
+  is not something a log shows. The rows changed with a pad (they are the settings screen's ordinary number
+  and list rows). A second player's pad.
+
 ## v1.2.9 — 2026-12-16
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).

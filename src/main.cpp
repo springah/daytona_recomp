@@ -398,6 +398,20 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "fsr_quality = auto\n"
         << "dither = false\n"
         << "\n"
+        << "[Controller]\n"
+        << "# The pad's left stick as steering. All three can be changed in the F4\n"
+        << "# settings (Input), at once.\n"
+        << "# The part of the stick's travel around the centre that does nothing, in\n"
+        << "# percent, 0 to 30. 9 is the game's own. Smaller for a precise stick, larger\n"
+        << "# for one that drifts.\n"
+        << "stick_dead_zone = 9\n"
+        << "# How the stick's travel becomes steering. game = the game's own curve (half\n"
+        << "# stick is a quarter of the steering). quick and direct give more steering\n"
+        << "# for a small push (direct is a straight line). gentle gives less.\n"
+        << "stick_response = game\n"
+        << "# How fast the steering follows the stick: slower, game, faster, fastest.\n"
+        << "stick_speed = game\n"
+        << "\n"
         << "[Wheel]\n"
         << "# A steering wheel is found by itself and becomes player 1's; the keyboard\n"
         << "# and a gamepad keep working beside it. false = leave a wheel alone.\n"
@@ -804,6 +818,12 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("wheel.force_feedback_reverse"); it != values.end()) {
         g_ini_retired_reverse = Trim(it->second);
     }
+    // [Controller]: the pad's stick as steering (src/dt_stick.cpp).
+    for (const auto& [key, cvar] : {std::pair{"controller.stick_dead_zone", "stick_dead_zone"},
+                                    std::pair{"controller.stick_response", "stick_response"},
+                                    std::pair{"controller.stick_speed", "stick_speed"}}) {
+        if (auto it = values.find(key); it != values.end()) SetCvar(cvar, Trim(it->second));
+    }
     for (const auto& [key, cvar] : {std::pair{"wheel.device", "wheel_device"},
                                     std::pair{"wheel.steering_axis", "wheel_steering_axis"},
                                     std::pair{"wheel.accelerator_axis", "wheel_accelerator_axis"},
@@ -884,6 +904,9 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "force_feedback_dead_zone", "wheel_force_feedback_dead_zone", nullptr},
     {"wheel", "force_feedback_light_steering", "wheel_force_feedback_light_steering", nullptr},
     {"wheel", "steering_axis", "wheel_steering_axis", nullptr},
+    {"controller", "stick_dead_zone", "stick_dead_zone", nullptr},
+    {"controller", "stick_response", "stick_response", nullptr},
+    {"controller", "stick_speed", "stick_speed", nullptr},
     {"wheel", "accelerator_axis", "wheel_accelerator_axis", nullptr},
     {"wheel", "brake_axis", "wheel_brake_axis", nullptr},
     {"wheel", "buttons", "wheel_buttons", nullptr},
@@ -1074,7 +1097,11 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
             continue;
         }
         out.push_back("");
-        out.push_back("[" + sec + "]");
+        // The names are kept in lower case here; a new section is written as
+        // the shipped file spells them ([Controller], [Wheel]).
+        std::string title = sec;
+        if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A');
+        out.push_back("[" + title + "]");
         out.push_back(key + " = " + value);
     }
 
@@ -1187,6 +1214,9 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "audio_mute") return "Mute audio";
     if (name == "mnk_mode") return "Keyboard as a controller";
     if (name == "mnk_stick_ramp_ms") return "Steering key ramp (ms)";
+    if (name == "stick_dead_zone") return "Stick dead zone (%)";
+    if (name == "stick_response") return "Stick steering response";
+    if (name == "stick_speed") return "Stick steering speed";
     if (name == "monitor") return "Monitor";
     if (name == "wheel") return "Steering wheel";
     if (name == "wheel_rotation") return "Wheel rotation (degrees)";

@@ -24,6 +24,7 @@
 #include "daytona_init.h"
 #include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
+#include "dt_stick.h"
 
 #include <rex/hook.h>
 #include <rex/input/input_system.h>
@@ -166,6 +167,37 @@ REX_HOOK_RAW(sub_821B3588) {
     const uint32_t pad = manager + user * kPadRecordSize;
     if (user > 3 || !dt_guest_mem::Readable(pad, 8) || base[pad + 0] == 0) {
         return;
+    }
+    // The stick's dead zone setting goes where the game keeps its own (dt_stick.cpp).
+    dt_stick::OnPadUpdate(base, pad);
+    // dev: DT_STICK_LOG=1 writes what the game makes of player 1's stick every two seconds:
+    // the raw value it stored, its own dead zone for this pad (record +60), and the constants
+    // its steering function (sub_8214BEE8) uses with them.
+    static const bool stick_log = std::getenv("DT_STICK_LOG") != nullptr;
+    if (stick_log && user == 0 && dt_guest_mem::Readable(pad, kPadRecordSize)) {
+        static std::atomic<uint32_t> calls{0};
+        if (calls.fetch_add(1) % 120 == 0) {
+            auto f = [&](uint32_t ea) { return dt_guest_mem::Readable(ea, 4) ? LoadF32(base, ea) : -999.0f; };
+            uint64_t bits = 0;
+            if (dt_guest_mem::Readable(0x82044788, 8)) std::memcpy(&bits, base + 0x82044788, 8);
+            const uint32_t player = 0x82B2F718;   // the per-player input block, 280 bytes each
+            REXLOG_WARN("stick: raw LX {} LY {}  triggers {} {}  pad dead zone(+60) {:.4f}  +64 {:.4f}  "
+                        "scale {:.8f}  default dead zone {:.4f}  trigger from {:.4f} to {:.4f} x {:.4f} ^ {:.4f}  "
+                        "player block +248 {:.4f} +252 {:.4f}  wheel flag {}",
+                        static_cast<int32_t>(LoadU32(base, pad + 36)), static_cast<int32_t>(LoadU32(base, pad + 40)),
+                        LoadU32(base, pad + 52), LoadU32(base, pad + 56), f(pad + 60), f(pad + 64),
+                        f(0x82044698), f(0x82044768), f(0x8204473C), f(0x82044738), f(0x82044784),
+                        std::bit_cast<double>(std::byteswap(bits)), f(player + 248), f(player + 252),
+                        LoadU32(base, pad + 4));
+            // The steering stage after the dead zone (sub_8214A598): target = |x| ^ (a - b * (1 -
+            // (1 - brake) * throttle)), then the value moves toward the target by limited steps.
+            REXLOG_WARN("stick: curve exponent {:.4f} - {:.4f} x pedals;  step limits: snap within {:.5f}, "
+                        "past {:.4f}: ({:.5f} + pedals x {:.5f}) x {:.5f}, return {:.5f} .. {:.5f}, "
+                        "frame scale {:.5f};  held steering now {:.4f};  out scale {:.2f}",
+                        f(0x820446B0 + 104), f(0x82044778), f(0x820446B0), f(0x820446B0 + 4),
+                        f(0x820446B0 + 112), f(0x82044774), f(0x82000C24), f(0x8204476C), f(0x82044770),
+                        f(0x82000A80), f(player + 272), f(0x82044780));
+        }
     }
     rex::input::InputSystem* input = Input();
     const uint32_t want = (input != nullptr && input->GetWheelState(user, nullptr) == 0) ? 1 : 0;

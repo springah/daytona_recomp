@@ -130,6 +130,22 @@ function Invoke-GameData {
 # $GameBuildArgs, $ExpectedFiles and the function Invoke-GameData.
 
 $ErrorActionPreference = 'Stop'
+
+# A Unix tool set that puts itself FIRST on the PATH hides Windows' own cmd,
+# git, cmake, link, find and sort from every script (devkitPro's installer
+# does: c:\devkitPro\msys2\usr\bin holds a file called "cmd" and a git, a
+# cmake and a link of its own). Its folders go to the END of this process's
+# PATH: still found, never first. Nothing outside this process changes.
+function Move-UnixToolsLast {
+    $parts = @($env:Path -split ';' | Where-Object { $_ })
+    $unix = @($parts | Where-Object {
+        $_ -match '(?i)\\(msys2|msys64|msys32|cygwin|cygwin64)\\usr\\bin\\?$' -or $_ -match '(?i)\\devkitPro\\'
+    })
+    if ($unix.Count -eq 0) { return }
+    $env:Path = (@($parts | Where-Object { $unix -notcontains $_ }) + $unix) -join ';'
+}
+Move-UnixToolsLast
+
 $Root = $PSScriptRoot
 # -GameSource is relative to where the user ran us from, not to the repo root
 # we are about to cd into.
@@ -201,6 +217,7 @@ function Update-PathFromRegistry {
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $user = [Environment]::GetEnvironmentVariable('Path', 'User')
     $env:Path = "$machine;$user;$env:Path"
+    Move-UnixToolsLast   # the registry PATH has just gone in front again
 }
 
 function Find-Exe([string]$Name) {

@@ -107,6 +107,19 @@ $Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (t
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 
+# A Unix tool set that puts itself FIRST on the PATH (devkitPro's installer
+# does) hides Windows' own cmd and git from this script: its folders go to the
+# end of this process's PATH. Same function as in build.ps1.
+function Move-UnixToolsLast {
+    $parts = @($env:Path -split ';' | Where-Object { $_ })
+    $unix = @($parts | Where-Object {
+        $_ -match '(?i)\\(msys2|msys64|msys32|cygwin|cygwin64)\\usr\\bin\\?$' -or $_ -match '(?i)\\devkitPro\\'
+    })
+    if ($unix.Count -eq 0) { return }
+    $env:Path = (@($parts | Where-Object { $unix -notcontains $_ }) + $unix) -join ';'
+}
+Move-UnixToolsLast
+
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (-not ('StageUtil' -as [type])) {

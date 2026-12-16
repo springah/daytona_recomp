@@ -63,6 +63,14 @@ CONTROLS
       menus             arrows or WASD to move, Space or Enter to choose,
                         Backspace to go back
   Every key can be changed in the settings overlay (SETTINGS).
+  The stick's steering can be tuned on the first page of the F4 settings, or
+  under [Controller] in daytona.ini: Stick dead zone (9 % is the game's own),
+  Stick steering response (game, quick, direct or gentle) and Stick steering
+  speed. They take effect at once. Tilt steering: the game cannot read the
+  Deck's gyro itself (Steam gives it a pad without one), but Steam's own
+  controller settings for the game can turn the gyro into left-stick
+  movement, and the settings above then apply to it.
+
   A steering wheel plugged in before the game starts becomes player 1's by
   itself. If a pedal or a button does nothing, set it up by pressing it: F4 >
   Input > Steering wheel, Assign, then press the pedal all the way down (or

@@ -84,7 +84,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.9: dynamic resolution: internal_resolution_scale = window draws the game
 # at the window's own size and follows it; aspect_ratio = auto follows the
 # window too; both F4 rows take effect at once.
-project(daytona VERSION 1.2.9 LANGUAGES C CXX)
+# 1.2.10: stick steering settings ([Controller] stick_dead_zone,
+# stick_response, stick_speed), and the Windows build scripts no longer trip
+# over a Unix tool set that is first on the PATH.
+project(daytona VERSION 1.2.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -170,6 +173,7 @@ set(DAYTONA_SOURCES
     src/stubs.cpp
     # Steering wheel: the game's wheel reader, fed from the SDK's wheel (SDL).
     src/dt_wheel.cpp
+    src/dt_stick.cpp
     # DT_WHEEL_PROBE=1: a wheel with no device behind it, and a log of what the game sends it (test switch).
     src/dt_wheel_probe.cpp
     # DT_AUTOPILOT=1: reach a race and drive with no key presses (test switch for unattended runs).
