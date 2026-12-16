@@ -61,6 +61,10 @@ REXCVAR_DEFINE_STRING(stick_speed, "game", "Input",
                       "own")
     .allowed({"slower", "game", "faster", "fastest"});
 
+REXCVAR_DEFINE_BOOL(stick_log, false, "Input",
+                    "Log what the game makes of the stick, and what the stick settings did with it "
+                    "(for a report; also DT_STICK_LOG=1)");
+
 namespace {
 
 constexpr uint32_t kDefaultDeadZone = 0x82044768;   // f32 0.09
@@ -99,34 +103,43 @@ struct Settings {
     double exponent = 2.0;
     double speed = 1.0;
 };
+// The numbers the game's thread reads. Two of the settings are strings, and a
+// string must not be read on the game's thread while the settings screen
+// writes it on the render thread: RefreshSettings (below) turns them into
+// these on the thread that writes them.
+std::atomic<int> g_dead_zone{9};
+std::atomic<double> g_exponent{2.0};
+std::atomic<double> g_speed{1.0};
+
 Settings Current() {
-    static std::atomic<uint32_t> calls{0};
-    static std::atomic<int> dead_zone{9};
-    static std::atomic<double> exponent{2.0};
-    static std::atomic<double> speed{1.0};
-    if (calls.fetch_add(1) % 30 == 0) {
-        const int dz = std::clamp(REXCVAR_GET(stick_dead_zone), 0, 30);
-        const double e = ResponseExponent(REXCVAR_GET(stick_response));
-        const double s = SpeedFactor(REXCVAR_GET(stick_speed));
-        if (dz != dead_zone.load() || e != exponent.load() || s != speed.load()) {
-            REXLOG_WARN("stick: dead zone {} % (the game's is 9), response exponent {:.1f} (the game's is 2), "
-                        "steering speed x {:.1f}", dz, e, s);
-        }
-        dead_zone.store(dz);
-        exponent.store(e);
-        speed.store(s);
-    }
-    return {dead_zone.load(), exponent.load(), speed.load()};
+    return {g_dead_zone.load(), g_exponent.load(), g_speed.load()};
 }
 
 bool Log() {
-    static const bool on = std::getenv("DT_STICK_LOG") != nullptr;
-    return on;
+    static const bool env = std::getenv("DT_STICK_LOG") != nullptr;
+    return env || REXCVAR_GET(stick_log);
 }
 
 }  // namespace
 
 namespace dt_stick {
+
+bool LogOn() {
+    return Log();
+}
+
+void RefreshSettings() {
+    const int dz = std::clamp(REXCVAR_GET(stick_dead_zone), 0, 30);
+    const double e = ResponseExponent(REXCVAR_GET(stick_response));
+    const double s = SpeedFactor(REXCVAR_GET(stick_speed));
+    if (dz != g_dead_zone.load() || e != g_exponent.load() || s != g_speed.load()) {
+        REXLOG_WARN("stick: dead zone {} % (the game's is 9), response exponent {:.1f} (the game's is 2), "
+                    "steering speed x {:.1f}", dz, e, s);
+    }
+    g_dead_zone.store(dz);
+    g_exponent.store(e);
+    g_speed.store(s);
+}
 
 void OnPadUpdate(uint8_t* base, uint32_t pad) {
     if (!dt_guest_mem::Readable(pad + 60, 4) || !dt_guest_mem::Readable(kDefaultDeadZone, 4)) return;

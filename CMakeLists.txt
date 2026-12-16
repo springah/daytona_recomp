@@ -87,7 +87,11 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.10: stick steering settings ([Controller] stick_dead_zone,
 # stick_response, stick_speed), and the Windows build scripts no longer trip
 # over a Unix tool set that is first on the PATH.
-project(daytona VERSION 1.2.10 LANGUAGES C CXX)
+# 1.2.11: steering wheel fixes from a T300RS owner's tests and a review of the
+# whole wheel stack (test buttons push the way they say, pedals that have not
+# reported yet, a wheel taken by another program), and a Debug page in the F4
+# settings.
+project(daytona VERSION 1.2.11 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

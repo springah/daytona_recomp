@@ -49,7 +49,9 @@ REQUIREMENTS
   x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04 or later, current
   SteamOS), a Vulkan driver, X11 or XWayland, and FUSE (every desktop Linux
   and SteamOS have it). If it will not start, send daytona-data/deck-report.txt and the newest
-  file from daytona-data/logs/ with your report.
+  file from daytona-data/logs/ with your report. For a problem while playing,
+  the Debug page of the F4 settings has the log switches ("Wheel log",
+  "Stick log") and a "Mark the log" button, and shows which file the log is.
 
 CONTROLS
   An Xbox-style controller (the Deck's own controls) works out of the box. On the keyboard:
@@ -76,7 +78,9 @@ CONTROLS
   Input > Steering wheel, Assign, then press the pedal all the way down (or
   the button); the bars there show what the game reads. Pedals on a USB cable
   of their own are found the same way. Save to config keeps it. On a
-  Thrustmaster, auto takes axis 2 as the accelerator and axis 1 as the brake.
+  Thrustmaster, auto takes axis 2 as the accelerator and axis 1 as the brake,
+  and a T300RS gets its own button order. If the forces are too weak in a
+  race, raise Force feedback strength (it goes to 400 %).
   The same page has force feedback tests: Centring spring (3 seconds), Push
   left and Push right (1 second each, the rim should turn that way) and Stop.
   If a wall pushes the wheel toward it, set force_feedback_flip_push = true

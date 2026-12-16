@@ -94,9 +94,11 @@ CONTROLS
   for a small push; gentle gives less); "Stick steering speed" is how fast
   the steering follows the stick. All three take effect at once.
 
-STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
+STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   Plug the wheel in before starting the game. A wheel that is recognised as
-  one becomes player 1's by itself, beside the keyboard and a gamepad, and
+  one becomes player 1's by itself (the keyboard and a gamepad keep their
+  buttons and the menus, but in a race the game steers and reads the pedals
+  from the wheel alone), and
   the game is told it has an Xbox 360 wheel: it reads steering, pedals and
   shifter itself and sends its own force feedback (centring, friction on the
   grid, the push of a wall or another car). The settings are under [Wheel]
@@ -105,10 +107,18 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   force_feedback_reverse is now ignored: a wall pushes the way its true
   did, which a Thrustmaster T300RS needed. If yours pushes toward the
   wall, set force_feedback_flip_push = true.) On a Thrustmaster, auto
-  takes axis 2 as the accelerator and axis 1 as the brake.
+  takes axis 2 as the accelerator and axis 1 as the brake, and a T300RS
+  gets its own button order; in Thrustmaster's control panel the pedals
+  must be set to "Separate", not "Combined".
+
+  If the forces are too weak in a race, raise Force feedback strength (F4 >
+  Input > Steering wheel; it goes to 400 %). The game plays its forces at a
+  third to a half of full while driving, and the wheel's own software may
+  cut them again. Keep the wheel's control panel closed while you play: an
+  open one can take the wheel's forces away from the game.
 
   To see what your wheel's force feedback does: F4 > Input > Steering
-  wheel, Force feedback test. Centring spring should pull the wheel back
+  wheel, under "Force feedback (settings and tests)". Centring spring should pull the wheel back
   to the middle for 3 seconds; Push left / Push right should turn the rim
   that way for 1 second; Stop ends it. Each is written to the log.
 
@@ -131,9 +141,11 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   work. Pedals on a USB cable of their own are found the same way. Save to
   config keeps it in daytona.ini.
 
-  Nobody has driven this on a wheel yet, so tell me how it goes. The most
-  useful report: set "log = true"
-  under [Wheel], start the game, turn the wheel, press each pedal and
+  It has been driven on a Thrustmaster T300RS and a Logitech G923 by their
+  owners, and a Moza R5 owner has reported too; never here, so tell me how
+  it goes. The most
+  useful report: switch on "Wheel log" on the Debug page of the F4
+  settings, turn the wheel, press each pedal and
   button once, press the three force feedback test buttons, drive into a
   wall, quit, and attach the newest file from logs/. Say which wheel it
   is, and what you felt: whether the wheel centres itself (in the race
@@ -181,6 +193,11 @@ SETTINGS AND LOGS
   higher setting adds pictures in between, with the scene and the sky moved
   part of the way from one step to the next. The HUD still moves 60 times a
   second. "Frame rate" in the F4 settings changes it while the game runs.
+
+  The Debug page of the F4 settings is for reports: it has the log
+  switches ("Wheel log", "Stick log"), shows which file this run's log is,
+  opens the logs folder, and "Mark the log" writes a numbered line to find
+  a moment by. Nothing there needs daytona.ini edited.
 
   Logs are written to logs/daytona_NNN.log next to the executable. If the
   game fails to start, that file is the first thing to look at, and the most

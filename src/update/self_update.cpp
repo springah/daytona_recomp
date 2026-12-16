@@ -1109,4 +1109,23 @@ bool OpenInBrowser(const Config& config, const std::string& url) {
 #endif
 }
 
+bool OpenFolder(const std::filesystem::path& folder) {
+  std::error_code ec;
+  if (!std::filesystem::is_directory(folder, ec)) {
+    return false;
+  }
+#ifdef _WIN32
+  const auto r = reinterpret_cast<INT_PTR>(
+      ShellExecuteW(nullptr, L"open", folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+  return r > 32;
+#else
+#ifdef __APPLE__
+  const char* opener = "open";
+#else
+  const char* opener = "xdg-open";
+#endif
+  return RunSystemProgram({opener, folder.string()}, nullptr, 0, std::chrono::milliseconds(0)).started;
+#endif
+}
+
 }  // namespace recomp::update

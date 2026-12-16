@@ -6,6 +6,126 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.11 — 2026-12-17
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
+
+Steering wheel, from the T300RS owner's tests of v1.2.9 (issue 8: three comments, five logs, the last with
+`log = true`). **Still nobody here with a wheel: every change below is checked from logs only.**
+
+What he reported: the Centring spring test pulls the rim back (the first spring felt on that wheel); "Push
+left" turns the rim right and "Push right" left, while in a race the kick of a wall goes the right way;
+with `force_feedback_flip_push = true` the test buttons are right and the race's kick is reversed; in a
+race no centring at all; after a while in the settings all three tests answered "The wheel refused it.
+(Haptic error Unable to create effect)" until the game was restarted; the D-pad rows could not be
+assigned; "an obvious dead zone" in the steering; and the steering lost for a while after leaving the
+track.
+
+- **The test buttons push the way they say.** On his wheel a negative SDL level turned the rim right, so
+  on SDL's steering axis a positive level is a push to the LEFT, the opposite of what `PushLevel` assumed
+  since 2026-12-14. The rule is turned around and so are the names of the game's two push effects (the
+  unflagged one is the push to the right), which leaves the levels the game's effects are sent at exactly
+  as they have been since v1.2.6 (effect 1 +32767, effect 2 -32767 at full strength): only the tests, and
+  the words in the log, change. His third test is the proof that this is the right half to change: the
+  race was right and the tests wrong at the default, and the switch turned both. **Anyone who set
+  `force_feedback_flip_push = true` to make the test buttons right should set it back to `false`.** Not
+  known: the sign on Linux, or on a wheel of another make.
+- **A refused effect gets the wheel's force feedback opened again.** His log shows the tests accepted at
+  20:22, eleven minutes of nothing, then every test refused with the game's own effects still loaded and
+  none playing, and all well after a restart. In those minutes he read his driver's settings out of
+  Thrustmaster's control panel. A control panel takes the wheel to play its own test forces, and the
+  device then refuses new effects from the program that had it: that is my reading, not something the
+  log proves. `RecoverHaptic` closes and opens the haptic device (which takes it back and makes the game's
+  effects again) when a test effect is refused or one of the game's will not start: at most every three
+  seconds, and for the game's effects at most twice in a row without success, so a wheel that simply
+  cannot play one effect is not reopened for ever. A test button always gets one. If it is still refused,
+  the page says to close the wheel's control panel.
+- **Pressing the wheel's own D-pad during Assign** ends the wait at once with "it is the D-pad already,
+  nothing to assign" (the D-pad is a hat, read by itself; the capture only looked at buttons and timed
+  out after eight seconds with the press showing in green). Only a D-pad that moves during the capture
+  counts, so a hat that does not rest in the middle cannot end every capture.
+- **A T300RS gets its button order on auto** (044F:B66E, from his list): cross 5, circle 4, square 3,
+  triangle 2 as A, B, X, Y; right paddle 1 and left paddle 0 as shift up and down; Start 7, Select 6.
+  Other wheels keep the Logitech order.
+- **Why he feels no centring in a race: measured, not changed.** His last log has the spring (effect 4)
+  running for the whole of the driving, stopped only for the pushes; the game's gain while driving is 10
+  to 12 of 31, so since v1.2.8 it goes out "scaled to 32-39 %" (coefficients about +11,600 to +12,700,
+  saturation 23,000 to 25,400), and his driver's master gain of 39 % comes on top. A spring's pull grows
+  with the distance from the middle, so near the middle that is next to nothing; the test plays it at
+  full, and that he feels. The remedy to try is Force feedback strength at 300 % (and Centring spring
+  strength at 200 %); the docs say so now. Whether the default should be higher waits for his answer (a
+  G923 owner had the opposite trouble).
+- **A review of the whole wheel stack before this release** (three readers, one each for the input half,
+  the force-feedback half and the port's side, then a second pass over the fixes) found these, all fixed:
+  - *A pedal axis that has not reported yet read as half pressed.* His log has it for the first quarter
+    second (axes 0, then 32512 at rest, untouched); a device that reports only changes would read half
+    throttle and half brake until each pedal was first touched, also with a setting like `2-`. A plain 0
+    that has never been anything else is now a released pedal, and `auto` takes the resting end from the
+    axis's first real value: at the bottom only for a value within 4000 of that end, so a hard first press
+    on such a device cannot turn a top-resting pedal upside down. The repeated "first reported 0 ... may
+    read half pressed" warning in his log is gone with it. The settings page describes a pedal by the same
+    rule, on the device the setting names.
+  - *A collision push could come back and stay on* after the wheel was unplugged in the middle of one and
+    plugged in again: the title's "wants" are frozen while the wheel is out, so a push is no longer among
+    them.
+  - *A refused update of an effect* (strength, the game's gain) was not recovered and logged six lines a
+    second: it now gets one reopening of the force feedback, and is said once per effect.
+  - *Switching "Light steering" or taking the centring to or from 0 restarted every playing effect*; now
+    only the one the setting is about.
+  - *An Assign whose page was left* (another category, the search box, F4 closed) never ended, and B then
+    cancelled it for ever instead of closing the settings: it is cancelled half a second after the page
+    stops being drawn.
+  - *A wheel setting cleared to nothing was not saved* (the old line stayed and came back): it is written
+    as `auto` (axes, buttons) or empty (device).
+  - *The stick settings' text was read on the game's thread* while the settings screen could be writing
+    it: they are turned into numbers on the thread that writes them.
+  - `wheel_dry_run`, the test switch, could be ticked under "Show advanced settings" and left player 1 a
+    wheel nobody holds: hidden.
+  - The kernel's XInputdFF calls answered "pending" to a caller that passed no XOVERLAPPED: they answer
+    success (Daytona passes one; nothing changes for it).
+  - Docs said the keyboard and a gamepad "keep working beside" a wheel. Their buttons and the menus do;
+    in a race the game steers and reads the pedals from the wheel alone.
+  Found and left for now: Assign takes a pedal that is held down as it starts for its resting position
+  (press it after pressing Assign); Thrustmaster pedals on "Combined" read wrongly on auto (use
+  "Separate", or Assign); a pedal set or shifter that SDL takes for a gamepad cannot be assigned; the
+  Centre dead zone also applies to the game's short uncentring spring; and the shipped daytona.ini lacks
+  two keys the game writes into a new one (`aspect_ratio`, `settings_text_size`), as before. The readers
+  found nothing wrong in the code that reads and writes the game's memory, the steering lock and gear
+  logic, the arithmetic of the forces, or the locking.
+- **Not changed, and why.** The steering dead zone he noticed is the game's own for a wheel: 5 % of the
+  wheel's input does nothing and full lock is reached at 65 % of it (the player block's +248 and +252);
+  whether the game's options can change it is for him to look. The steering "lost" after leaving the
+  track: for those 27 seconds the log has the wheel read from full left to full right, the accelerator at
+  0 and the game in its standing-still force mode, so the port's input was getting through and it is the
+  game holding the car.
+- **A Debug page in the F4 settings**, so a report needs no daytona.ini edited (the tester had to add
+  `log = true` by hand before his log showed anything of the race): "Wheel log" and a new "Stick log"
+  (`[Diagnostics] stick_log`, what `DT_STICK_LOG=1` does) as switches that take effect at once and are
+  kept by "Save to config"; this run's log file and its folder; "Open the logs folder" (not in the Deck's
+  Gaming Mode, where a file manager would open behind the game); "Mark the log", which writes a numbered
+  line to find a moment by. SDK: the settings dialog takes several sections of the app's own
+  (`SetSettingsOverlaySection` kept one and the second replaced the first).
+- Docs: Thrustmaster's control panel must have the pedals on "Separate"; raise Force feedback strength if
+  the race's forces are weak; keep the control panel closed while playing; reports are made from the
+  Debug page.
+- **What was checked, and how.** With the no-device wheel: the game's effects 1 and 2 are logged at +32767
+  and -32767 as in v1.2.9, now named left and right; "Push left" sends +32767 and "Push right" -32767
+  (v1.2.9: the reverse), pressed with a scripted pad. A stand-in joystick with the T300RS's ids gets the
+  button order (said once) and drives a race with no error lines. The Debug page driven with a scripted
+  pad: both switches (the stick lines start at once), two marks in the log, the log's name and folder
+  shown, the folder opened. A second reader went through the wheel change twice and found three things
+  my own reading had not, all fixed: a reopening started from inside the opening of a wheel that was
+  plugged back in made every effect twice and left the first copies playing; a reopening that failed left
+  the wheel without forces for good (it is now tried again every ten seconds for two minutes, and by a
+  test button) and a test then claimed to have played; and while the device was lost the game's calls
+  were dropped, so it would have come back with the effects of the moment it was lost (they are recorded
+  now). My own reading found the endless reopening of a wheel that simply cannot play an effect, and a
+  D-pad that does not rest in the middle ending every button capture. After the whole-stack review: a stand-in wheel whose pedals have not reported reads both at 0.00 (0.50
+  before) with no warning; an Assign left on another page is cancelled and B then closes the settings;
+  races with the no-device wheel, with changed stick settings, and plain, with no error lines. **Not
+  checked:** anything on a wheel; the reopening in any of its branches (it needs a device that refuses);
+  the D-pad message (the stand-in has no hat); a device that reports a pedal only when it moves.
+
 ## v1.2.10 — 2026-12-17
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).

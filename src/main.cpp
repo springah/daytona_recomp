@@ -9,6 +9,7 @@
 #include "dt_null_audio.h"
 #include "dt_overlay_font.h"
 #include "dt_plume.h"
+#include "dt_stick.h"
 #include "dt_prepare.h"
 #include "dt_shader_dump.h"
 #include "launcher/game_source.h"
@@ -414,7 +415,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "\n"
         << "[Wheel]\n"
         << "# A steering wheel is found by itself and becomes player 1's; the keyboard\n"
-        << "# and a gamepad keep working beside it. false = leave a wheel alone.\n"
+        << "# and a gamepad keep their buttons and the menus beside it, but in a race\n"
+        << "# the game steers and reads the pedals from the wheel alone. false = leave\n"
+        << "# a wheel alone.\n"
         << "# (Have the wheel plugged in before the game starts.)\n"
         << "enabled = true\n"
         << "# Degrees the wheel turns, lock to lock, as set in its own software\n"
@@ -458,7 +461,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# Which button is which, as name:number pairs (also set in F4 > Input >\n"
         << "# Steering wheel, by pressing them). auto is\n"
         << "# a:0 b:1 x:2 y:3 shift_up:4 shift_down:5 back:8 start:9 (Logitech's\n"
-        << "# order) with the d-pad from the hat. For an H-pattern shifter add its\n"
+        << "# order; a Thrustmaster T300RS gets its own) with the d-pad from the hat. For an H-pattern shifter add its\n"
         << "# positions: gear1:12 gear2:13 gear3:14 gear4:15. A button on another\n"
         << "# device: name:vendor:product/number (shift_up:1DD2:100C/0).\n"
         << "buttons = auto\n"
@@ -549,6 +552,11 @@ struct DaytonaIniSettings {
 // Set when --data_root chose the log file (see OnConfigurePaths), so the
 // overlay's "Save to config" does not pin this run's file name in the ini.
 bool g_log_file_from_data_root = false;
+
+// This run's log, for the Debug page of the settings: the folder and the file's
+// name (set in OnPreSetup, once the log is open).
+std::filesystem::path g_shown_logs_dir;
+std::string g_shown_log_name;
 
 // The next logs/daytona_NNN.log in a folder, named as the SDK names the ones
 // it writes beside the executable.
@@ -853,6 +861,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("diagnostics.debug_overlay"); it != values.end()) {
         if (auto value = ParseBool(it->second)) settings.debug_overlay = *value;
     }
+    if (auto it = values.find("diagnostics.stick_log"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("stick_log", *value);
+    }
     if (auto it = values.find("diagnostics.log_level"); it != values.end()) {
         SetCvar("log_level", Lower(Trim(it->second)));
     }
@@ -913,6 +924,7 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "device", "wheel_device", nullptr},
     {"wheel", "log", "wheel_log", nullptr},
     {"diagnostics", "log_level", "log_level", nullptr},
+    {"diagnostics", "stick_log", "stick_log", nullptr},
     {"diagnostics", "log_max_files", "log_max_files", nullptr},
     {"diagnostics", "log_max_file_size_mb", "log_max_file_size_mb", nullptr},
 };
@@ -937,7 +949,19 @@ std::optional<std::string> IniValueFromCvars(const IniBinding& b) {
         if (*level > 5) return std::nullopt;
         return std::string(kNames[*level]);
     }
-    if (value.empty()) return std::nullopt;
+    if (value.empty()) {
+        // A [Wheel] setting that was cleared has to be written, or the old line stays in
+        // the file and comes back at the next start: empty means auto for the axes and the
+        // buttons, and "no name" for the device.
+        if (std::string_view(b.section) == "wheel") {
+            const std::string_view key(b.key);
+            if (key == "device") return std::string();
+            if (key == "steering_axis" || key == "accelerator_axis" || key == "brake_axis" || key == "buttons") {
+                return std::string("auto");
+            }
+        }
+        return std::nullopt;
+    }
     return value;
 }
 
@@ -1193,7 +1217,10 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
 bool OverlayHidesCvar(std::string_view name) {
     // plume_vblank_hz belongs to the frame-rate mode (the "Frame rate" row sets it safely).
     // wheel_force_feedback_reverse is retired (ignored; see LoadDaytonaIni).
-    return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse";
+    // wheel_dry_run is DT_WHEEL_PROBE's: ticked by hand with no wheel it makes player 1 a
+    // wheel nobody is holding, and the car cannot be driven.
+    return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse" ||
+           name == "wheel_dry_run";
 }
 
 // Still there with "Show advanced settings" on. The window rows repeat the
@@ -1205,7 +1232,7 @@ bool OverlayCvarIsAdvanced(std::string_view name) {
         "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
         "window_width",     "window_height",     "fullscreen",    "overlay_scale",
         "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
-        "wheel_buttons",    "wheel_log",
+        "wheel_buttons",    "wheel_log",         "stick_log",
     };
     return std::find(std::begin(kAdvanced), std::end(kAdvanced), name) != std::end(kAdvanced);
 }
@@ -1217,6 +1244,8 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "stick_dead_zone") return "Stick dead zone (%)";
     if (name == "stick_response") return "Stick steering response";
     if (name == "stick_speed") return "Stick steering speed";
+    if (name == "stick_log") return "Stick log";
+    if (name == "wheel_log") return "Wheel log";
     if (name == "monitor") return "Monitor";
     if (name == "wheel") return "Steering wheel";
     if (name == "wheel_rotation") return "Wheel rotation (degrees)";
@@ -1708,6 +1737,18 @@ bool Capturing() {
     return !g_state.target.empty();
 }
 
+// When the Steering wheel section was last drawn. Only that section polls a
+// running Assign, so one whose page is left (another category, the search box,
+// F4 closed) would never end, and B would go on cancelling it for ever instead
+// of closing the settings.
+std::chrono::steady_clock::time_point g_section_drawn{};
+void StopCapture(const char* why);
+void AbandonIfLeft() {
+    if (!Capturing()) return;
+    if (std::chrono::steady_clock::now() - g_section_drawn < std::chrono::milliseconds(500)) return;
+    StopCapture("Cancelled: the page was left.");
+}
+
 void StopCapture(const char* why) {
     if (!Capturing()) return;
     if (auto* input = Input()) input->WheelCaptureCancel(rex::input::kWheelUserIndex);
@@ -1973,11 +2014,91 @@ public:
         if (!ff.last.empty()) wrapped(kPrompt, ff.last);
     }
 
+    // F4 > Debug: what a tester is asked for when reporting a problem, in one
+    // place and without editing daytona.ini: the log switches, where the log
+    // is, a mark to find a moment in it by. The switches are ordinary settings
+    // ("Save to config" keeps them, "Reset all to defaults" clears them).
+    static void DrawDebugSection(const std::function<void()>& item_drawn) {
+        ImGui::SeparatorText("Debug");
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("For reporting a problem. Switch on what you were asked for, play until it "
+                            "happens, then attach the newest file from the logs folder to your report.");
+        ImGui::PopTextWrapPos();
+
+        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
+                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
+        if (ImGui::BeginTable("##dt_debug", 2, kFlags)) {
+            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+            const auto toggle = [&](const char* id, const char* text, const char* tip, const char* cvar) {
+                if (rex::cvar::GetFlagInfo(cvar) == nullptr) return;
+                ImGui::PushID(id);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(text);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+                ImGui::TableNextColumn();
+                bool on = rex::cvar::Query<bool>(cvar);
+                if (ImGui::Checkbox("##on", &on)) {
+                    rex::cvar::SetFlagByName(cvar, on ? "true" : "false");
+                    REXLOG_WARN("debug: {} switched {} in the settings", cvar, on ? "on" : "off");
+                }
+                item_drawn();
+                if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", tip);
+                }
+                ImGui::PopID();
+            };
+            toggle("wheel", "Wheel log",
+                   "the wheel's axes and buttons, and every force the game sends it", "wheel_log");
+            toggle("stick", "Stick log",
+                   "what the game makes of the stick, and what the stick settings did", "stick_log");
+            ImGui::EndTable();
+        }
+
+        ImGui::Spacing();
+        static std::string note;
+        static int marks = 0;
+        const bool has_log = !g_shown_logs_dir.empty();
+        if (!has_log) {
+            ImGui::TextDisabled("Where this run's log file is could not be worked out.");
+        } else {
+            ImGui::Text("This run's log: %s", g_shown_log_name.empty() ? "(the newest file)"
+                                                                     : g_shown_log_name.c_str());
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("in %s", rex::path_to_utf8(g_shown_logs_dir).c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (ImGui::Button("Mark the log")) {
+            ++marks;
+            REXLOG_WARN("===== mark {} (pressed on the Debug page of the settings) =====", marks);
+            note = "Mark " + std::to_string(marks) + " written to the log.";
+        }
+        item_drawn();
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Writes a numbered line into the log, to find this moment by.");
+        }
+        // No file manager from the Deck's Gaming Mode: it would open behind the game.
+        static const bool gaming_mode = std::getenv("SteamGamepadUI") != nullptr;
+        if (has_log && !gaming_mode) {
+            ImGui::SameLine();
+            if (ImGui::Button("Open the logs folder")) {
+                note = recomp::update::OpenFolder(g_shown_logs_dir) ? "Logs folder opened."
+                                                                      : "The logs folder could not be opened.";
+            }
+            item_drawn();
+        }
+        if (!note.empty()) ImGui::TextDisabled("%s", note.c_str());
+    }
+
     // F4 > Input > Steering wheel (see wheel_ui above), handed to the SDK as a
     // section of the dialog (SetSettingsOverlaySection). A member only for the
     // dialog's FocusLastItem.
     static void DrawWheelSection(const std::function<void()>& item_drawn) {
         using namespace wheel_ui;
+        g_section_drawn = std::chrono::steady_clock::now();
         using rex::input::WheelCaptureKind;
         using rex::input::WheelCaptureStatus;
         constexpr uint32_t kUser = rex::input::kWheelUserIndex;
@@ -2061,6 +2182,8 @@ public:
                     if (!taken.empty()) text += " (taken from " + taken + ")";
                     finish(text + ".");
                 }
+            } else if (result.status == WheelCaptureStatus::kOwnDpad) {
+                finish("That is the wheel's own D-pad: it is the D-pad already, nothing to assign.");
             } else if (result.status == WheelCaptureStatus::kTimedOut) {
                 finish("Nothing was pressed in 8 seconds; left as it was.");
             } else {
@@ -2735,6 +2858,12 @@ protected:
     void OnPreSetup(rex::RuntimeConfig& config) override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPreSetup);
 
+        // The stick settings as daytona.ini and the command line left them,
+        // under either renderer and before the game's first frame. (With the
+        // native renderer the overlay's pre-draw hook takes later changes up;
+        // under --gpu_plugin=xenos, the referee, they apply at the next start.)
+        dt_stick::RefreshSettings();
+
         // Keep the newest 20 logs (see PruneOldLogs). Here, because this run's
         // own log is open by now and counts as the newest. Only in the folder
         // the game names its logs in itself: with an explicit --log_file the
@@ -2749,6 +2878,26 @@ protected:
                 logs_dir = data_root / "logs";
             } else if (rex::cvar::GetFlagByName("log_file").empty()) {
                 logs_dir = rex::filesystem::GetExecutableFolder() / "logs";
+            }
+            // For the Debug page: where this run's log is. In the folder the
+            // game names its logs in, it is the highest-numbered one, open by
+            // now; with an explicit --log_file it is that file.
+            if (!logs_dir.empty()) {
+                g_shown_logs_dir = logs_dir;
+                std::error_code ec;
+                int last = 0;
+                for (const auto& entry : std::filesystem::directory_iterator(logs_dir, ec)) {
+                    const std::string stem = entry.path().stem().string();
+                    if (!entry.is_regular_file(ec) || !stem.starts_with("daytona_")) continue;
+                    if (auto number = ParseInt(std::string_view(stem).substr(8)); number && *number > last) {
+                        last = *number;
+                        g_shown_log_name = entry.path().filename().string();
+                    }
+                }
+            } else if (const std::filesystem::path named = rex::to_path(rex::cvar::GetFlagByName("log_file"));
+                       !named.empty()) {
+                g_shown_logs_dir = named.parent_path();
+                g_shown_log_name = rex::path_to_utf8(named.filename());
             }
             if (!logs_dir.empty() && keep > 0) {
                 if (const int removed = PruneOldLogs(logs_dir, keep); removed > 0) {
@@ -3057,6 +3206,8 @@ protected:
         // F4 > Input > Steering wheel: the wheel set up by pressing (wheel_ui).
         rex::ui::SetSettingsOverlaySection("Input/Steering wheel",
                                            &DaytonaSettingsDialog::DrawWheelSection);
+        // F4 > Debug: the log switches and the log file, for a report.
+        rex::ui::SetSettingsOverlaySection("Debug", &DaytonaSettingsDialog::DrawDebugSection);
         // "Reset all to defaults" also resets the rows that are not SDK cvars
         // (settings text size, frame rate, aspect ratio, HUD position, internal
         // resolution), to what a new daytona.ini has.
@@ -3160,7 +3311,10 @@ protected:
             // The chord is read by PollPadChord, from this overlay's pre-draw hook.
             ReserveSettingsChord();
             chord_polled_ = true;
+            dt_stick::RefreshSettings();   // what daytona.ini said, before the game's first frame
             dt_plume::SetOverlayPreDraw([this] {
+                dt_stick::RefreshSettings();     // a change on the settings screen, at once
+                wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
                 // the window really went into or out of fullscreen in this run.

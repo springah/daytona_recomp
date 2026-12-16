@@ -173,7 +173,7 @@ REX_HOOK_RAW(sub_821B3588) {
     // dev: DT_STICK_LOG=1 writes what the game makes of player 1's stick every two seconds:
     // the raw value it stored, its own dead zone for this pad (record +60), and the constants
     // its steering function (sub_8214BEE8) uses with them.
-    static const bool stick_log = std::getenv("DT_STICK_LOG") != nullptr;
+    const bool stick_log = dt_stick::LogOn();
     if (stick_log && user == 0 && dt_guest_mem::Readable(pad, kPadRecordSize)) {
         static std::atomic<uint32_t> calls{0};
         if (calls.fetch_add(1) % 120 == 0) {

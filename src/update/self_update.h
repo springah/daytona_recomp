@@ -103,4 +103,8 @@ void CleanUp(const Config& config, const std::filesystem::path& exe_dir);
 // macOS true means the desktop's opener (xdg-open, open) was started.
 bool OpenInBrowser(const Config& config, const std::string& url);
 
+// Shows a folder of this game's own (its logs) in the system's file manager. The folder must exist. On Linux and
+// macOS true means the desktop's opener was started.
+bool OpenFolder(const std::filesystem::path& folder);
+
 }  // namespace recomp::update
