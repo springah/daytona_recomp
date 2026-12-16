@@ -78,7 +78,10 @@ cmake_minimum_required(VERSION 3.25)
 # round, and force-feedback test buttons on the Steering wheel page.
 # 1.2.7: the Steam Deck / Linux AppImage starts on older Linux systems
 # (glibc 2.35, Ubuntu 22.04, and newer); its file name ends -x86_64.AppImage.
-project(daytona VERSION 1.2.7 LANGUAGES C CXX)
+# 1.2.8: steering wheel force feedback, from two more reports: the strength
+# setting scales every force, a centre dead zone and a centring strength for
+# the spring, and a switch for the light steering force.
+project(daytona VERSION 1.2.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

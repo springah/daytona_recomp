@@ -103,6 +103,17 @@ STEERING WHEEL (NEW, NOT YET TRIED ON A REAL WHEEL)
   to the middle for 3 seconds; Push left / Push right should turn the rim
   that way for 1 second; Stop ends it. Each is written to the log.
 
+  Above the tests are four force feedback settings, which apply at once
+  (Save to config keeps them): Force feedback strength (every force, on
+  every wheel), Centring spring strength (the spring alone, on top of the
+  strength; 0 = no spring, collisions keep their push), Centre dead zone
+  (percent of the wheel's travel either side of the middle where the spring
+  does not pull) and Light steering while driving (the game lightens the
+  wheel while you drive; if the wheel swings left and right by itself, try
+  it off, then a smaller centring strength or a small dead zone). In
+  daytona.ini: force_feedback_centring, force_feedback_dead_zone and
+  force_feedback_light_steering under [Wheel].
+
   If a pedal or a button does nothing, set it up by pressing it: F4 > Input >
   Steering wheel, Assign beside Accelerator (or Brake, Steering, a button),
   then press that pedal all the way down and let go (turn the wheel to the

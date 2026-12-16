@@ -408,7 +408,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# grid, the push of a wall or another car). false = none.\n"
         << "force_feedback = true\n"
         << "# How strong, in percent of what the game asks for (0 to 400; the game\n"
-        << "# itself asks for about a third of the wheel's full force).\n"
+        << "# itself asks for about a third of the wheel's full force). Every force,\n"
+        << "# the centring spring included, on every wheel.\n"
         << "force_feedback_strength = 100\n"
         << "# true turns the sideways push of a collision around, for a wheel that\n"
         << "# pushes toward the wall instead of away from it. (It replaces\n"
@@ -416,6 +417,15 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# way that setting's true sent it.) F4 > Input > Steering wheel has test\n"
         << "# buttons (centring spring, push left, push right) to see what the wheel does.\n"
         << "force_feedback_flip_push = false\n"
+        << "# Strength of the centring spring alone, in percent, on top of the\n"
+        << "# strength above (0 to 200; 0 = no centring spring). Collisions keep theirs.\n"
+        << "force_feedback_centring = 100\n"
+        << "# Centre dead zone of the centring spring: percent of the wheel's travel\n"
+        << "# either side of the middle where it does not pull (0 to 25).\n"
+        << "force_feedback_dead_zone = 0\n"
+        << "# The lighter steering the game asks for while driving. false = the wheel\n"
+        << "# keeps its own weight (may calm a strong wheel that swings side to side).\n"
+        << "force_feedback_light_steering = true\n"
         << "# Which joystick axis is which. Easiest set in the game: F4 > Input >\n"
         << "# Steering wheel, Assign, then press the pedal (or turn the wheel); Save to\n"
         << "# config writes it here. By hand: auto, or a number. A wheel is not a\n"
@@ -764,6 +774,19 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("wheel.force_feedback_flip_push"); it != values.end()) {
         if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_flip_push", *value);
     }
+    if (auto it = values.find("wheel.force_feedback_centring"); it != values.end()) {
+        if (auto value = ParseInt(it->second)) {
+            SetCvarInt("wheel_force_feedback_centring", ClampInt(*value, 0, 200));
+        }
+    }
+    if (auto it = values.find("wheel.force_feedback_dead_zone"); it != values.end()) {
+        if (auto value = ParseInt(it->second)) {
+            SetCvarInt("wheel_force_feedback_dead_zone", ClampInt(*value, 0, 25));
+        }
+    }
+    if (auto it = values.find("wheel.force_feedback_light_steering"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_light_steering", *value);
+    }
     // Retired on 2026-12-14: the push's default direction was turned around (a
     // Thrustmaster T300RS needed `true`), so the old key is read and ignored: a
     // file with `true` gets the push it had, one with `false` the corrected one.
@@ -847,6 +870,9 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "force_feedback", "wheel_force_feedback", nullptr},
     {"wheel", "force_feedback_strength", "wheel_force_feedback_strength", nullptr},
     {"wheel", "force_feedback_flip_push", "wheel_force_feedback_flip_push", nullptr},
+    {"wheel", "force_feedback_centring", "wheel_force_feedback_centring", nullptr},
+    {"wheel", "force_feedback_dead_zone", "wheel_force_feedback_dead_zone", nullptr},
+    {"wheel", "force_feedback_light_steering", "wheel_force_feedback_light_steering", nullptr},
     {"wheel", "steering_axis", "wheel_steering_axis", nullptr},
     {"wheel", "accelerator_axis", "wheel_accelerator_axis", nullptr},
     {"wheel", "brake_axis", "wheel_brake_axis", nullptr},
@@ -1156,6 +1182,9 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "wheel_force_feedback") return "Wheel force feedback";
     if (name == "wheel_force_feedback_strength") return "Force feedback strength (%)";
     if (name == "wheel_force_feedback_flip_push") return "Turn collision push around";
+    if (name == "wheel_force_feedback_centring") return "Centring spring strength (%)";
+    if (name == "wheel_force_feedback_dead_zone") return "Centre dead zone (%)";
+    if (name == "wheel_force_feedback_light_steering") return "Light steering while driving";
     return {};
 }
 
@@ -1740,6 +1769,72 @@ public:
         SetExtraPanes(1);
     }
 
+    // The force-feedback settings of the Steering wheel section, above the tests:
+    // the SDK's cvars (sdl_wheel.cpp), changed with - / + buttons and a check box
+    // so a pad alone can set them, and live (the effects are updated in place).
+    // The same cvars are also rows of the Input list, with their labels from
+    // OverlayCvarLabel.
+    static void DrawForceFeedbackSettings(const std::function<void()>& item_drawn) {
+        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
+                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
+        if (!ImGui::BeginTable("##dt_ff_settings", 2, kFlags)) return;
+        ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+        ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+        const auto label = [](const char* text, const char* tip) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(text);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+            ImGui::TableNextColumn();
+        };
+        const auto stepper = [&](const char* id, const char* text, const char* tip, const char* cvar, int low,
+                                 int high, int step, int fallback) {
+            if (rex::cvar::GetFlagInfo(cvar) == nullptr) return;
+            ImGui::PushID(id);
+            label(text, tip);
+            const int value = rex::cvar::Query<int32_t>(cvar);
+            const auto set = [cvar, low, high](int v) {
+                rex::cvar::SetFlagByName(cvar, std::to_string(std::clamp(v, low, high)));
+            };
+            // Down / up to the next multiple of the step, so an odd value set by
+            // hand in daytona.ini comes back onto the steps.
+            if (ImGui::SmallButton(" - ")) set(value % step != 0 ? value - value % step : value - step);
+            item_drawn();
+            ImGui::SameLine();
+            ImGui::Text("%3d %%", value);
+            ImGui::SameLine();
+            if (ImGui::SmallButton(" + ")) set(value - value % step + step);
+            item_drawn();
+            if (value != fallback) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(usual %d %%)", fallback);
+            }
+            ImGui::PopID();
+        };
+        stepper("strength", "Force feedback strength", "Every force, in percent of what the game asks for.",
+                "wheel_force_feedback_strength", 0, 400, 10, 100);
+        stepper("centring", "Centring spring strength",
+                "The centring spring alone, on top of the strength above. 0 = no centring spring; "
+                "collisions keep their push.",
+                "wheel_force_feedback_centring", 0, 200, 10, 100);
+        stepper("dead_zone", "Centre dead zone",
+                "Percent of the wheel's travel either side of the middle where the centring spring "
+                "does not pull.",
+                "wheel_force_feedback_dead_zone", 0, 25, 1, 0);
+        if (rex::cvar::GetFlagInfo("wheel_force_feedback_light_steering") != nullptr) {
+            label("Light steering while driving",
+                  "The lighter steering the game asks for while driving. Off = the wheel keeps its own "
+                  "weight, which may calm a strong wheel that swings from side to side.");
+            bool light = rex::cvar::Query<bool>("wheel_force_feedback_light_steering");
+            if (ImGui::Checkbox("##dt_ff_light", &light)) {
+                rex::cvar::SetFlagByName("wheel_force_feedback_light_steering", light ? "true" : "false");
+            }
+            item_drawn();
+        }
+        ImGui::EndTable();
+    }
+
     // The force-feedback test rows of the Steering wheel section: buttons that
     // make the wheel play one known force (InputSystem::WheelFFTest), so a tester
     // can say what the wheel really did. The SDK makes each test an effect of
@@ -1758,7 +1853,7 @@ public:
             ImGui::PopStyleColor();
         };
         ImGui::Spacing();
-        ImGui::TextDisabled("Force feedback test");
+        ImGui::TextDisabled("Force feedback (settings and tests)");
         rex::input::WheelFFTestInfo ff;
         if (input == nullptr || !input->GetWheelFFTestInfo(kUser, &ff)) {
             wrapped(disabled, "No steering wheel: there is no force feedback to test.");
@@ -1769,9 +1864,11 @@ public:
             return;
         }
         wrapped(disabled, "This wheel offers: " + ff.effects);
+        DrawForceFeedbackSettings(item_drawn);
         wrapped(disabled, "Centring spring: for 3 seconds the wheel should pull back to the middle and resist "
                           "being turned. Push left / right: the rim should turn that way for 1 second. At the "
-                          "strength setting (" + std::to_string(ff.strength_percent) + " %).");
+                          "strength setting (" + std::to_string(ff.strength_percent) +
+                              " %); the spring also at the centring strength and dead zone above.");
         if (!ff.enabled) {
             wrapped(kPrompt, "Force feedback is switched off (Wheel force feedback): the tests send nothing.");
         }

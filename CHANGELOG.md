@@ -6,6 +6,74 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.8 — 2026-12-16
+
+Steering-wheel force feedback, after two more reports from real wheels. **Nobody here has a wheel: no force
+was felt by anyone for any of the changes below.**
+
+What the reports said. A Logitech G923: "The FFB strength option seems to do nothing", and the wheel keeps
+going left and right by itself, so the car is hard to keep straight; he asked for a dead zone. Earlier, a
+Thrustmaster T300RS: the collision kick is felt, no centring at all. What the code did: the game makes six
+effects and sets an overall gain of about half (15 of 31); while driving it runs a spring at full
+coefficients (+127) and an inertia with negative coefficients (-127), which pushes the rim along the way it
+already moves. The springs went to the wheel at full coefficient and saturation with no dead band, and on a
+wheel with a gain control (the G923 has one) the strength setting reached it only as the wheel's overall
+gain (`SDL_SetHapticGain`). A driver that does not apply that gain to a spring leaves the setting doing
+nothing to it, which fits the G923 report; a full-strength spring with no dead band plus a negative inertia
+on a strong wheel fits the left-right hunting. Both are inferences from the code and the reports, not
+measurements.
+
+- **The strength setting now scales every force, on every wheel.** The game's gain times
+  `force_feedback_strength` is put into each effect's level, coefficients and saturation by the SDK
+  (`thirdparty/rexglue-sdk/src/input/sdl/sdl_wheel.cpp`), and a wheel with a gain control is set to 100 %
+  once and left there, so the result no longer depends on what a driver does with its gain. Changing the
+  setting while the game runs updates the effects in place (`SDL_UpdateHapticEffect`). Each value is still
+  clamped at the wheel's full force. The test buttons follow the same rule (they no longer change the
+  wheel's gain while they play). For an app that does not use the new settings the only change is this
+  move from the device gain to scaled effects.
+- **Centring spring strength** (new; `[Wheel] force_feedback_centring`, SDK cvar
+  `wheel_force_feedback_centring`, percent, default 100, 0 to 200): the game's centring spring alone, on
+  top of the overall strength, so the spring can be calmed without losing the collision kick. 0 leaves the
+  spring out altogether. The game's second spring, with negative coefficients (a short "uncentring" burst),
+  is not a centring spring and is not touched by it.
+- **Centre dead zone** (new; `[Wheel] force_feedback_dead_zone`, SDK cvar `wheel_force_feedback_dead_zone`,
+  percent of the wheel's travel either side of the centre, default 0 = as before, 0 to 25): SDL's condition
+  `deadband` on the game's springs, where they do not push. N % is sent as N % of 0xFFFF (SDL's DirectInput
+  and Logitech drivers take half of it either side of the centre).
+- **Light steering while driving** (new; `[Wheel] force_feedback_light_steering`, SDK cvar
+  `wheel_force_feedback_light_steering`, default `true` as the game asks): off, the game's negative inertia
+  is not played (it is stopped on the wheel while the game runs it, and played again when switched back on).
+- **On the F4 Steering wheel page**, above the force feedback tests: Force feedback strength, Centring
+  spring strength and Centre dead zone with - / + buttons (steps of 10, 10 and 1), and Light steering while
+  driving as a check box, all reachable with the pad alone and live. The three new settings are also rows
+  of the Input list. The Centring spring test uses the centring strength and the dead zone too. "Save to
+  config" writes the three new keys, "Reset all to defaults" resets them; daytona.ini, the default ini and
+  both RUN.txt describe them.
+- **The log shows what is sent.** Each "force feedback effect N: ... -> SDL ..." line now gives the
+  scaled coefficients and saturation, the dead band and the scale in percent (and the centring strength for
+  the centring spring); a setting changed while the game runs logs each effect again as it is updated
+  ("effect 4 (spring, dead zone 5 %): -> ..."), and an effect a setting leaves out says so.
+  The game changes its gain every few seconds while driving, so each such change now updates the six
+  effects in place where it used to set the wheel's gain once; those update lines are logged only with
+  `log = true` (or in the dry run), so a normal log is not filled with them.
+- **What was checked, and how.** All with the dry-run wheel (`DT_WHEEL_PROBE`: no device, every effect
+  logged as it would be sent). Linux build in WSL, run with no window (`SDL_VIDEODRIVER=offscreen`, the
+  autopilot driving a race for 120 s), once per setting set: at the defaults the game's gain of 15 of 31
+  becomes 48 % in every effect (spring +15855, saturation 31710); strength 50, centring 30, dead zone 5,
+  light steering off gave constant force 24 %, centring spring 7 % (+2378, saturation 4757) with dead band
+  3277, the uncentring spring 24 % with the same dead band, and in the race "start inertia (effect 5, left
+  out: ...)"; strength 200 with centring 0 gave 97 % and the spring left out whenever the game started it.
+  Windows build, in a window (1280x720, settings text normal and larger): the four new rows on the Steering
+  wheel page, changed by a scripted pad alone (strength 120, centring 110, dead zone 1, light steering off),
+  each change logged at once with the new numbers, "Save to config" writing the four keys into the [Wheel]
+  section, and the Centring spring test at centring 30 % and dead zone 5 % sent with coefficients +9830 and
+  dead band 3277. The build tree's daytona.ini was put back after every run.
+- **What was not checked.** A real wheel, so any force at all, and whether a wheel takes
+  `SDL_UpdateHapticEffect` on a playing effect smoothly; whether a G923's driver really ignored the gain
+  for its spring (the reason for the first change is a guess from the report); whether these settings cure
+  the left-right hunting on a G923; a setting changed in the middle of a race (it was changed in the menus,
+  where the effects are already defined; the windowless run could not open the settings).
+
 ## v1.2.7 — 2026-12-14
 
 The Steam Deck / Linux AppImage now starts on older Linux systems (glibc 2.35, Ubuntu 22.04, and newer),

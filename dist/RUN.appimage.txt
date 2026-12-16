@@ -73,6 +73,11 @@ CONTROLS
   left and Push right (1 second each, the rim should turn that way) and Stop.
   If a wall pushes the wheel toward it, set force_feedback_flip_push = true
   under [Wheel] in daytona.ini (the old force_feedback_reverse is ignored).
+  Above the tests: Force feedback strength (every force), Centring spring
+  strength (the spring alone, 0 = none), Centre dead zone (where the spring
+  does not pull) and Light steering while driving (switch it off if the
+  wheel swings from side to side by itself). They apply at once; Save to
+  config keeps them.
 
 SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
