@@ -6,6 +6,56 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.2.9 — 2026-12-16
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
+
+Dynamic resolution: the game drawn at the window's own size, and the picture following the window while the
+game runs. Native renderer only; not built or run on a Mac.
+
+- **`internal_resolution_scale = window`** (F4: Internal resolution > "Window size"). The frame the game is
+  drawn into is the largest picture of the game's shape that fits in the window, pixel for pixel, instead
+  of 1280x720 times a whole number: a 1600x900 window gets a 1600x900 frame, a 3440x1440 screen with
+  `aspect_ratio = auto` a 3440x1440 one, and the present is a copy and not a scale. The default is still
+  `1`.
+- **The frame follows the window.** Resizing the window or F11 rebuilds the frame at the new size while the
+  game runs (`ResizeFrameTargetLocked` in `src/dt_plume.cpp`): at a guest Swap, once the size has stood
+  still for six Swaps, with the old picture carried over (scaled) into the new targets so that a screen the
+  game does not redraw is not left black. The resolve mirror, its views in the texture heap and the
+  present's descriptor are rebuilt with it. A frame that is not a multiple of 64 pixels across gets a
+  padded readback row.
+- **`aspect_ratio = auto` follows the window too.** It used to be the shape of the window as it opened. Now
+  the picture takes the window's new shape when that changes (four Swaps after it stood still): the running
+  display mode's record is rewritten between two frames (`dt_aspect::OnGuestSwap`), which the 3D camera, the
+  HUD and the menus pick up by themselves, and the 2D layout object (traffic radar panel, course map), which
+  keeps its own copy of the width, is given the new one and has the game's own `sub_821AE418` work its sizes
+  out again (`SyncLayoutToMode`; guarded: it first checks that the function gives the existing sizes back).
+- **Both rows of the F4 screen take effect at once.** Internal resolution and Aspect ratio no longer say
+  "restart to apply" with the native renderer; "Reset all to defaults" applies them at once too, and "Save
+  to config" writes `window`. Under Internal resolution the screen shows the size being drawn ("drawn at
+  1600 x 686").
+- Dev switches: `DT_PLUME_SCALE=<n or window>`, `DT_PLUME_SCALE_SCRIPT="30:window,50:3"`,
+  `DT_ASPECT_SCRIPT="52=16:9,94=21:9"`, `DT_FULLSCREEN_SCRIPT="30:1,41:0"` (fullscreen and back with no key
+  press), `DT_PLUME_RESIZE_DUMP=<folder>` (the frame right after a carry-over, as a BMP).
+- **What was checked, and how** (Windows, RTX 3080, a 3440x1440 monitor; the autopilot, no hands): scripted
+  changes 1x > window > 3x > window > 1x in menus and in a race on D3D12 and on Vulkan, no error lines, the
+  carried-over frames dumped and looked at (on Vulkan the first attempt was upside down; fixed with the same
+  flip the present uses); a window at `window` going fullscreen and back, in the menus and in the middle of
+  a race, with `auto`: 1600x900 at 16:9 > 3440x1440 at 2.39:1 > back, on both backends, one rebuild per
+  change; the shape changed in a race by script (16:9 <> 21:9), with the radar panel and course map in
+  place afterwards (before `SyncLayoutToMode` they sat where the old screen's middle was), and the same
+  with `hud_position = edges`; both F4 rows
+  changed with a scripted pad alone; `window` saved to and read from daytona.ini. Linux: a development
+  AppImage built in the Ubuntu 22.04 userland from these changes reached a race there and on Ubuntu 26.04
+  (WSL) with no error lines; on a Steam Deck (Gaming Mode, 1280x800, the real driver) the scripted changes
+  1x > window > 2x > window and 16:9 > 21:9 > 16:9 in a race went through with no error lines (`window` on
+  the Deck's own screen is 1280x720, the same frame as 1x).
+- **What was not checked.** Dragging the window's edge by hand (the tests used fullscreen switches and
+  scripts); a monitor of another shape or more than one monitor; a Deck on an external screen; pictures
+  from the Deck run (its log only); the multiplayer lobby, results and name entry screens at a changed shape; how a weak graphics
+  card copes with a large window (the frame is as large as the window, so a 4K window is a 4K frame);
+  anyone's eyes on a whole race after a change.
+
 ## v1.2.8 — 2026-12-16
 
 Windows and Steam Deck / Linux. **The macOS version is on hold from this release on:** no macOS build was

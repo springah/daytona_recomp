@@ -8,6 +8,7 @@
 #include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_dump.h"
+#include "dt_aspect.h"
 #include "dt_plume.h"
 #include "dt_shader_patchtest.h"
 #include <rex/hook.h>
@@ -707,6 +708,7 @@ REX_HOOK_RAW(sub_82233C80) {
     // Same boundary, for the same reason: every draw since the last Swap has
     // been recorded into one command list, and this is where it is submitted,
     // presented and freed. A no-op unless DT_PLUME is set.
+    dt_aspect::OnGuestSwap(base);   // first: the renderer sizes its frame from the shape
     dt_plume::OnFrameEnd();
     // Fold the domain-hook census (input, signin, session, storage) into the
     // same WARN cadence, so an unattended run records WHY it is parked.

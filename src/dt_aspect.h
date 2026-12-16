@@ -12,14 +12,24 @@ namespace dt_aspect {
 // takes effect at the next start. DT_ASPECT overrides it.
 void SetFromIni(std::string_view value);
 
-// The game window's size in pixels as it opened, for "auto". Call it once the
-// window exists and before the game runs; a later resize or F11 is not followed.
+// The game window's size in pixels, for "auto". Call it once the window exists
+// and before the game runs, and again whenever the window changes size (the
+// renderer does, when it rebuilds its swapchain): under "auto" the picture
+// takes the window's new shape at a guest Swap, once the size has stood still.
 void SetWindowSize(uint32_t width, uint32_t height);
 
-// The aspect asked for (width / height), or 0 when the game's own 16:9 stays.
-// Fixed from its first call on: the game's display mode and the frame target
-// are both sized from it once.
+// The aspect in force (width / height), or 0 when it is the game's own 16:9.
+// Decided at the first call; since 2026-12-16 it can change while the game
+// runs (OnGuestSwap), so nothing should keep a copy of it.
 float Wanted();
+
+// A new aspect_ratio value picked while the game runs (the F4 screen): taken
+// up at the next guest Swap, with no restart.
+void SetLive(std::string_view value);
+
+// Called at every guest Swap, before the renderer's own end of frame: the one point where the
+// picture's shape may change while the game runs.
+void OnGuestSwap(uint8_t* base);
 
 // daytona.ini's [Graphics] hud_position: "centre" (the default: with a wide picture the whole
 // HUD stays in a 16:9 block in the middle) or "edges" (in a race, lap and lap times go to the

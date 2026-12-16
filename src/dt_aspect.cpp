@@ -31,8 +31,11 @@
 // present it at that shape (dt_plume: frame_width in EnsureOffscreen, RecordPresentBlit).
 //
 // daytona.ini: [Graphics] aspect_ratio = 21:9 (or 32:9, any <width>:<height>, or a number such
-// as 2.37), or `auto` for the shape of the window as it opens (the monitor, when the game starts
-// fullscreen); DT_ASPECT=<the same> overrides it for one run. Read once at start.
+// as 2.37), or `auto` for the shape of the window (the monitor, when fullscreen);
+// DT_ASPECT=<the same> overrides it for one run. Read at start, and since 2026-12-16 changed
+// while the game runs: `auto` follows the window when it is resized or goes fullscreen, and the
+// F4 screen's row is taken up at once (OnGuestSwap at the end of this file rewrites the running
+// mode's record between two frames; SyncLayoutToMode brings the 2D layout object along).
 
 #include "dt_aspect.h"
 
@@ -67,6 +70,13 @@ std::atomic<uint32_t> g_window_h{0};
 // "auto" -> the shape of the window as it opened: the monitor when the game starts fullscreen,
 // the `resolution` window otherwise. Not wider than 16:9 (a 16:10 Deck, a 4:3 window) is the
 // game's own 16:9, and wider than 4:1 is held to 4:1.
+// The shape `auto` gives a window of that size (0 = the game's own 16:9), with nothing logged.
+float ShapeOfWindow(uint32_t w, uint32_t h) {
+    if (w == 0 || h == 0) return 0.0f;
+    const float aspect = std::min(static_cast<float>(w) / static_cast<float>(h), 4.0f);
+    return aspect < 16.0f / 9.0f + 0.01f ? 0.0f : aspect;
+}
+
 float FromWindow(const char* where) {
     const uint32_t w = g_window_w.load();
     const uint32_t h = g_window_h.load();
@@ -118,18 +128,42 @@ void SetFromIni(std::string_view value) {
 }
 
 void SetWindowSize(uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0) return;   // minimised: keep the last real size
     g_window_w.store(width);
     g_window_h.store(height);
 }
 
+namespace {
+// The aspect in force. Decided at the first call (as it always was), and since 2026-12-16
+// changed at a guest Swap when the window changes shape under `auto`: see OnGuestSwap.
+std::atomic<float> g_wanted{-1.0f};
+std::atomic<bool> g_follows_window{false};   // the setting in force is `auto`
+// A setting picked on the F4 screen while the game runs, waiting for the next guest Swap.
+std::mutex g_live_mutex;
+std::string g_live_text;
+bool g_live_pending = false;
+}  // namespace
+
+void SetLive(std::string_view value) {
+    std::lock_guard<std::mutex> lock(g_live_mutex);
+    g_live_text.assign(value);
+    g_live_pending = true;
+}
+
 float Wanted() {
-    static const float wanted = [] {
+    static const bool decided = [] {
+        std::string text = g_ini_value;
+        const char* where = "daytona.ini aspect_ratio";
         if (const char* v = std::getenv("DT_ASPECT"); v && *v) {
-            return Parse(v, "DT_ASPECT");
+            text = v;
+            where = "DT_ASPECT";
         }
-        return Parse(g_ini_value, "daytona.ini aspect_ratio");
+        g_follows_window.store(text == "auto" || text == "Auto" || text == "AUTO");
+        g_wanted.store(Parse(text, where));
+        return true;
     }();
-    return wanted;
+    (void)decided;
+    return g_wanted.load();
 }
 
 }  // namespace dt_aspect
@@ -434,6 +468,59 @@ REX_HOOK_RAW(sub_821E7B70) {
     __imp__sub_821E7B70(ctx, base);
 }
 
+// The 2D layout object (the `view` of sub_821AE090 below; made once by sub_821ADF38) copies the
+// screen's width and height out of the mode record when it is made (floats at +296 / +300) and
+// works its scales and offsets out from them in sub_821AE418(this, f1, f2), which also keeps its
+// two arguments at +268 / +272. So when the picture's shape changes while the game runs
+// (OnGuestSwap, at the end of this file) the record is new but this object still has the old
+// width, and the pieces it places (the traffic radar's panel, the course map) sit where the old
+// screen's middle was. Here, on the way to the matrix that uses them: give it the new width and
+// have the game's own function work the sizes out again.
+//
+// Guarded: the first time, the function is run with the OLD width and must give back exactly
+// the numbers that are there; if it does not, +268 / +272 are not what they are taken for, the
+// numbers are put back and the object is left alone for good (and the log says so).
+std::atomic<uint32_t> g_shape_changes{0};   // times the shape changed while the game ran
+void SyncLayoutToMode(PPCContext& ctx, uint8_t* base, uint32_t layout) {
+    if (g_shape_changes.load(std::memory_order_relaxed) == 0) return;
+    if (!dt_guest_mem::Readable(layout, 328) || !dt_guest_mem::Readable(kModeRecord, 28)) return;
+    const float have = std::bit_cast<float>(LoadU32(base, layout + 296));
+    const float want = static_cast<float>(LoadU32(base, kModeRecord + 4));
+    const float height = static_cast<float>(LoadU32(base, kModeRecord + 8));
+    if (have == want || std::bit_cast<float>(LoadU32(base, layout + 300)) != height) return;
+    static std::atomic<int> state{0};   // 0 untried, 1 works, 2 does not
+    if (state.load() == 2) return;
+    static constexpr uint32_t kOut[] = {284, 288, 292, 304, 308, 312, 316};
+    auto run = [&] {
+        PPCContext c = ctx;
+        c.r3.u64 = layout;
+        c.f1.f64 = static_cast<double>(std::bit_cast<float>(LoadU32(base, layout + 268)));
+        c.f2.f64 = static_cast<double>(std::bit_cast<float>(LoadU32(base, layout + 272)));
+        sub_821AE418(c, base);
+    };
+    if (state.load() == 0) {
+        uint32_t before[std::size(kOut)];
+        for (size_t i = 0; i < std::size(kOut); ++i) before[i] = LoadU32(base, layout + kOut[i]);
+        run();
+        bool same = true;
+        for (size_t i = 0; i < std::size(kOut); ++i) same = same && before[i] == LoadU32(base, layout + kOut[i]);
+        if (!same) {
+            for (size_t i = 0; i < std::size(kOut); ++i) {
+                const uint32_t be = std::byteswap(before[i]);
+                std::memcpy(base + layout + kOut[i], &be, 4);
+            }
+            state.store(2);
+            REXLOG_WARN("aspect: the 2D layout object {:08X} does not give its own sizes back when asked "
+                        "again; it keeps the width it was made with ({:.0f})", layout, have);
+            return;
+        }
+        state.store(1);
+    }
+    StoreF32(base, layout + 296, want);
+    run();
+    REXLOG_WARN("aspect: 2D layout object {:08X}: width {:.0f} -> {:.0f}, sizes worked out again", layout, have, want);
+}
+
 // sub_821AE090(out matrix, view, window 0..3): the projection of one of the arcade's four 2D
 // "windows". In a race these draw the course map and the cars on the traffic radar. The matrix
 // is a perspective one: clip x = x * (float at +0) + z * (float at +8) and w = z, so the float at
@@ -442,6 +529,7 @@ REX_HOOK_RAW(sub_821E7B70) {
 REX_HOOK_RAW(sub_821AE090) {
     const uint32_t out = ctx.r3.u32;
     const uint32_t window = ctx.r5.u32;
+    SyncLayoutToMode(ctx, base, ctx.r4.u32);
     __imp__sub_821AE090(ctx, base);
     static const char* log_env = std::getenv("DT_HUD_EDGE_LOG");
     static std::atomic<int> logged{0};
@@ -894,3 +982,91 @@ REX_HOOK_RAW(sub_82136CA8) {
                     to, table_w, table_h, shift, wide_w, table_h);
     }
 }
+
+// ── The picture's shape while the game runs ──────────────────────────────────
+// The game keeps the running mode's record at kModeRecord (and a copy 32 bytes on) and reads
+// width, height and aspect from there. Rewriting them between two frames is how the shape
+// changes without a restart; what picks the change up by itself and what does not is noted at
+// OnGuestSwap's caller in the changelog, because it was found by trying.
+namespace dt_aspect {
+
+namespace {
+
+void RewriteModeRecord(uint8_t* base, uint32_t ea, float aspect) {
+    if (!dt_guest_mem::Readable(ea, 28)) return;
+    const uint32_t mode = LoadU32(base, ea);
+    const uint32_t height = LoadU32(base, ea + 8);
+    if (mode >= 16 || base[ea + 24] == 0 || height == 0 || height > 8192) return;
+    const uint32_t width = aspect > 0.0f
+        ? static_cast<uint32_t>(std::lround(static_cast<double>(height) * aspect / 2.0)) * 2
+        : LoadU32(base, kModeTable + mode * 12);
+    const uint32_t be_width = std::byteswap(width);
+    std::memcpy(base + ea + 4, &be_width, 4);
+    const uint64_t be_aspect = std::byteswap(std::bit_cast<uint64_t>(static_cast<double>(width) / height));
+    std::memcpy(base + ea + 16, &be_aspect, 8);
+}
+
+}  // namespace
+
+void OnGuestSwap(uint8_t* base) {
+    float now = Wanted();
+    float want = now;
+    // dev: DT_ASPECT_SCRIPT="40=21:9,60=16:9" changes the shape at those seconds.
+    static const char* script = std::getenv("DT_ASPECT_SCRIPT");
+    if (script != nullptr && *script != 0) {
+        static const auto t0 = std::chrono::steady_clock::now();
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        static size_t done = 0;
+        size_t index = 0;
+        for (const char* p = script; p != nullptr && *p != 0; ++index) {
+            char* end = nullptr;
+            const double at = std::strtod(p, &end);
+            if (end == p || *end != '=') break;
+            const char* comma = std::strchr(end, ',');
+            if (t >= at && index >= done) {
+                done = index + 1;
+                const char* value = end + 1;
+                want = Parse(comma != nullptr ? std::string(value, static_cast<size_t>(comma - value))
+                                              : std::string(value),
+                             "DT_ASPECT_SCRIPT");
+            }
+            p = comma != nullptr ? comma + 1 : nullptr;
+        }
+    }
+    // A setting picked on the F4 screen.
+    {
+        std::lock_guard<std::mutex> lock(g_live_mutex);
+        if (g_live_pending) {
+            g_live_pending = false;
+            g_follows_window.store(g_live_text == "auto" || g_live_text == "Auto" || g_live_text == "AUTO");
+            want = Parse(g_live_text, "the settings screen");
+        }
+    }
+    // `auto` follows the window: once its size has stood still for four Swaps (a window being
+    // dragged changes every frame), the picture takes its shape. Fewer Swaps than the renderer
+    // waits before it rebuilds its frame target (six), so the target is rebuilt once, at the
+    // new shape, and not once for the window and again for the shape.
+    if (g_follows_window.load()) {
+        static uint32_t seen_w = 0, seen_h = 0, still = 0;
+        const uint32_t w = g_window_w.load();
+        const uint32_t h = g_window_h.load();
+        if (w != seen_w || h != seen_h) {
+            seen_w = w;
+            seen_h = h;
+            still = 0;
+        } else if (still < 1000) {
+            ++still;
+        }
+        if (still == 4) want = ShapeOfWindow(w, h);
+    }
+    if (want == now) return;
+    g_shape_changes.fetch_add(1);
+    g_wanted.store(want);
+    RewriteModeRecord(base, kModeRecord, want);
+    RewriteModeRecord(base, kModeRecord + 32, want);
+    REXLOG_WARN("aspect: the picture's shape changes while the game runs: {:.4f}:1 -> {:.4f}:1 (0 = 16:9); "
+                "the running mode's record is now {}x{}", now, want, LoadU32(base, kModeRecord + 4),
+                LoadU32(base, kModeRecord + 8));
+}
+
+}  // namespace dt_aspect

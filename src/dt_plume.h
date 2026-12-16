@@ -157,10 +157,16 @@ void ForceDisable();
 
 // daytona.ini's [Graphics] internal_resolution_scale: the frame target is
 // 1280x720 times this (2 = 2560x1440, 3 = 3840x2160), and the present scales
-// it to the window as before. Read once, when the frame target is created at
-// the first draw, so call it before the guest starts; later calls do nothing.
-// Values above what the renderer or the device can make are stepped down.
+// it to the window as before. 0 is "the window's size" (the ini's `window`):
+// the largest picture of the game's shape that fits in the window, pixel for
+// pixel, following the window when it is resized or goes fullscreen.
+// May be called at any time: a change is taken up at the next guest Swap, with
+// no restart. Values above what the renderer or the device can make are
+// stepped down.
 void SetInternalResolutionScale(uint32_t scale);
+uint32_t InternalResolutionScale();
+// The frame target as it is right now (0x0 before the first frame).
+void FrameTargetSize(uint32_t* width, uint32_t* height);
 
 // daytona.ini's [Display] vsync for the native renderer. On (the default) shows
 // the picture without tearing and without waiting for the screen; off allows

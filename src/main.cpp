@@ -373,13 +373,16 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "[Graphics]\n"
         << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
         << "# 1 = 1280x720 (as on the console), 2 = 2560x1440, 3 = 3840x2160 (4K),\n"
-        << "# up to 6. The picture's shape is aspect_ratio below at every setting.\n"
+        << "# up to 6. Or `window`: drawn at the window's own size, pixel for pixel,\n"
+        << "# following the window when it is resized or goes fullscreen. The picture's\n"
+        << "# shape is aspect_ratio below at every setting.\n"
         << "internal_resolution_scale = 1\n"
         << "# The shape of the picture: 16:9 (as on the console), 21:9, 32:9, any\n"
-        << "# width:height, or auto (the shape of the window as it opens: your monitor\n"
-        << "# when fullscreen). A wider setting shows MORE of the track to the sides, not\n"
-        << "# a stretched picture; the HUD and the menus stay in a 16:9 block in the\n"
-        << "# middle. Takes effect the next time the game starts.\n"
+        << "# width:height, or auto (the shape of the window: your monitor's when\n"
+        << "# fullscreen; it follows the window when that is resized or goes fullscreen\n"
+        << "# while the game runs). A wider setting shows MORE of the track to the sides,\n"
+        << "# not a stretched picture; the HUD and the menus stay in a 16:9 block in the\n"
+        << "# middle. Read at start; the F4 settings change it at once.\n"
         << "aspect_ratio = 16:9\n"
         << "# Where the race HUD sits when aspect_ratio is wider than 16:9. centre = all\n"
         << "# of it in the 16:9 block in the middle. edges = lap and lap times at the\n"
@@ -700,7 +703,14 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     // make one that large); the Xenos plugin has a cvar of its own for the same
     // idea, set as before for a --gpu_plugin=xenos run.
     if (auto it = values.find("graphics.internal_resolution_scale"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
+        // `window`: the native renderer draws the game at the window's own size
+        // and follows it (scale 0 inside). The Xenos plugin has no such mode
+        // and stays at 1.
+        if (const std::string text = Trim(it->second);
+            text == "window" || text == "Window" || text == "WINDOW") {
+            dt_plume::SetInternalResolutionScale(0);
+            g_ini_at_start.scale = 0;
+        } else if (auto value = ParseInt(it->second)) {
             const int32_t scale = ClampInt(*value, 1, 8);
             dt_plume::SetInternalResolutionScale(uint32_t(scale));
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
@@ -948,8 +958,9 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     picked_changed["display.refresh_rate"] = g_ini_picked.rate != "60";
     wanted["display.settings_text_size"] = g_ini_picked.text_size;
     picked_changed["display.settings_text_size"] = g_ini_picked.text_size != "normal";
-    if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr) {
-        wanted["graphics.internal_resolution_scale"] = std::to_string(g_ini_picked.scale);
+    if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr || dt_plume::Enabled()) {
+        wanted["graphics.internal_resolution_scale"] =
+            g_ini_picked.scale == 0 ? std::string("window") : std::to_string(g_ini_picked.scale);
         picked_changed["graphics.internal_resolution_scale"] = g_ini_picked.scale != 1;
     }
 
@@ -1310,21 +1321,24 @@ void DrawOverlayDisplayRows() {
         static constexpr const char* kShapes[] = {"16:9", "auto", "21:9", "32:9"};
         row("Aspect ratio",
             "The picture's shape. 16:9 is the console's. auto takes the shape of the\n"
-            "window as it opens (the monitor's when fullscreen). A wider shape shows\n"
-            "more of the track to the sides; nothing is stretched.\n"
-            "[Requires restart to take effect]");
+            "window (the monitor's when fullscreen) and follows it when the window is\n"
+            "resized. A wider shape shows more of the track to the sides; nothing is\n"
+            "stretched. Takes effect at once.");
         if (ImGui::BeginCombo("##dt_aspect", g_ini_picked.aspect.c_str())) {
             bool listed = false;
             for (const char* shape : kShapes) {
                 const bool selected = g_ini_picked.aspect == shape;
                 listed = listed || selected;
-                if (ImGui::Selectable(shape, selected)) g_ini_picked.aspect = shape;
+                if (ImGui::Selectable(shape, selected)) {
+                    g_ini_picked.aspect = shape;
+                    dt_aspect::SetLive(shape);   // taken up at the game's next frame
+                }
                 if (selected) ImGui::SetItemDefaultFocus();
             }
             if (!listed) ImGui::Selectable(g_ini_picked.aspect.c_str(), true);   // 3440:1440, 2.37 ...
             ImGui::EndCombo();
         }
-        restart_note(g_ini_picked.aspect != g_ini_at_start.aspect);
+        (void)restart_note;   // the shape and the resolution both take effect at once now
     }
 
     {
@@ -1363,31 +1377,55 @@ void DrawOverlayDisplayRows() {
         static constexpr const char* kScales[] = {"1x  (720p, as on the console)", "2x  (1440p)",
                                                   "3x  (2160p, 4K)", "4x  (2880p)",
                                                   "5x  (3600p)",     "6x  (4320p)"};
-        // The emulated renderer's cvar carries the setting in a build that has it.
-        const bool has_cvar = rex::cvar::GetFlagInfo("resolution_scale") != nullptr;
+        // The emulated renderer (--gpu_plugin=xenos) has a cvar for this, read at its
+        // start; the native renderer is told directly and takes a change at once.
+        // `has_cvar` below means "the emulated renderer is the one running".
+        const bool cvar_exists = rex::cvar::GetFlagInfo("resolution_scale") != nullptr;
+        const bool has_cvar = cvar_exists && !dt_plume::Enabled();
         int scale = g_ini_picked.scale;
         if (has_cvar) {
             if (auto value = ParseInt(rex::cvar::GetFlagByName("resolution_scale"))) scale = *value;
         }
         const std::string other = std::to_string(scale) + "x";
+        // The native renderer takes a change at once and can draw at the
+        // window's own size; the emulated one (has_cvar) can do neither.
+        static constexpr const char* kWindow = "Window size  (follows the window)";
         row("Internal resolution",
-            "How sharply the game is drawn: 720 lines times this, then scaled to the\n"
-            "window. Higher needs a faster graphics card.\n"
-            "[Requires restart to take effect]");
-        if (ImGui::BeginCombo("##dt_scale",
-                              scale >= 1 && scale <= 6 ? kScales[scale - 1] : other.c_str())) {
+            has_cvar ? "How sharply the game is drawn: 720 lines times this, then scaled to the\n"
+                       "window. Higher needs a faster graphics card.\n"
+                       "[Requires restart to take effect]"
+                     : "How sharply the game is drawn. Window size draws it at the window's own\n"
+                       "size, pixel for pixel, and follows the window when it is resized or goes\n"
+                       "fullscreen. The others are 720 lines times a number, then scaled to the\n"
+                       "window. Higher needs a faster graphics card. Takes effect at once.");
+        const char* shown = scale == 0 ? kWindow : scale >= 1 && scale <= 6 ? kScales[scale - 1] : other.c_str();
+        if (ImGui::BeginCombo("##dt_scale", shown)) {
+            if (!has_cvar) {
+                if (ImGui::Selectable(kWindow, scale == 0)) {
+                    g_ini_picked.scale = 0;
+                    dt_plume::SetInternalResolutionScale(0);
+                }
+                if (scale == 0) ImGui::SetItemDefaultFocus();
+            }
             for (int n = 1; n <= 6; ++n) {
                 const bool selected = n == scale;
                 if (ImGui::Selectable(kScales[n - 1], selected)) {
                     g_ini_picked.scale = n;
-                    if (has_cvar) rex::cvar::SetFlagByName("resolution_scale", std::to_string(n));
+                    if (cvar_exists) rex::cvar::SetFlagByName("resolution_scale", std::to_string(n));
+                    if (!has_cvar) dt_plume::SetInternalResolutionScale(uint32_t(n));
                 }
                 if (selected) ImGui::SetItemDefaultFocus();
             }
-            if (scale < 1 || scale > 6) ImGui::Selectable(other.c_str(), true);
+            if (scale > 6) ImGui::Selectable(other.c_str(), true);
             ImGui::EndCombo();
         }
-        restart_note(scale != g_ini_at_start.scale);
+        if (has_cvar) {
+            restart_note(scale != g_ini_at_start.scale);
+        } else {
+            uint32_t frame_w = 0, frame_h = 0;
+            dt_plume::FrameTargetSize(&frame_w, &frame_h);
+            if (frame_w != 0) ImGui::TextDisabled("drawn at %u x %u", frame_w, frame_h);
+        }
     }
 }
 
@@ -2997,6 +3035,9 @@ protected:
             const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
             g_ini_picked = NativeIniSettings{};
             dt_aspect::SetHudPosition(g_ini_picked.hud);
+            // The shape and the resolution apply at once too (native renderer).
+            dt_aspect::SetLive(g_ini_picked.aspect);
+            if (dt_plume::Enabled()) dt_plume::SetInternalResolutionScale(uint32_t(g_ini_picked.scale));
             // The frame rate applies at once, as when it is picked in its row.
             if (rate_changed) dt_fps_blend::Set(g_ini_picked.rate);
         });
@@ -3043,8 +3084,8 @@ protected:
                 g_ini_picked.aspect = Trim(text.substr(0, comma));
                 if (comma != std::string_view::npos) {
                     if (auto n = ParseInt(text.substr(comma + 1))) {
-                        g_ini_picked.scale = ClampInt(*n, 1, 8);
-                        if (rex::cvar::GetFlagInfo("resolution_scale") != nullptr) {
+                        g_ini_picked.scale = ClampInt(*n, 0, 8);   // 0 = window
+                        if (*n >= 1 && rex::cvar::GetFlagInfo("resolution_scale") != nullptr) {
                             rex::cvar::SetFlagByName("resolution_scale", std::to_string(*n));
                         }
                     }
@@ -3398,6 +3439,33 @@ protected:
                         return 0;
                     },
                     this);
+            }
+        }
+        // DT_FULLSCREEN_SCRIPT="20:1,35:0" (dev): go fullscreen (1) or back to a
+        // window (0) at those seconds, as F11 would, with no key press. For
+        // checking that the picture follows the window without anyone at the keys.
+        if (const char* script = std::getenv("DT_FULLSCREEN_SCRIPT")) {
+            for (const char* p = script; p != nullptr && *p != 0;) {
+                char* end = nullptr;
+                const double at = std::strtod(p, &end);
+                if (end == p || *end != ':') break;
+                struct Step { DaytonaApp* app; bool full; };
+                auto* step = new Step{this, end[1] == '1'};
+                SDL_AddTimer(
+                    static_cast<Uint32>(at * 1000.0),
+                    [](void* arg, SDL_TimerID, Uint32) -> Uint32 {
+                        std::unique_ptr<Step> s(static_cast<Step*>(arg));
+                        DaytonaApp* app = s->app;
+                        const bool full = s->full;
+                        REXLOG_WARN("DT_FULLSCREEN_SCRIPT: fullscreen = {}", full);
+                        app->app_context().CallInUIThread([app, full] {
+                            if (rex::ui::Window* w = app->window()) w->SetFullscreen(full);
+                        });
+                        return 0;
+                    },
+                    step);
+                p = std::strchr(end, ',');
+                if (p != nullptr) ++p;
             }
         }
     }

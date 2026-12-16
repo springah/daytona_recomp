@@ -149,11 +149,15 @@ SETTINGS AND LOGS
   vsync, letterbox and safe area under [Display]; filtering and upscaler under
   [Graphics]; and log level under [Diagnostics]. internal_resolution_scale
   under [Graphics] draws the game above 720p: 2 is 2560x1440, 3 is
-  3840x2160. aspect_ratio under [Graphics] is the picture's shape: 16:9 as
+  3840x2160, and "window" draws it at the window's own size, pixel for
+  pixel, following the window when it is resized or goes fullscreen (F11).
+  aspect_ratio under [Graphics] is the picture's shape: 16:9 as
   on the console, or auto / 21:9 / 32:9 for an ultrawide monitor, which
   shows more of the track to the sides (the HUD and the menus' text stay in
   the middle; the menus' bars and panels run on to the screen's edges). auto
-  takes the shape of the window, or of the monitor when fullscreen. Add the
+  takes the shape of the window, or of the monitor when fullscreen, and
+  follows it while the game runs. Both settings can be changed in the F4
+  settings ("Internal resolution", "Aspect ratio") and take effect at once. Add the
   line "aspect_ratio = auto" if your daytona.ini is from an older version
   and does not have it. hud_position = edges under [Graphics] (or "HUD
   position" in the F4 settings) puts the race HUD's lap and lap times at the

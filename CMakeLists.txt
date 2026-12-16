@@ -81,7 +81,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.8: steering wheel force feedback, from two more reports: the strength
 # setting scales every force, a centre dead zone and a centring strength for
 # the spring, and a switch for the light steering force.
-project(daytona VERSION 1.2.8 LANGUAGES C CXX)
+# 1.2.9: dynamic resolution: internal_resolution_scale = window draws the game
+# at the window's own size and follows it; aspect_ratio = auto follows the
+# window too; both F4 rows take effect at once.
+project(daytona VERSION 1.2.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

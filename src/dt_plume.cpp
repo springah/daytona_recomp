@@ -970,10 +970,24 @@ void ForceDisable() {
 
 // Declared here because the setter below is called before anything else in
 // this file runs; the frame-target code that reads it is further down.
+// 0 is "the window's size" (daytona.ini: internal_resolution_scale = window).
 static std::atomic<uint32_t> g_internal_scale_request{1};
+// What the frame target is right now, for the settings screen (written under
+// g_mutex by the render thread; the overlay is drawn on that thread).
+static std::atomic<uint32_t> g_frame_w_shown{0};
+static std::atomic<uint32_t> g_frame_h_shown{0};
 
 void SetInternalResolutionScale(uint32_t scale) {
-    g_internal_scale_request.store(std::max(scale, 1u));
+    g_internal_scale_request.store(scale);
+}
+
+uint32_t InternalResolutionScale() {
+    return g_internal_scale_request.load();
+}
+
+void FrameTargetSize(uint32_t* width, uint32_t* height) {
+    if (width != nullptr) *width = g_frame_w_shown.load();
+    if (height != nullptr) *height = g_frame_h_shown.load();
 }
 
 // daytona.ini's [Display] vsync, as the native renderer understands it.
@@ -2323,14 +2337,22 @@ constexpr uint32_t kBaseFrameH = 720;
 // wider screen, and the target here is widened to match (frame_width in
 // EnsureOffscreen) and presented at that shape.
 //
-// A whole multiple, and not the window's size, for two reasons: 1280 * N * 4 is
-// a multiple of 256 bytes for every N, which is the row pitch D3D12 demands of
-// the readback copy below; and the targets are then made once, so nothing that
-// points at them (the framebuffer, the mirror's views in the texture heap) has
-// to be rebuilt when the window changes shape.
+// It used to be a whole multiple only, made once. Since 2026-12-16 it can also
+// be the WINDOW's size (internal_resolution_scale = window): the largest
+// picture of the game's shape that fits in the window, pixel for pixel, so the
+// present is a copy and not a scale. And it can change while the game runs --
+// the window was resized or went fullscreen, or the setting was changed on the
+// F4 screen: see ResizeFrameTargetLocked, which rebuilds everything that points
+// at the targets (the framebuffer, the mirror's views in the texture heap, the
+// present's descriptor) at a guest Swap, and carries the picture over.
+// (A frame that is not a multiple of 64 pixels across needs a padded readback
+// row: g_readback_row.)
 constexpr uint32_t kMaxInternalScale = 6;   // 7680x4320
+constexpr uint32_t kMinFrameH = 180;        // a window dragged down to nothing
 uint32_t g_frame_w = kBaseFrameW;           // as created
 uint32_t g_frame_h = kBaseFrameH;
+uint32_t g_frame_scale = 1;                 // the whole multiple it was made at; 0 = the window's size
+uint32_t g_readback_row = kBaseFrameW;      // the readback's row, in pixels (>= g_frame_w, a multiple of 64)
 // A safety ceiling, not a sampling limit: the census peak is ~885 draws/frame,
 // so this only ever trips if something loops.
 constexpr uint32_t kMaxDrawsPerFrame = 8192;
@@ -2780,6 +2802,9 @@ std::vector<std::unique_ptr<plume::RenderTextureView>> g_mirror_views;
 // a mirror slot owns no texture of its own, and the upload path must never find
 // one of these and try to overwrite its pixels.
 std::unordered_map<uint64_t, uint32_t> g_mirror_slots;
+// The swizzle each of those keys carries, so the views can be made again on a
+// new mirror when the frame target changes size.
+std::unordered_map<uint64_t, uint32_t> g_mirror_swizzle;
 // Bumped every time the mirror is refreshed from the frame target.
 uint32_t g_mirror_gen = 0;
 // Destination physical address -> the mirror generation scattered there.
@@ -3041,6 +3066,7 @@ uint32_t EnsureMirrorSlot(uint64_t key, const DecodedTexture& t) {
                               plume::RenderTextureLayout::SHADER_READ, view.get());
     g_mirror_views.push_back(std::move(view));
     g_mirror_slots[key] = slot;
+    g_mirror_swizzle[key] = t.swizzle;
     REXLOG_WARN("plume: resolve destination {:08X} {}x{} swizzle {} -> mirror heap slot {} "
                 "({}x{} frame target, sampled instead of re-uploaded)",
                 t.base_address, t.width, t.height, SwizzleName(t.swizzle), slot, g_frame_w, g_frame_h);
@@ -3544,6 +3570,8 @@ bool EnsureWindow() {
 void RebuildSwapchainTargets() {
     g_blit_fbs.clear();
     if (g_swapchain == nullptr) return;
+    // For aspect_ratio = auto, which follows the window while the game runs.
+    dt_aspect::SetWindowSize(g_swapchain->getWidth(), g_swapchain->getHeight());
     const uint32_t n = g_swapchain->getTextureCount();
     g_blit_fbs.reserve(n);
     for (uint32_t i = 0; i < n; ++i) {
@@ -4131,10 +4159,19 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     const float wanted_aspect = dt_aspect::Wanted();
     const float shape_w = wanted_aspect > 0.0f ? float(g_frame_h) * wanted_aspect : float(g_frame_w);
     const float scale = std::min(dst_w / shape_w, dst_h / float(g_frame_h));
-    const float w = shape_w * scale;
-    const float h = float(g_frame_h) * scale;
-    const float x = (dst_w - w) * 0.5f;
-    const float y = (dst_h - h) * 0.5f;
+    float w = shape_w * scale;
+    float h = float(g_frame_h) * scale;
+    float x = (dst_w - w) * 0.5f;
+    float y = (dst_h - h) * 0.5f;
+    // A frame made at the window's size goes on the screen texel for pixel: whole offsets and
+    // its own size, so the linear filter has nothing to mix.
+    if (g_frame_scale == 0 && g_frame_w <= g_swapchain->getWidth() &&
+        g_frame_h <= g_swapchain->getHeight() && std::fabs(scale - 1.0f) < 0.01f) {
+        w = float(g_frame_w);
+        h = float(g_frame_h);
+        x = std::floor((dst_w - w) * 0.5f);
+        y = std::floor((dst_h - h) * 0.5f);
+    }
 
     // From whatever it was in -- COLOR_WRITE after a draw, COPY_SOURCE after a
     // resolve closed the frame -- to something samplable.
@@ -4224,6 +4261,179 @@ bool EnsureQueue() {
     return true;
 }
 
+// The scale asked for right now: 0 is "the window's size", otherwise a whole
+// multiple of the console's frame. DT_PLUME_SCALE=<n or "window"> overrides the
+// setting for a run; DT_PLUME_SCALE_SCRIPT="4:2,8:window,12:1" (dev) changes it
+// at those seconds after the first frame, as the F4 row would.
+uint32_t AskedFrameScale() {
+    auto parse = [](const char* text) {
+        if (text[0] == 'w' || text[0] == 'W') return 0u;
+        return uint32_t(std::clamp(std::atoi(text), 1, int(kMaxInternalScale)));
+    };
+    uint32_t asked = g_internal_scale_request.load();
+    static const char* env = std::getenv("DT_PLUME_SCALE");
+    if (env != nullptr && *env != 0) asked = parse(env);
+
+    static const char* script = std::getenv("DT_PLUME_SCALE_SCRIPT");
+    if (script != nullptr && *script != 0) {
+        static const auto t0 = std::chrono::steady_clock::now();
+        static std::vector<std::pair<double, uint32_t>> steps;
+        static bool parsed = false;
+        if (!parsed) {
+            parsed = true;
+            for (const char* p = script; *p != 0;) {
+                char* end = nullptr;
+                const double at = std::strtod(p, &end);
+                if (end == p || *end != ':') break;
+                steps.emplace_back(at, parse(end + 1));
+                p = std::strchr(end, ',');
+                if (p == nullptr) break;
+                ++p;
+            }
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        for (const auto& [at, scale] : steps) {
+            if (now >= at) asked = scale;
+        }
+    }
+    return std::min(asked, kMaxInternalScale);
+}
+
+// The frame target's size for `scale` (in: what is asked for; out: what it was
+// stepped down to, if the device cannot make a texture that large).
+void FrameSizeFor(uint32_t* scale, uint32_t* out_w, uint32_t* out_h) {
+    const uint64_t max_size = g_device->getCapabilities().maxTextureSize;
+    const float wide_aspect = dt_aspect::Wanted();
+    if (*scale == 0) {
+        const uint32_t sw = g_swapchain != nullptr ? g_swapchain->getWidth() : 0;
+        const uint32_t sh = g_swapchain != nullptr ? g_swapchain->getHeight() : 0;
+        if (sw != 0 && sh != 0) {
+            // The largest picture of the game's shape that fits in the window.
+            const double shape = wide_aspect > 0.0f ? double(wide_aspect) : 16.0 / 9.0;
+            const double fit_h = std::min(double(sh), double(sw) / shape);
+            uint32_t h = uint32_t(std::clamp<long>(std::lround(fit_h), long(kMinFrameH),
+                                                   long(kBaseFrameH * kMaxInternalScale)));
+            uint32_t w = uint32_t(std::lround(double(h) * shape));
+            // A window of the picture's own shape gets its own width, not a rounding of it.
+            if (w + 2 >= sw && w <= sw + 2 && h <= sh) w = sw;
+            if (max_size != 0 && w > max_size) {
+                h = uint32_t(uint64_t(h) * max_size / w);
+                w = uint32_t(max_size);
+            }
+            *out_w = std::max(w, 16u);
+            *out_h = std::max(h, 16u);
+            return;
+        }
+        *scale = 1;   // no window to measure (a headless run): the console's own frame
+    }
+    // A wider display mode (dt_aspect.cpp) gets a wider target, so the extra view is extra
+    // pixels and not the same columns stretched. Whole multiples of 64 here, as before the
+    // window's size was an option; the present blit shows the frame at the exact shape asked
+    // for, so the rounding is a scale of at most a couple of percent across.
+    auto frame_width = [wide_aspect](uint32_t s) {
+        if (wide_aspect <= 0.0f) return kBaseFrameW * s;
+        const float exact = float(kBaseFrameH * s) * wide_aspect;
+        return std::max(kBaseFrameW * s, uint32_t(exact / 64.0f + 0.5f) * 64u);
+    };
+    while (*scale > 1 && max_size != 0 && uint64_t(frame_width(*scale)) > max_size) --*scale;
+    *out_w = frame_width(*scale);
+    *out_h = kBaseFrameH * *scale;
+}
+
+// Everything that is made at the frame's size, made together so that a resize
+// either has all of it or keeps what it had.
+struct FrameTargets {
+    std::unique_ptr<plume::RenderTexture> color;
+    std::unique_ptr<plume::RenderTexture> depth;
+    std::unique_ptr<plume::RenderTexture> mirror;
+    std::unique_ptr<plume::RenderFramebuffer> framebuffer;
+    std::unique_ptr<plume::RenderBuffer> readback;
+    uint32_t w = 0, h = 0, readback_row = 0;
+};
+
+bool CreateFrameTargets(uint32_t w, uint32_t h, FrameTargets* out, std::string* why) {
+    FrameTargets made;
+    made.w = w;
+    made.h = h;
+    made.color = g_device->createTexture(
+        plume::RenderTextureDesc::ColorTarget(w, h, kRenderTargetFormat));
+    // The pixel shaders write SV_Depth, so the pipelines were compiled against a
+    // depth target; the framebuffer must supply one or the draw is invalid.
+    made.depth = g_device->createTexture(
+        plume::RenderTextureDesc::DepthTarget(w, h, kDepthTargetFormat));
+    if (made.color == nullptr || made.depth == nullptr) {
+        *why = made.color == nullptr ? "no colour target" : "no depth target";
+        return false;
+    }
+    // The resolve mirror: same size and same format as the frame target, so the
+    // refresh is a straight copyTexture and the channel order needs no argument.
+    // Failing to create it is not fatal -- the CPU round trip is still there and
+    // still correct, only slower.
+    if (g_gpuloop) {
+        made.mirror = g_device->createTexture(
+            plume::RenderTextureDesc::Texture2D(w, h, 1, kRenderTargetFormat));
+        if (made.mirror == nullptr) {
+            REXLOG_WARN("plume: resolve mirror failed -- resolve destinations will re-upload");
+        }
+    }
+    const plume::RenderTexture* color = made.color.get();
+    plume::RenderFramebufferDesc fb_desc(&color, 1, made.depth.get());
+    made.framebuffer = g_device->createFramebuffer(fb_desc);
+    if (made.framebuffer == nullptr) {
+        *why = "createFramebuffer failed";
+        return false;
+    }
+    // D3D12 wants a texture->buffer copy's rows to be a multiple of 256 bytes:
+    // 64 pixels. Every whole multiple of 1280 already is; a frame at the
+    // window's size usually is not, so the row is padded up and the reader
+    // closes the rows up again (see the readback in EndFrame).
+    static_assert((kBaseFrameW * 4) % 256 == 0, "the console's frame needs no readback padding");
+    made.readback_row = (w + 63u) & ~63u;
+    made.readback = g_device->createBuffer(
+        plume::RenderBufferDesc::ReadbackBuffer(uint64_t(made.readback_row) * h * 4));
+    if (made.readback == nullptr) {
+        *why = "readback buffer failed";
+        return false;
+    }
+    *out = std::move(made);
+    return true;
+}
+
+// Make `made` the frame targets, and point everything that pointed at the old
+// ones at them. The caller has made sure nothing is executing against the old.
+void AdoptFrameTargets(FrameTargets& made, uint32_t scale) {
+    // Views before the texture they view; the framebuffer before its attachments.
+    g_mirror_views.clear();
+    g_framebuffer = std::move(made.framebuffer);
+    g_color_target = std::move(made.color);
+    g_depth_target = std::move(made.depth);
+    g_resolve_mirror = std::move(made.mirror);
+    g_readback = std::move(made.readback);
+    g_frame_w = made.w;
+    g_frame_h = made.h;
+    g_readback_row = made.readback_row;
+    g_frame_scale = scale;
+    g_frame_w_shown.store(g_frame_w);
+    g_frame_h_shown.store(g_frame_h);
+
+    if (g_blit_tex_set != nullptr) {
+        g_blit_tex_set->setTexture(0, g_color_target.get(), plume::RenderTextureLayout::SHADER_READ);
+    }
+    // The heap slots that show the mirror keep their numbers (draws and the
+    // cache refer to them); each gets a view of the new mirror.
+    if (g_resolve_mirror != nullptr && g_texture_set != nullptr) {
+        for (const auto& [key, slot] : g_mirror_slots) {
+            plume::RenderTextureViewDesc desc = plume::RenderTextureViewDesc::Texture2D(kRenderTargetFormat);
+            desc.componentMapping = MirrorComponentMap(g_mirror_swizzle[key]);
+            auto view = g_resolve_mirror->createTextureView(desc);
+            if (view == nullptr) continue;
+            g_texture_set->setTexture(slot, g_resolve_mirror.get(),
+                                      plume::RenderTextureLayout::SHADER_READ, view.get());
+            g_mirror_views.push_back(std::move(view));
+        }
+    }
+}
+
 bool EnsureOffscreen() {
     if (g_offscreen != OffscreenState::kNone) return g_offscreen == OffscreenState::kReady;
     g_offscreen = OffscreenState::kFailed;   // set to ready only on the way out
@@ -4235,81 +4445,30 @@ bool EnsureOffscreen() {
     // than leaving the run with no picture at all -- a 4K frame is three
     // 33 MB textures and a 33 MB readback buffer, and an integrated GPU that
     // refuses that is not a reason to refuse 1280x720 as well.
-    uint32_t asked = std::min(g_internal_scale_request.load(), kMaxInternalScale);
-    if (const char* p = std::getenv("DT_PLUME_SCALE")) {
-        asked = uint32_t(std::clamp(std::atoi(p), 1, int(kMaxInternalScale)));
-    }
+    uint32_t asked = AskedFrameScale();
+    // The window's size has to be known to make a frame of it. The set-up
+    // window has usually made the swapchain already; if not, make it now
+    // (the same call as at the end of this function, only earlier).
+    if (asked == 0 && g_swapchain == nullptr) TrySwapchain("first frame");
     uint32_t scale = asked;
-    const uint64_t max_size = g_device->getCapabilities().maxTextureSize;
-    // A wider display mode (dt_aspect.cpp) gets a wider target, so the extra view is extra
-    // pixels and not the same columns stretched. Whole multiples of 64 only: that keeps a row
-    // a multiple of the 256 bytes the readback copy needs (see the readback buffer below). The
-    // present blit shows the frame at the exact shape asked for, so the rounding is a scale of
-    // at most a couple of percent across.
-    const float wide_aspect = dt_aspect::Wanted();
-    auto frame_width = [wide_aspect](uint32_t s) {
-        if (wide_aspect <= 0.0f) return kBaseFrameW * s;
-        const float exact = float(kBaseFrameH * s) * wide_aspect;
-        return std::max(kBaseFrameW * s, uint32_t(exact / 64.0f + 0.5f) * 64u);
-    };
-    while (scale > 1 && max_size != 0 && uint64_t(frame_width(scale)) > max_size) --scale;
-    for (;; --scale) {
-        g_frame_w = frame_width(scale);
-        g_frame_h = kBaseFrameH * scale;
-        g_color_target = g_device->createTexture(
-            plume::RenderTextureDesc::ColorTarget(g_frame_w, g_frame_h, kRenderTargetFormat));
-        // The pixel shaders write SV_Depth, so the pipelines were compiled against a
-        // depth target; the framebuffer must supply one or the draw is invalid.
-        g_depth_target = g_device->createTexture(
-            plume::RenderTextureDesc::DepthTarget(g_frame_w, g_frame_h, kDepthTargetFormat));
-        if (g_color_target != nullptr && g_depth_target != nullptr) break;
-        REXLOG_WARN("plume: offscreen targets failed at {}x{} -- color={} depth={}{}",
-                    g_frame_w, g_frame_h, g_color_target != nullptr, g_depth_target != nullptr,
-                    scale > 1 ? "; trying the next scale down" : "");
+    FrameTargets made;
+    for (;;) {
+        uint32_t w = 0, h = 0;
+        FrameSizeFor(&scale, &w, &h);
+        std::string why;
+        if (CreateFrameTargets(w, h, &made, &why)) break;
+        REXLOG_WARN("plume: offscreen targets failed at {}x{} -- {}{}", w, h, why,
+                    scale != 1 ? "; trying a smaller frame" : "");
         if (scale == 1) return false;
-        g_color_target.reset();
-        g_depth_target.reset();
+        // From the window's size the next thing to try is the console's own
+        // frame; from a whole multiple, the multiple below.
+        scale = scale == 0 ? 1 : scale - 1;
     }
+    AdoptFrameTargets(made, scale);
     if (scale != asked) {
         REXLOG_WARN("plume: internal_resolution_scale = {} was asked for; this device gets a "
-                    "{}x{} frame target (scale {})", asked, g_frame_w, g_frame_h, scale);
-    }
-
-    // The resolve mirror: same size and same format as the frame target, so the
-    // refresh is a straight copyTexture and the channel order needs no argument.
-    // Failing to create it is not fatal -- the CPU round trip is still there and
-    // still correct, only slower.
-    if (g_gpuloop) {
-        g_resolve_mirror = g_device->createTexture(
-            plume::RenderTextureDesc::Texture2D(g_frame_w, g_frame_h, 1, kRenderTargetFormat));
-        if (g_resolve_mirror == nullptr) {
-            REXLOG_WARN("plume: resolve mirror failed -- resolve destinations will re-upload");
-        }
-    }
-
-    const plume::RenderTexture* color = g_color_target.get();
-    plume::RenderFramebufferDesc fb_desc(&color, 1, g_depth_target.get());
-    g_framebuffer = g_device->createFramebuffer(fb_desc);
-    if (g_framebuffer == nullptr) {
-        REXLOG_WARN("plume: createFramebuffer failed");
-        return false;
-    }
-
-    // 1280 * 4 = 5120 bytes/row, already a multiple of the 256 bytes D3D12
-    // requires of a texture->buffer copy footprint, and so is every whole
-    // multiple of it; a widened frame is a multiple of 64 pixels for the same
-    // reason (frame_width above). A width that is not would need a padded
-    // pitch here and an unpadding read below.
-    static_assert((kBaseFrameW * 4) % 256 == 0, "frame width needs a padded readback pitch");
-    if ((uint64_t(g_frame_w) * 4) % 256 != 0) {
-        REXLOG_WARN("plume: frame width {} is not a multiple of 64; the readback pitch would be wrong", g_frame_w);
-        return false;
-    }
-    g_readback = g_device->createBuffer(
-        plume::RenderBufferDesc::ReadbackBuffer(uint64_t(g_frame_w) * g_frame_h * 4));
-    if (g_readback == nullptr) {
-        REXLOG_WARN("plume: readback buffer failed");
-        return false;
+                    "{}x{} frame target (scale {})", asked == 0 ? std::string("window") : std::to_string(asked),
+                    g_frame_w, g_frame_h, scale);
     }
 
     // The bindless heaps the shaders declare. Textures land in set 0 (space0);
@@ -4407,9 +4566,213 @@ bool EnsureOffscreen() {
     g_offscreen = OffscreenState::kReady;
     REXLOG_WARN("plume: frame target ready -- {}x{} (internal_resolution_scale {}) format {} + "
                 "depth, readback, {}",
-                g_frame_w, g_frame_h, scale, static_cast<uint32_t>(kRenderTargetFormat),
+                g_frame_w, g_frame_h, scale == 0 ? std::string("window") : std::to_string(scale),
+                static_cast<uint32_t>(kRenderTargetFormat),
                 g_swapchain != nullptr ? "presenting to a window" : "headless");
     return true;
+}
+
+// Write tight BGRA rows out as a top-down 32-bit BMP (no library needed).
+bool WriteBmp(const char* path, const uint8_t* pixels, uint32_t width, uint32_t height) {
+    FILE* f = std::fopen(path, "wb");
+    if (f == nullptr) return false;
+    const uint32_t image = width * height * 4;
+    const uint32_t offset = 14 + 40;
+    uint8_t header[54] = {};
+    header[0] = 'B'; header[1] = 'M';
+    auto put32 = [&](uint32_t at, uint32_t v) {
+        header[at] = uint8_t(v); header[at + 1] = uint8_t(v >> 8);
+        header[at + 2] = uint8_t(v >> 16); header[at + 3] = uint8_t(v >> 24);
+    };
+    put32(2, offset + image);
+    put32(10, offset);
+    put32(14, 40);
+    put32(18, width);
+    put32(22, uint32_t(-int32_t(height)));   // negative = top-down
+    header[26] = 1; header[28] = 32;          // 1 plane, 32 bpp
+    put32(34, image);
+    std::fwrite(header, 1, sizeof(header), f);
+    std::fwrite(pixels, 1, image, f);
+    std::fclose(f);
+    return true;
+}
+
+// One pass of the carry-over: `source` drawn over the whole of `dest_fb`
+// (a colour-only framebuffer on `dest`) with the present blit's pipeline, and
+// `after` run on the same list before it is submitted and waited for. One
+// submit per source, because the blit has ONE texture descriptor and a draw
+// reads it when it executes, not when it is recorded.
+template <typename After>
+bool CarryOverPass(plume::RenderTexture* source, plume::RenderTexture* dest,
+                   plume::RenderFramebuffer* dest_fb, uint32_t width, uint32_t height, After after) {
+    g_blit_tex_set->setTexture(0, source, plume::RenderTextureLayout::SHADER_READ);
+    g_upload_cmd->begin();
+    const plume::RenderTextureBarrier in[] = {
+        plume::RenderTextureBarrier(source, plume::RenderTextureLayout::SHADER_READ),
+        plume::RenderTextureBarrier(dest, plume::RenderTextureLayout::COLOR_WRITE),
+    };
+    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, in, 2);
+    g_upload_cmd->setFramebuffer(dest_fb);
+    g_upload_cmd->setPipeline(g_blit_pipeline.get());
+    g_upload_cmd->setGraphicsPipelineLayout(g_blit_layout.get());
+    g_upload_cmd->setGraphicsDescriptorSet(g_blit_tex_set.get(), 0);
+    g_upload_cmd->setGraphicsDescriptorSet(g_blit_smp_set.get(), 1);
+    // The same flip as the present's, for the same reason: on Vulkan the blit
+    // comes out upside down unless the viewport's height is negative. (Measured
+    // with DT_PLUME_RESIZE_DUMP: without it the carried-over frame was the
+    // wrong way up on Vulkan and right on D3D12.)
+    const bool flip = (g_shader_format == plume::RenderShaderFormat::SPIRV);
+    const plume::RenderViewport vp(0.0f, flip ? float(height) : 0.0f, float(width),
+                                   flip ? -float(height) : float(height));
+    const plume::RenderRect sc(0, 0, int32_t(width), int32_t(height));
+    g_upload_cmd->setViewports(&vp, 1);
+    g_upload_cmd->setScissors(&sc, 1);
+    g_upload_cmd->drawInstanced(3, 1, 0, 0);
+    after();
+    g_upload_cmd->end();
+    const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+    g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
+    g_queue->waitForCommandFence(g_upload_fence.get());
+    return true;
+}
+
+// The frame target follows the window or the setting while the game runs.
+// Called at a guest Swap with no frame open: that is the one point where
+// nothing is half-drawn, and the game's next frame starts from its own clear.
+//
+// The old picture is carried over (scaled) into the new targets rather than
+// left black: a paused game or a loading screen may not redraw for a while,
+// and a resolve destination bound before the next resolve must still show
+// something. The mirror keeps its generation for the same reason.
+uint32_t g_resize_want_w = 0, g_resize_want_h = 0, g_resize_want_swaps = 0;
+uint32_t g_resize_failed_w = 0, g_resize_failed_h = 0;
+uint32_t g_frame_resizes = 0;
+
+void ResizeFrameTargetLocked() {
+    if (g_offscreen != OffscreenState::kReady || g_frame_open) return;
+    const uint32_t asked = AskedFrameScale();
+    // A minimised window has no size: keep what there is until it comes back.
+    if (asked == 0 && (g_swapchain == nullptr || g_swapchain->getWidth() == 0 ||
+                       g_swapchain->getHeight() == 0)) {
+        return;
+    }
+    uint32_t scale = asked;
+    uint32_t w = 0, h = 0;
+    FrameSizeFor(&scale, &w, &h);
+    if (w == g_frame_w && h == g_frame_h) {
+        g_frame_scale = scale;   // the same pixels under another name (window <-> a multiple)
+        g_resize_want_swaps = 0;
+        return;
+    }
+    if (w == g_resize_failed_w && h == g_resize_failed_h) return;   // refused once; not every frame
+    // A window being dragged changes size every frame. Wait until it has been
+    // the same for a few Swaps (a tenth of a second) before rebuilding.
+    if (w != g_resize_want_w || h != g_resize_want_h) {
+        g_resize_want_w = w;
+        g_resize_want_h = h;
+        g_resize_want_swaps = 0;
+    }
+    if (++g_resize_want_swaps < 6) return;
+    g_resize_want_swaps = 0;
+
+    // Nothing may still be executing against the old targets.
+    WaitFence(g_fence, g_fence_pending);
+    WaitFence(g_fence_alt, g_fence_alt_pending);
+
+    FrameTargets made;
+    std::string why;
+    if (!CreateFrameTargets(w, h, &made, &why)) {
+        g_resize_failed_w = w;
+        g_resize_failed_h = h;
+        REXLOG_WARN("plume: frame target stays {}x{} -- a {}x{} one could not be made ({})",
+                    g_frame_w, g_frame_h, w, h, why);
+        return;
+    }
+    g_resize_failed_w = g_resize_failed_h = 0;
+
+    const uint32_t old_w = g_frame_w, old_h = g_frame_h;
+    bool carried = false;
+    if (g_blit_pipeline != nullptr && g_target_primed) {
+        const plume::RenderTexture* colour = made.color.get();
+        plume::RenderFramebufferDesc desc(&colour, 1, nullptr);   // colour only: the blit has no depth
+        auto carry_fb = g_device->createFramebuffer(desc);
+        if (carry_fb != nullptr) {
+            // The mirror first, by way of the new colour target (a plain
+            // texture cannot be drawn into): old mirror -> new colour -> new mirror.
+            if (g_resolve_mirror != nullptr && made.mirror != nullptr && g_mirror_gen != 0) {
+                CarryOverPass(g_resolve_mirror.get(), made.color.get(), carry_fb.get(), w, h, [&] {
+                    const plume::RenderTextureBarrier to_copy[] = {
+                        plume::RenderTextureBarrier(made.color.get(), plume::RenderTextureLayout::COPY_SOURCE),
+                        plume::RenderTextureBarrier(made.mirror.get(), plume::RenderTextureLayout::COPY_DEST),
+                    };
+                    g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, to_copy, 2);
+                    g_upload_cmd->copyTexture(made.mirror.get(), made.color.get());
+                    const plume::RenderTextureBarrier to_read(made.mirror.get(),
+                                                              plume::RenderTextureLayout::SHADER_READ);
+                    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
+                });
+            }
+            // Then the picture itself, and a clean depth buffer under it.
+            CarryOverPass(g_color_target.get(), made.color.get(), carry_fb.get(), w, h, [&] {
+                const plume::RenderTextureBarrier depth(made.depth.get(),
+                                                        plume::RenderTextureLayout::DEPTH_WRITE);
+                g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &depth, 1);
+                g_upload_cmd->setFramebuffer(made.framebuffer.get());
+                g_upload_cmd->clearDepthStencil();
+                // Where a closed frame is expected to be (see PresentTarget).
+                const plume::RenderTextureBarrier closed(made.color.get(),
+                                                         plume::RenderTextureLayout::COPY_SOURCE);
+                g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &closed, 1);
+            });
+            carried = true;
+        }
+    }
+
+    AdoptFrameTargets(made, scale);
+    // With nothing carried over the new targets hold whatever the allocator
+    // left there: prime them like new ones, and forget what the mirror held.
+    if (!carried) {
+        g_target_primed = false;
+        g_resolve_gen.clear();
+    }
+    g_resolve_pixels.clear();   // CPU copies of the old frame, at the old size
+    ++g_frame_resizes;
+    REXLOG_WARN("plume: frame target {}x{} -> {}x{} (internal_resolution_scale {}; the window is "
+                "{}x{}; picture {})",
+                old_w, old_h, g_frame_w, g_frame_h,
+                asked == 0 ? std::string("window") : std::to_string(asked),
+                g_swapchain != nullptr ? g_swapchain->getWidth() : 0,
+                g_swapchain != nullptr ? g_swapchain->getHeight() : 0,
+                carried ? "carried over" : "not carried over");
+
+    // DT_PLUME_RESIZE_DUMP=<folder>: the new target as it stands right after the
+    // carry-over, before the game has drawn into it (which way up it is, and
+    // whether it is the old picture, are not things a later frame can show).
+    static const char* dump_dir = std::getenv("DT_PLUME_RESIZE_DUMP");
+    if (dump_dir != nullptr && *dump_dir != 0 && carried) {
+        g_upload_cmd->begin();
+        g_upload_cmd->copyTextureRegion(
+            plume::RenderTextureCopyLocation::PlacedFootprint(g_readback.get(), kRenderTargetFormat,
+                                                              g_frame_w, g_frame_h, 1, g_readback_row),
+            plume::RenderTextureCopyLocation::Subresource(g_color_target.get()));
+        g_upload_cmd->end();
+        const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+        g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
+        g_queue->waitForCommandFence(g_upload_fence.get());
+        if (const uint8_t* px = static_cast<const uint8_t*>(g_readback->map())) {
+            std::vector<uint8_t> tight(size_t(g_frame_w) * g_frame_h * 4);
+            for (uint32_t y = 0; y < g_frame_h; ++y) {
+                std::memcpy(tight.data() + size_t(y) * g_frame_w * 4,
+                            px + size_t(y) * g_readback_row * 4, size_t(g_frame_w) * 4);
+            }
+            g_readback->unmap();
+            char path[512];
+            std::snprintf(path, sizeof(path), "%s/resize_%02u_%ux%u.bmp", dump_dir, g_frame_resizes,
+                          g_frame_w, g_frame_h);
+            REXLOG_WARN("plume: resize dump {} {}", path,
+                        WriteBmp(path, tight.data(), g_frame_w, g_frame_h) ? "written" : "FAILED");
+        }
+    }
 }
 
 // Copy one slot's vertex range out of guest memory, rewriting each attribute's
@@ -5575,7 +5938,7 @@ void EndFrame(bool present) {
     if (report) {
         g_cmd->copyTextureRegion(
             plume::RenderTextureCopyLocation::PlacedFootprint(g_readback.get(), kRenderTargetFormat,
-                                                              g_frame_w, g_frame_h, 1, g_frame_w),
+                                                              g_frame_w, g_frame_h, 1, g_readback_row),
             plume::RenderTextureCopyLocation::Subresource(g_color_target.get()));
     }
     g_cmd->end();
@@ -5673,6 +6036,17 @@ void EndFrame(bool present) {
         REXLOG_WARN("plume: frame readback map failed");
         return;
     }
+    // Everything below reads tight rows. A frame that is not a multiple of 64
+    // pixels across was copied with a padded row (g_readback_row): close it up.
+    if (g_readback_row != g_frame_w) {
+        static std::vector<uint8_t> tight;
+        tight.resize(size_t(g_frame_w) * g_frame_h * 4);
+        for (uint32_t y = 0; y < g_frame_h; ++y) {
+            std::memcpy(tight.data() + size_t(y) * g_frame_w * 4,
+                        pixels + size_t(y) * g_readback_row * 4, size_t(g_frame_w) * 4);
+        }
+        pixels = tight.data();
+    }
 
     // The resolve path wants this frame's pixels CPU-side, to hand back to the
     // guest. Grabbed here because the readback is already mapped.
@@ -5747,7 +6121,7 @@ void EndFrame(bool present) {
     // render thread every kReportInterval frames for as long as the game does,
     // and at 3840x2160 a scan of every pixel is nine times the work for a count
     // that answers the same question. `step` is the internal resolution scale.
-    const uint32_t step = g_frame_h / kBaseFrameH;   // by height: a widened frame is not a multiple of 1280 across
+    const uint32_t step = std::max(1u, g_frame_h / kBaseFrameH);   // by height: a widened frame is not a multiple of 1280 across
     uint32_t touched = 0, coloured = 0, sample = 0;
     for (uint32_t y = 0; y < g_frame_h; y += step) {
         const uint8_t* row = pixels + size_t(y) * g_frame_w * 4;
@@ -5769,7 +6143,7 @@ void EndFrame(bool present) {
                 "pipeline so far), {} buffers; "
                 "{} of {} pixels touched, {} with colour, first {:08X}{}",
                 g_frame_index, g_frame_draws, g_frame_skipped, g_draws_nopipe, buffers,
-                touched, (g_frame_w / step) * kBaseFrameH, coloured, sample,
+                touched, (g_frame_w / step) * (g_frame_h / step), coloured, sample,
                 // What THIS EndFrame did, not what the swapchain is capable of.
                 // Half of them close a frame mid-guest-frame and do not present,
                 // and a label that said "presented" on those would be the kind
@@ -6881,8 +7255,10 @@ void OnResolve(uint32_t dest_texture_ea, const uint8_t* base) {
         std::vector<uint32_t> sx;    // x -> source column
     };
     static ScatterMap map;
+    static uint32_t map_frame_w = 0;
     if (map.pitch != pitch_texels || map.w != t.width || map.h != t.height ||
-        map.needed != needed || map.tiled != t.tiled) {
+        map.needed != needed || map.tiled != t.tiled || map_frame_w != g_frame_w) {
+        map_frame_w = g_frame_w;
         static uint32_t rebuilds = 0;
         ++rebuilds;
         map.pitch = pitch_texels;
@@ -7209,6 +7585,9 @@ void OnFrameEnd() {
         // not: present the target as it stands.
         PresentTarget();
     }
+    // Between two guest frames: the one moment the frame target can change
+    // size (the window did, or the setting).
+    ResizeFrameTargetLocked();
 }
 
 void Dump(const char* reason) {
@@ -7411,6 +7790,7 @@ void Shutdown() {
     // are written into.
     g_mirror_views.clear();
     g_mirror_slots.clear();
+    g_mirror_swizzle.clear();
     g_resolve_mirror.reset();
     g_texture_set.reset();
     g_sampler_set.reset();
