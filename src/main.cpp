@@ -30,6 +30,9 @@
 #include <rex/ui/flags.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/keybinds.h>
+#include <rex/system/achievement_manager.h>
+#include <rex/ui/overlay/achievement_toast.h>
+#include <rex/ui/overlay/achievements_overlay.h>
 #include <rex/ui/overlay/settings_overlay.h>
 #include <imgui.h>
 // For the overlay-scale workaround in the pre-draw hook: walking the ImGui
@@ -65,6 +68,8 @@ bool Enabled();
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <vector>
 #include <optional>
@@ -378,6 +383,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# window on a Steam Deck's 1280x800 screen). Can also be changed in the F4\n"
         << "# settings, at once.\n"
         << "settings_text_size = normal\n"
+        << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
+        << "# ten seconds when the game starts.\n"
+        << "startup_hint = true\n"
         << "letterbox = true\n"
         << "safe_area_x = 100\n"
         << "safe_area_y = 100\n"
@@ -703,6 +711,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("display.fullscreen"); it != values.end()) {
         if (auto value = ParseBool(it->second)) SetCvarBool("fullscreen", *value);
     }
+    if (auto it = values.find("display.startup_hint"); it != values.end()) {
+        if (auto value = ParseBool(it->second)) SetCvarBool("show_startup_hints", *value);
+    }
     if (auto it = values.find("display.monitor"); it != values.end()) {
         if (auto value = ParseInt(it->second)) SetCvarInt("monitor", ClampInt(*value, 0, 16));
     }
@@ -911,6 +922,7 @@ constexpr IniBinding kIniBindings[] = {
     {"display", "resolution", "window_width", "window_height"},
     {"display", "game_resolution", "video_mode_width", "video_mode_height"},
     {"display", "fullscreen", "fullscreen", nullptr},
+    {"display", "startup_hint", "show_startup_hints", nullptr},
     {"display", "monitor", "monitor", nullptr},
     {"display", "vsync", "vsync", nullptr},
     {"display", "letterbox", "present_letterbox", nullptr},
@@ -1261,6 +1273,7 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "stick_response") return "Stick steering response";
     if (name == "stick_speed") return "Stick steering speed";
     if (name == "stick_log") return "Stick log";
+    if (name == "show_startup_hints") return "Key hints at start";
     if (name == "wheel_log") return "Wheel log";
     if (name == "monitor") return "Monitor";
     if (name == "wheel") return "Steering wheel";
@@ -1688,6 +1701,88 @@ ImFont* PickSettingsFont(float display_height) {
 // question (OnPostSetup). The title asks from its own threads, so the pointer
 // is cleared before the drawer goes.
 std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
+
+// The Achievements list under the native renderer (the game's own menu entry,
+// or F7). While it is up the game is told nothing is pressed, on every device:
+// only the list's own reading of the pads (t_achievements_poll, set around it
+// on whichever thread draws the overlay) gets through. The SDK does the same
+// for the list it shows under its own presenter.
+std::atomic<bool> g_achievements_open{false};
+thread_local bool t_achievements_poll = false;
+
+// The SDK's list, with a way to close it from outside (F7 a second time) and
+// in the settings' own font and text size (PickSettingsFont: readable on a
+// Steam Deck's screen too). The SDK's drawing multiplies whatever font size is
+// current by its own scale for the window height, which the settings' rule
+// already contains, so the size is pushed divided by that scale.
+class DtAchievementsList final : public rex::ui::AchievementsOverlayDialog {
+public:
+    using rex::ui::AchievementsOverlayDialog::AchievementsOverlayDialog;
+    void Dismiss() { Close(); }
+
+protected:
+    void OnDraw(ImGuiIO& io) override {
+        ImFont* font = PickSettingsFont(io.DisplaySize.y);
+        if (font == nullptr) {
+            rex::ui::AchievementsOverlayDialog::OnDraw(io);
+            return;
+        }
+        const float sdk_scale = std::clamp(io.DisplaySize.y / 720.0f, 1.0f, 2.5f);
+        ImGui::PushFont(font, font->LegacySize / sdk_scale);
+        rex::ui::AchievementsOverlayDialog::OnDraw(io);
+        ImGui::PopFont();
+    }
+};
+
+// The line of keys shown over the first pictures of a run (ShowStartupHint):
+// the SDK's start-up toast (top centre, fades in and out, takes no input, owns
+// itself), in the settings' font.
+class DtStartupHint final : public rex::ui::ImGuiDialog {
+public:
+    static void Show(rex::ui::ImGuiDrawer* drawer, std::string text) {
+        new DtStartupHint(drawer, std::move(text));
+    }
+
+protected:
+    void OnDraw(ImGuiIO& io) override {
+        constexpr float kSeconds = 10.0f, kFadeIn = 0.3f, kFadeOut = 1.0f;
+        // From the first picture it is drawn on, so a slow start does not eat it.
+        if (start_ < 0.0) start_ = ImGui::GetTime();
+        const float elapsed = float(ImGui::GetTime() - start_);
+        if (elapsed >= kSeconds) {
+            Close();
+            return;
+        }
+        float alpha = 1.0f;
+        if (elapsed < kFadeIn) {
+            alpha = elapsed / kFadeIn;
+        } else if (elapsed > kSeconds - kFadeOut) {
+            alpha = (kSeconds - elapsed) / kFadeOut;
+        }
+        ImFont* font = PickSettingsFont(io.DisplaySize.y);
+        if (font != nullptr) ImGui::PushFont(font, font->LegacySize);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.022f),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.65f * alpha);
+        constexpr ImGuiWindowFlags kFlags =
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+            ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("##dt_startup_hint", nullptr, kFlags)) {
+            ImGui::TextUnformatted(text_.c_str());
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+        if (font != nullptr) ImGui::PopFont();
+    }
+
+private:
+    DtStartupHint(rex::ui::ImGuiDrawer* drawer, std::string text)
+        : ImGuiDialog(drawer), text_(std::move(text)) {}
+    std::string text_;
+    double start_ = -1.0;
+};
 
 // ── The settings' steering-wheel section ─────────────────────────────────────
 // F4 > Input > Steering wheel: which axis is the steering, the accelerator and
@@ -2687,6 +2782,12 @@ public:
         dt_plume::SetImGuiDrawer(nullptr);
         g_pad_claim_drawer.store(nullptr);
         rex::ui::UnregisterBind("bind_settings");
+        rex::ui::UnregisterBind("bind_achievements");
+        // A list still open owns itself; nothing draws it any more, so it goes
+        // here, before the drawer it is registered with (a member).
+        delete achievements_list_;
+        achievements_list_ = nullptr;
+        g_achievements_open.store(false);
     }
 
 protected:
@@ -3337,8 +3438,45 @@ protected:
                         const rex::ui::ImGuiDrawer* drawer = g_pad_claim_drawer.load();
                         return drawer != nullptr && drawer->HasGamepadNavigation();
                     });
+                    // The Achievements list takes every device, keyboard and
+                    // wheel included (see g_achievements_open).
+                    input->SetActiveCallback([] {
+                        return !g_achievements_open.load(std::memory_order_acquire) ||
+                               t_achievements_poll;
+                    });
+                }
+                // ── Achievements ─────────────────────────────────────────
+                // The SDK keeps the achievements (the list from the player's
+                // own game files, the unlocks in <user data>/achievements) and
+                // has the list and the "unlocked" toast, but wires them to a
+                // drawer of its own, which the native renderer does not have.
+                // So the game's Achievements entry (XamShowAchievementsUI) found
+                // "no host UI registered", answered success and never sent the
+                // "closed" notice: the Main Menu froze, which is why this port
+                // had a stand-in for the call from August 2026. Here the same
+                // SDK dialogs are put on this port's overlay. The game asks on
+                // its own thread; the list is made by the pre-draw hook, like
+                // every dialog of this overlay (UpdateAchievementsUi).
+                if (rex::system::KernelState* kernel = rt->kernel_state()) {
+                    kernel->set_show_achievements_ui(
+                        [this](uint32_t, std::function<void()> on_closed) {
+                            std::lock_guard<std::mutex> lock(achievements_mutex_);
+                            if (achievements_asked_ || g_achievements_open.load()) {
+                                return false;   // already up: the SDK reports it closed
+                            }
+                            achievements_asked_ = true;
+                            achievements_on_closed_ = std::move(on_closed);
+                            // From this moment, not from the next present: the
+                            // press that chose the menu entry is still held.
+                            g_achievements_open.store(true, std::memory_order_release);
+                            REXLOG_WARN("achievements: the game asked for the list");
+                            return true;
+                        });
                 }
             }
+            rex::ui::RegisterBind("bind_achievements", "F7", "Toggle achievements overlay", [this] {
+                achievements_key_requests_.fetch_add(1);
+            });
             // The chord is read by PollPadChord, from this overlay's pre-draw hook.
             ReserveSettingsChord();
             chord_polled_ = true;
@@ -3346,6 +3484,8 @@ protected:
             dt_plume::SetOverlayPreDraw([this] {
                 dt_stick::RefreshSettings();     // a change on the settings screen, at once
                 wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
+                ShowStartupHint();
+                UpdateAchievementsUi();
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
                 // the window really went into or out of fullscreen in this run.
@@ -3701,6 +3841,165 @@ protected:
         }
     }
 
+    // The keys worth knowing, shown for ten seconds over the first pictures of a
+    // run. The SDK shows such a line under its own presenter only (the sibling
+    // ports get it there); under the native renderer this is it. Off with
+    // [Display] startup_hint = false. From the pre-draw hook.
+    void ShowStartupHint() {
+        if (startup_hint_done_ || overlay_imgui_ == nullptr) return;
+        startup_hint_done_ = true;
+        if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
+            return;
+        }
+        std::string text;
+        const auto add = [&text](const char* bind, const char* also, const char* what) {
+            const std::string key = rex::cvar::GetFlagInfo(bind) != nullptr
+                                        ? rex::cvar::GetFlagByName(bind)
+                                        : std::string();
+            std::string keys = key;
+            if (also != nullptr) keys += keys.empty() ? also : std::string(" or ") + also;
+            if (keys.empty()) return;
+            if (!text.empty()) text += "  |  ";
+            text += keys + " - " + what;
+        };
+        add("bind_settings", "Start+Select", "Settings");
+        add("bind_fullscreen", nullptr, "Fullscreen");
+        add("bind_achievements", nullptr, "Achievements");
+        DtStartupHint::Show(overlay_imgui_.get(), std::move(text));
+    }
+
+    // Achievements on this port's overlay (see "Achievements" in OnPostSetup):
+    // the "unlocked" toast, and the list when the game's menu entry or F7 asked
+    // for it. From the pre-draw hook, so the dialog list only changes there.
+    void UpdateAchievementsUi() {
+        rex::Runtime* rt = runtime();
+        rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
+        if (kernel == nullptr || overlay_imgui_ == nullptr || overlay_immediate_ == nullptr) return;
+
+        if (!achievements_toast_) {
+            achievements_toast_ = std::make_shared<rex::ui::AchievementToastDialog>(
+                overlay_imgui_.get(), overlay_immediate_.get(), rt);
+            std::weak_ptr<rex::ui::AchievementToastDialog> toast = achievements_toast_;
+            kernel->achievements().RegisterNotificationCallback(
+                [toast](const rex::system::AchievementEvent& event) {
+                    if (auto dialog = toast.lock()) dialog->Push(event);
+                });
+        }
+
+        // DT_ACH_TOAST_TEST=<seconds>: show the "unlocked" toast for the first
+        // achievement of the list that many seconds after the first picture, to look at
+        // it. Nothing is unlocked or saved.
+        if (!toast_test_done_) {
+            static const auto first = std::chrono::steady_clock::now();
+            static const double at = [] {
+                const char* v = std::getenv("DT_ACH_TOAST_TEST");
+                return v != nullptr && *v != 0 ? std::atof(v) : 0.0;
+            }();
+            if (at <= 0.0) {
+                toast_test_done_ = true;
+            } else if (std::chrono::duration<double>(std::chrono::steady_clock::now() - first)
+                           .count() >= at) {
+                toast_test_done_ = true;
+                const auto all = kernel->achievements().ListAchievements();
+                if (!all.empty()) {
+                    rex::system::AchievementEvent event;
+                    event.achievement = all.front();
+                    achievements_toast_->Push(event);
+                    REXLOG_WARN("achievements: DT_ACH_TOAST_TEST -- showing the toast for one of {} "
+                                "achievements (nothing unlocked)", all.size());
+                }
+            }
+        }
+
+        // DT_ACH_KEY_SCRIPT="60 74": the achievements key (F7) as if pressed that
+        // many seconds after the first picture, for runs that may not send keys.
+        {
+            static const auto first = std::chrono::steady_clock::now();
+            static std::vector<double> times = [] {
+                std::vector<double> out;
+                if (const char* v = std::getenv("DT_ACH_KEY_SCRIPT")) {
+                    char* end = nullptr;
+                    for (const char* at = v; *at != 0; at = end) {
+                        const double t = std::strtod(at, &end);
+                        if (end == at) break;
+                        out.push_back(t);
+                    }
+                }
+                return out;
+            }();
+            const double now =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - first).count();
+            while (!times.empty() && now >= times.front()) {
+                times.erase(times.begin());
+                achievements_key_requests_.fetch_add(1);
+                REXLOG_WARN("achievements: DT_ACH_KEY_SCRIPT -- the key at {:.1f} s", now);
+            }
+        }
+
+        const bool key = (achievements_key_requests_.exchange(0) & 1) != 0;
+        if (achievements_list_ != nullptr) {
+            // F7 again: the list closes itself after this picture and tells
+            // the game, as when B is pressed.
+            if (key) achievements_list_->Dismiss();
+            return;
+        }
+        bool asked;
+        {
+            std::lock_guard<std::mutex> lock(achievements_mutex_);
+            asked = achievements_asked_;
+        }
+        if (!asked && !key) return;
+
+        g_achievements_open.store(true, std::memory_order_release);
+        auto* list = new DtAchievementsList(overlay_imgui_.get(), overlay_immediate_.get(), rt,
+                                            &kernel->achievements());
+        list->EnableSystemUiMode(
+            [this](uint16_t* buttons, int16_t* thumb_ly) {
+                rex::Runtime* runtime_now = runtime();
+                auto* input = runtime_now != nullptr
+                                  ? static_cast<rex::input::InputSystem*>(runtime_now->input_system())
+                                  : nullptr;
+                if (input == nullptr) return false;
+                // Any pad may drive the list, as any pad could have opened it.
+                bool any = false;
+                uint16_t all_buttons = 0;
+                int16_t strongest = 0;
+                t_achievements_poll = true;
+                for (uint32_t user = 0; user < 4; ++user) {
+                    rex::input::X_INPUT_STATE state = {};
+                    // The raw read: what is held, without the Start+Back
+                    // hold-back, which belongs to what the game is told (a
+                    // second reader would make it replay Start to the game
+                    // after the list closed, and the game opened it again).
+                    if (input->GetRawState(user, &state) != 0) continue;
+                    any = true;
+                    all_buttons |= static_cast<uint16_t>(state.gamepad.buttons);
+                    const int16_t ly = static_cast<int16_t>(state.gamepad.thumb_ly);
+                    if (std::abs(int(ly)) > std::abs(int(strongest))) strongest = ly;
+                }
+                t_achievements_poll = false;
+                *buttons = all_buttons;
+                *thumb_ly = strongest;
+                return any;
+            },
+            [this] {
+                std::function<void()> on_closed;
+                {
+                    std::lock_guard<std::mutex> lock(achievements_mutex_);
+                    on_closed = std::move(achievements_on_closed_);
+                    achievements_on_closed_ = nullptr;
+                    achievements_asked_ = false;
+                }
+                achievements_list_ = nullptr;
+                g_achievements_open.store(false, std::memory_order_release);
+                REXLOG_WARN("achievements: the list closed{}",
+                            on_closed ? "; the game is told" : "");
+                if (on_closed) on_closed();
+            });
+        achievements_list_ = list;
+        REXLOG_WARN("achievements: the list opened ({})", asked ? "the game's menu" : "F7");
+    }
+
     // The app-owned overlay stack of the native renderer (see "The overlay" in
     // OnPostSetup): its own ImGuiDrawer on the renderer's ImmediateDrawer. Made
     // once, by whichever needs it first: the set-up window or the game's start.
@@ -3820,6 +4119,17 @@ private:
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
     std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
     std::atomic<int> overlay_toggle_requests_{0};
+    // Achievements (UpdateAchievementsUi). The list owns itself while it is up
+    // and is only touched from the pre-draw hook; what the game asked for is
+    // handed over under the mutex.
+    std::shared_ptr<rex::ui::AchievementToastDialog> achievements_toast_;
+    DtAchievementsList* achievements_list_ = nullptr;
+    std::mutex achievements_mutex_;
+    bool achievements_asked_ = false;
+    std::function<void()> achievements_on_closed_;
+    std::atomic<int> achievements_key_requests_{0};
+    bool startup_hint_done_ = false;
+    bool toast_test_done_ = false;
     // PollPadChord's state. Only touched from the overlay's pre-draw hook,
     // which more than one thread runs over a session but never two at once
     // (the same assumption the dialog list above rests on).

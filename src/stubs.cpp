@@ -44,8 +44,8 @@
 // A stub reporting success without doing the job is worse than one that fails,
 // because failure is something the title knows how to handle.
 //
-// The SDK implements MessageBox, Keyboard and DeviceSelector only -- none of
-// these -- but it has the shape, in xeXamDispatchDialog: broadcast XN_SYS_UI =
+// The SDK implements MessageBox, Keyboard, DeviceSelector and (since November
+// 2026) the Achievements list -- none of the others -- but it has the shape, in xeXamDispatchDialog: broadcast XN_SYS_UI =
 // true, run the dialog, delay, broadcast false. With no dialog to show, this is
 // that sequence with the middle removed: the blade opens and closes at once.
 namespace {
@@ -72,7 +72,10 @@ void DtBladeOpenClose(const char* name, std::atomic<uint32_t>& calls) {
         ctx.r3.u64 = 0;                           \
     }
 
-DT_STUB_BLADE(__imp__XamShowAchievementsUI)   // user-confirmed: froze the main menu
+// XamShowAchievementsUI had a stand-in here from August 2026 (it froze the Main
+// Menu then). It is the SDK's own now: the game's Achievements entry opens the
+// SDK's list, read from the player's own game files, and the SDK sends the
+// "closed" notice when the list is dismissed (xam_ui.cpp).
 DT_STUB_BLADE(__imp__XamShowGamerCardUI)
 DT_STUB_BLADE(__imp__XamShowMarketplaceUI)
 DT_STUB_BLADE(__imp__XamShowFriendsUI)

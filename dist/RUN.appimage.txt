@@ -15,7 +15,7 @@ THE FILE AND ITS FOLDER
   folder named daytona-data beside it, made on the first start:
       daytona-data/game/         your game, unpacked
       daytona-data/daytona.ini   settings
-      daytona-data/saves/        records and saved settings
+      daytona-data/saves/        records, unlocked achievements, saved settings
       daytona-data/logs/         a log of every run (the newest 20 are kept)
   Keep the AppImage and that folder together, on the internal drive or an SD
   card. A new version is a new AppImage in the same place; the folder stays.
@@ -98,7 +98,11 @@ SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
-  pad, hold Start+Select for 3 seconds to quit. Below it, "Check for updates"
+  pad, hold Start+Select for 3 seconds to quit. The Main Menu's Achievements
+  entry (or F7) lists the game's achievements with the ones you have
+  unlocked; B closes it. A line at the top names these keys for ten seconds
+  after the start (startup_hint = false under [Display] turns it off). Below
+  the "Quit game" button, "Check for updates"
   asks GitHub once whether a newer release exists (only when you press it;
   the game keeps running). When there is one, it shows the release page's
   address and "Open release page" opens it in your browser (none comes up in

@@ -41,6 +41,9 @@ and a new install starts at the Deck's 1280x800 with a 16:10 picture and no bars
 
 Press **F4** in the game (or Start+Select on a pad) for the settings overlay,
 or edit `daytona.ini` beside the executable; each key has a comment there.
+**F11** is fullscreen and **F7** lists the achievements (so does the Main Menu's
+Achievements entry). A line at the top names these keys for ten seconds after
+the start.
 
 | Section | What is in it |
 |---------|---------------|

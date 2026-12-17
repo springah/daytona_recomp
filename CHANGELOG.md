@@ -8,7 +8,35 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-Four small gaps closed. Not built or run on a Mac.
+Achievements, the start-up line of keys, and small gaps closed. Not built or run on a Mac.
+
+- **The Achievements entry of the Main Menu works.** It opened and closed at once since August: the SDK
+  keeps the achievements (the list read from the player's own game files, the unlocks in an
+  `achievements` folder beside the saves) and has a list and an "unlocked" notice, but shows them through
+  a drawer of its own, which the native renderer does not have; the game's call found no screen, and a
+  stand-in in the port answered it. The same SDK screens are now put on the port's own overlay
+  (`src/main.cpp`, "Achievements"): the menu entry opens the list (12 achievements, icons and text from
+  the game files, the unlocked ones marked), D-pad or stick scrolls, B / A / Start / Back / Esc closes it
+  and the menu carries on. While it is up the game is told nothing is pressed, on pad, keyboard and wheel.
+  **F7** opens the same list anywhere and closes it. An unlock shows the SDK's notice at the bottom right.
+  The list is drawn in the settings' font and text size.
+- **One thing found on the way:** the list read the pads through the game's own path, where a lone Start
+  is held back for the Start+Select chord and then replayed; closing the list with Start made the game
+  open it again 70 ms later. The list now reads the pads raw.
+- **The line of keys at the start is back** ("F4 or Start+Select - Settings | F11 - Fullscreen | F7 -
+  Achievements", ten seconds at the top of the first pictures). The SDK shows such a line under its own
+  presenter only, so it went away when the native renderer became the default. `startup_hint = false`
+  under `[Display]` (or "Key hints at start" in the F4 settings) turns it off. The shipped `daytona.ini`
+  has the key (149 lines).
+- **Records.** Nothing changed, but it is now written down: the game keeps its Ranking tables, with the
+  name entered after a ranked finish, in its own save, and they are there at the next start.
+- **Checked, on Windows, by scripted pad and screenshots:** the list from the menu at 1280x720, scrolled,
+  closed with B, the menu moving again; opened again and closed with Start (no second opening); the list
+  by the F7 path at 1280x800 over the title screen, closed with Start without the game starting, and
+  opened and closed by the key; the notice for one achievement (test switch `DT_ACH_TOAST_TEST`, nothing
+  unlocked); the line of keys shown, and absent with `--show_startup_hints=false`; a race, 0 errors.
+  **Not checked:** earning an achievement in play; the real F7 key (the test switch
+  `DT_ACH_KEY_SCRIPT` stands in for it); a real pad or wheel on the list; the Steam Deck.
 
 - **Assign no longer takes a pedal that was held down as it started.** Such a pedal looks, when it is let
   go, exactly like one being pressed the other way, and the setting came out upside down. A pedal axis that
