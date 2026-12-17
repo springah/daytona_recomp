@@ -16,8 +16,10 @@ line of keys, and small gaps closed. Not built or run on a Mac.
 - **The sound was compared, not listened to.** After the audio thread's change the game's sound output
   was recorded through the same autopilot run with the build before the change and the build after it
   (WSL, PulseAudio's monitor of the output): the same four pauses between screens, and fewer short
-  dropouts with the new build (24 against 49; 6 against 30 in the race). Nobody has listened to it on a
-  Steam Deck.
+  dropouts with the new build (24 against 49; 6 against 30 in the race). The same on a Steam Deck
+  through Steam (its own sound output, recorded with `pw-record`): the same level and share of silence,
+  and no gap in the race with either build. Measured, not listened to. The release's own AppImage also
+  ran a race on the Deck before it was published: 0 errors, 97 % of one core.
 
 - **The game uses about a third of the processor time it did on a Steam Deck**, and under two thirds
   on Windows. Measured in the same autopilot race, 1280x800 at 90 pictures a second on the Deck: the sum of
