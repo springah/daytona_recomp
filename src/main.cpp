@@ -185,13 +185,112 @@ int32_t ClampInt(int32_t value, int32_t min, int32_t max) {
     return std::clamp(value, min, max);
 }
 
-std::filesystem::path ResolveIniPath(const std::filesystem::path& exe_dir,
-                                     std::string_view value) {
-    std::filesystem::path path = Trim(value);
-    if (path.empty()) {
+// What LoadDaytonaIni has to say about the file (a value it could not read, a
+// folder taken the old way). The log is not open yet when the file is read, so
+// the lines wait here: OnPreSetup writes them to the log, and the line of keys
+// at start says how many there are.
+std::vector<std::string> g_ini_warnings;
+// Said in the log only: nothing the player has to put right.
+std::vector<std::string> g_ini_notes;
+
+void NoteBadIniValue(std::string_view key, std::string_view value, std::string_view wanted) {
+    const size_t dot = key.find('.');
+    const std::string section = dot == std::string_view::npos ? std::string() : std::string(key.substr(0, dot));
+    const std::string name(dot == std::string_view::npos ? key : key.substr(dot + 1));
+    g_ini_warnings.push_back((section.empty() ? std::string() : "[" + section + "] ") + name + " = " +
+                             Trim(value) + " is not understood (" + std::string(wanted) +
+                             "); the line is ignored");
+}
+
+bool IsValidUtf8(std::string_view text) {
+    size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        size_t extra = 0;
+        if (c < 0x80) extra = 0;
+        else if (c >= 0xC2 && c <= 0xDF) extra = 1;
+        else if (c >= 0xE0 && c <= 0xEF) extra = 2;
+        else if (c >= 0xF0 && c <= 0xF4) extra = 3;
+        else return false;
+        if (extra > 0 && i + extra >= text.size()) return false;
+        for (size_t k = 1; k <= extra; ++k) {
+            if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) return false;
+        }
+        i += extra + 1;
+    }
+    return true;
+}
+
+#ifdef _WIN32
+// (Declared here rather than through windows.h, which this file does not include.)
+extern "C" __declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int, unsigned long,
+                                                                   const char*, int, wchar_t*, int);
+extern "C" __declspec(dllimport) int __stdcall GetLocaleInfoW(unsigned long, unsigned long, wchar_t*,
+                                                              int);
+
+// The text as the system's own (non-UTF-8) code page reads it; empty when that fails.
+std::filesystem::path PathFromSystemCodePage(const std::string& text) {
+    constexpr unsigned long kLocaleSystemDefault = 0x0800;
+    constexpr unsigned long kDefaultAnsiCodePage = 0x1004 | 0x20000000;   // ... | LOCALE_RETURN_NUMBER
+    unsigned int code_page = 0;
+    if (GetLocaleInfoW(kLocaleSystemDefault, kDefaultAnsiCodePage, reinterpret_cast<wchar_t*>(&code_page),
+                       int(sizeof(code_page) / sizeof(wchar_t))) == 0 ||
+        code_page == 0 || code_page == 65001) {
         return {};
     }
-    return path.is_absolute() ? path : exe_dir / path;
+    const int count = MultiByteToWideChar(code_page, 0, text.data(), int(text.size()), nullptr, 0);
+    if (count <= 0) return {};
+    std::wstring wide(size_t(count), L'\0');
+    if (MultiByteToWideChar(code_page, 0, text.data(), int(text.size()), wide.data(), count) != count) {
+        return {};
+    }
+    return std::filesystem::path(wide);
+}
+#endif
+
+// A folder typed in daytona.ini ([Storage] cache_path, user_data_path). The
+// file is UTF-8. Until 2026-12-17 Windows builds took the text in the system's
+// own code page instead, so a folder with a letter outside ASCII was made under
+// a garbled name, or under the right one if the file had been saved in that code
+// page. Such a folder holds the player's saves: when the UTF-8 reading names no
+// folder and the old reading names one that exists, the old one is used.
+std::filesystem::path ResolveIniPath(const std::filesystem::path& exe_dir, std::string_view key,
+                                     std::string_view value) {
+    const std::string text = Trim(value);
+    if (text.empty()) {
+        return {};
+    }
+    const auto resolved = [&exe_dir](const std::filesystem::path& path) {
+        return path.is_absolute() ? path : exe_dir / path;
+    };
+    std::filesystem::path path;
+#ifdef _WIN32
+    if (IsValidUtf8(text)) {
+        try {
+            path = rex::to_path(text);
+        } catch (...) {
+            path.clear();
+        }
+    }
+    const bool ascii = std::all_of(text.begin(), text.end(),
+                                   [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+    std::error_code ec;
+    if (!ascii && (path.empty() || !std::filesystem::exists(resolved(path), ec))) {
+        if (const std::filesystem::path old = PathFromSystemCodePage(text);
+            !old.empty() && (path.empty() || std::filesystem::exists(resolved(old), ec))) {
+            g_ini_notes.push_back("[storage] " + std::string(key) + " is read in the system's code "
+                                  "page, as before: " + rex::path_to_utf8(resolved(old)));
+            return resolved(old);
+        }
+    }
+#else
+    path = text;   // the bytes as they are, which is what a name is there
+#endif
+    if (path.empty()) {
+        NoteBadIniValue("storage." + std::string(key), text, "a folder, in UTF-8");
+        return {};
+    }
+    return resolved(path);
 }
 
 // [Storage] game_path from daytona.ini: the folder the game is played from when the set-up window
@@ -202,6 +301,56 @@ std::filesystem::path g_ini_game_path;
 std::filesystem::path g_missing_game_path;
 enum class RootSource { kDefault, kExplicit, kIni };
 RootSource g_root_source = RootSource::kDefault;
+
+// Replaces a text file in one step. The lines go to "<name>.tmp" beside it, and only a file that
+// was written in full takes the name: until 2026-12-17 daytona.ini was emptied and rewritten in
+// place with no check, so a full disk or a kill in the middle left an empty file (every setting
+// gone), and a folder that cannot be written lost the settings without a word. False with the
+// reason in `why`; the file that was there is untouched then.
+bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::string>& lines, bool crlf,
+                     std::string* why) {
+    const auto fail = [why](std::string text) {
+        if (why != nullptr) *why = std::move(text);
+        return false;
+    };
+    std::error_code ec;
+    std::filesystem::path target = path;
+    // A link stays a link: the file it points at is the one replaced.
+    if (std::filesystem::is_symlink(target, ec)) {
+        if (auto real = std::filesystem::weakly_canonical(target, ec); !ec && !real.empty()) {
+            target = std::move(real);
+        }
+    }
+    // A file marked read-only stays as it is (a rename would replace it on Linux).
+    if (std::filesystem::exists(target, ec)) {
+        std::ofstream probe(target, std::ios::binary | std::ios::app);
+        if (!probe) return fail("the file cannot be written (is it read-only?)");
+    }
+    std::filesystem::path tmp = target;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return fail("its folder cannot be written");
+        for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
+        out.flush();
+        if (!out) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return fail("the write failed (is the disk full?)");
+        }
+    }
+    // The new file is as readable and writable as the one it replaces.
+    if (const auto status = std::filesystem::status(target, ec); !ec && std::filesystem::exists(status)) {
+        std::filesystem::permissions(tmp, status.permissions(), ec);
+    }
+    std::filesystem::rename(tmp, target, ec);
+    if (ec) {
+        std::string reason = ec.message();
+        std::filesystem::remove(tmp, ec);
+        return fail("the new file could not take its place (" + reason + ")");
+    }
+    return true;
+}
 
 // Sets (or adds) one key of a [Section] of the ini and keeps every other line as it was. An empty
 // value writes "key =". False when the file could not be written.
@@ -251,10 +400,7 @@ bool SetIniSectionValue(const std::filesystem::path& ini_path, const std::string
         lines.push_back("[" + section + "]");
         lines.push_back(wanted);
     }
-    std::ofstream out(ini_path, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
-    return bool(out.flush());
+    return ReplaceTextFile(ini_path, lines, crlf, nullptr);
 }
 
 // What goes after "game_path =": relative to the ini's folder when the game sits under it, else
@@ -317,6 +463,25 @@ struct NativeIniSettings {
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
 
+// A Steam Deck: Steam sets SteamDeck=1 for what it starts there.
+bool OnSteamDeck() {
+    const char* deck = std::getenv("SteamDeck");
+    return deck != nullptr && deck[0] == '1';
+}
+
+// These settings as a NEW daytona.ini has them (WriteDefaultIni), which is what
+// "Reset all to defaults" goes back to: on a Steam Deck a picture of the screen's
+// own shape at the screen's own rate. (A file that lacks a key still reads as
+// NativeIniSettings{}: an older file is the player's, and meant 16:9 at 60.)
+NativeIniSettings NewFileNativeSettings() {
+    NativeIniSettings fresh;
+    if (OnSteamDeck()) {
+        fresh.aspect = "auto";
+        fresh.rate = "display";
+    }
+    return fresh;
+}
+
 // [Display] settings_text_size as the file or a test switch spells it -> one of
 // the three names; anything else is normal.
 std::string SettingsTextSizeName(std::string_view text) {
@@ -351,8 +516,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
     // large again and shrunk), a picture of the screen's own shape, and the
     // screen's 90 pictures a second. Only in a NEW file: one that exists is
     // the player's.
-    const char* deck_env = std::getenv("SteamDeck");
-    const bool deck = deck_env != nullptr && deck_env[0] == '1';
+    const bool deck = OnSteamDeck();
     const char* const resolution_line = deck ? "resolution = 1280x800\n" : "resolution = 1920x1080\n";
     const char* const refresh_line = deck ? "refresh_rate = display\n" : "refresh_rate = 60\n";
     const char* const aspect_line = deck ? "aspect_ratio = auto\n" : "aspect_ratio = 16:9\n";
@@ -687,6 +851,31 @@ void SetKeyboardDefaults() {
     }
 }
 
+// "Reset all to defaults" goes back to each setting's default, and for these the
+// SDK's own default is not what a new daytona.ini has (WriteDefaultIni): a reset
+// followed by "Save to config" wrote fullscreen = true, a 90 % safe area and
+// log_level = info into the file (found 2026-12-17, with the Steam Deck's reset).
+// The defaults are made the new file's, so a reset is a new file's settings.
+// (SetDefault also moves a setting that sits at the old default, so these only
+// come from the command line when they differ from it; a key in daytona.ini wins
+// over both, and every file the port has written has these keys.)
+void SetNewFileDefaults() {
+    static constexpr std::pair<const char*, const char*> kDefaults[] = {
+        {"fullscreen", "false"},
+        {"present_safe_area_x", "100"},
+        {"present_safe_area_y", "100"},
+        {"log_level", "warn"},
+        {"log_max_files", "5"},
+    };
+    for (const auto& [name, value] : kDefaults) rex::cvar::SetDefault(name, value);
+    // The window: 1920x1080 in a new file (the SDK's default is 1280x720). A Steam
+    // Deck's window is its screen, as in a new file there: 1280x800, not a
+    // 1920x1080 window drawn half as large again and shrunk.
+    const bool deck = OnSteamDeck();
+    rex::cvar::SetDefault("window_width", deck ? "1280" : "1920");
+    rex::cvar::SetDefault("window_height", deck ? "800" : "1080");
+}
+
 DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
                                   rex::PathConfig& paths) {
     const std::filesystem::path ini_path = exe_dir / "daytona.ini";
@@ -695,12 +884,55 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
 
     DaytonaIniSettings settings;
 
-    auto set_resolution = [&](std::string_view key, std::string_view width_cvar,
+    // A key's value as a yes / no, a whole number or a number. Nothing when the
+    // key is absent or empty; a value that does not read as one is noted
+    // (g_ini_warnings: until 2026-12-17 such a line was dropped without a word,
+    // so `force_feedback_strength = 300%` quietly meant the default) and the
+    // setting keeps its default.
+    const auto ini_value = [&values](const char* key) -> const std::string* {
+        const auto it = values.find(key);
+        return it == values.end() || Trim(it->second).empty() ? nullptr : &it->second;
+    };
+    const auto ini_bool = [&ini_value](const char* key) -> std::optional<bool> {
+        const std::string* text = ini_value(key);
+        if (text == nullptr) return std::nullopt;
+        const auto value = ParseBool(*text);
+        if (!value) NoteBadIniValue(key, *text, "true or false");
+        return value;
+    };
+    const auto ini_int = [&ini_value](const char* key) -> std::optional<int32_t> {
+        const std::string* text = ini_value(key);
+        if (text == nullptr) return std::nullopt;
+        const auto value = ParseInt(*text);
+        if (!value) NoteBadIniValue(key, *text, "a whole number, nothing after it");
+        return value;
+    };
+    const auto ini_double = [&ini_value](const char* key) -> std::optional<double> {
+        const std::string* text = ini_value(key);
+        if (text == nullptr) return std::nullopt;
+        const auto value = ParseDouble(*text);
+        if (!value) NoteBadIniValue(key, *text, "a number");
+        return value;
+    };
+    // A key whose value is one of a setting's own words (the upscaler, the log
+    // level): noted when the setting exists in this run and refuses it.
+    const auto ini_word = [&ini_value](const char* key, const char* cvar, bool lower) {
+        const std::string* text = ini_value(key);
+        if (text == nullptr) return;
+        const std::string word = lower ? Lower(Trim(*text)) : Trim(*text);
+        if (!rex::cvar::SetFlagByName(cvar, word) && rex::cvar::GetFlagInfo(cvar) != nullptr) {
+            NoteBadIniValue(key, *text, "not one of this setting's values");
+        }
+    };
+
+    auto set_resolution = [&](const char* key, std::string_view width_cvar,
                               std::string_view height_cvar) {
-        if (auto it = values.find(std::string(key)); it != values.end()) {
-            if (auto resolution = ParseResolution(it->second)) {
+        if (const std::string* text = ini_value(key)) {
+            if (auto resolution = ParseResolution(*text)) {
                 SetCvarInt(width_cvar, ClampInt(resolution->first, 640, 8192));
                 SetCvarInt(height_cvar, ClampInt(resolution->second, 480, 8192));
+            } else {
+                NoteBadIniValue(key, *text, "a size as WIDTHxHEIGHT, 1920x1080 for one");
             }
         }
     };
@@ -708,20 +940,12 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     set_resolution("display.resolution", "window_width", "window_height");
     set_resolution("display.game_resolution", "video_mode_width", "video_mode_height");
 
-    if (auto it = values.find("display.fullscreen"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("fullscreen", *value);
-    }
-    if (auto it = values.find("display.startup_hint"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("show_startup_hints", *value);
-    }
-    if (auto it = values.find("display.monitor"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) SetCvarInt("monitor", ClampInt(*value, 0, 16));
-    }
-    if (auto it = values.find("display.vsync"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) {
-            SetGpuPluginCvar("vsync", it->second, "vsync", *value ? "true" : "false", *value);
-            dt_plume::SetVsync(*value);
-        }
+    if (auto value = ini_bool("display.fullscreen")) SetCvarBool("fullscreen", *value);
+    if (auto value = ini_bool("display.startup_hint")) SetCvarBool("show_startup_hints", *value);
+    if (auto value = ini_int("display.monitor")) SetCvarInt("monitor", ClampInt(*value, 0, 16));
+    if (auto value = ini_bool("display.vsync")) {
+        SetGpuPluginCvar("vsync", *value ? "true" : "false", "vsync", *value ? "true" : "false", *value);
+        dt_plume::SetVsync(*value);
     }
     // display.refresh_rate is the frame-rate mode's setting (dt_fps_blend.h): how many pictures a
     // second are DRAWN. It is deliberately not the guest's video mode (video_mode_refresh_rate):
@@ -733,18 +957,12 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         dt_fps_blend::Set(Trim(it->second));
         g_ini_at_start.rate = dt_fps_blend::Setting();
     }
-    if (auto it = values.find("display.letterbox"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("present_letterbox", *value);
+    if (auto value = ini_bool("display.letterbox")) SetCvarBool("present_letterbox", *value);
+    if (auto value = ini_int("display.safe_area_x")) {
+        SetCvarInt("present_safe_area_x", ClampInt(*value, 0, 100));
     }
-    if (auto it = values.find("display.safe_area_x"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("present_safe_area_x", ClampInt(*value, 0, 100));
-        }
-    }
-    if (auto it = values.find("display.safe_area_y"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("present_safe_area_y", ClampInt(*value, 0, 100));
-        }
+    if (auto value = ini_int("display.safe_area_y")) {
+        SetCvarInt("present_safe_area_y", ClampInt(*value, 0, 100));
     }
 
     // One key, both renderers. The native renderer takes it directly (it sizes
@@ -765,6 +983,8 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
                              std::to_string(scale), scale == 1);
             g_ini_at_start.scale = scale;
+        } else if (!text.empty()) {
+            NoteBadIniValue("graphics.internal_resolution_scale", text, "a whole number, or window");
         }
     }
     // The game's display mode and the frame target are sized from this once, at start.
@@ -796,56 +1016,30 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         SetGpuPluginCvar("anisotropic_filtering", it->second, "anisotropic_override",
                          std::to_string(level), level == -1);
     }
-    if (auto it = values.find("graphics.upscaler"); it != values.end()) {
-        SetCvar("present_effect", Lower(Trim(it->second)));
+    ini_word("graphics.upscaler", "present_effect", true);
+    if (auto value = ini_double("graphics.cas_sharpness")) {
+        SetCvarDouble("present_cas_additional_sharpness", std::clamp(*value, 0.0, 1.0));
     }
-    if (auto it = values.find("graphics.cas_sharpness"); it != values.end()) {
-        if (auto value = ParseDouble(it->second)) {
-            SetCvarDouble("present_cas_additional_sharpness", std::clamp(*value, 0.0, 1.0));
-        }
-    }
-    if (auto it = values.find("graphics.fsr_quality"); it != values.end()) {
-        SetCvar("present_fsr_quality_mode", Lower(Trim(it->second)));
-    }
-    if (auto it = values.find("graphics.dither"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("present_dither", *value);
-    }
+    ini_word("graphics.fsr_quality", "present_fsr_quality_mode", true);
+    if (auto value = ini_bool("graphics.dither")) SetCvarBool("present_dither", *value);
 
     // [Wheel]: the SDK's steering-wheel settings (thirdparty/rexglue-sdk,
     // src/input/sdl/sdl_wheel.cpp) under plain names.
-    if (auto it = values.find("wheel.enabled"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel", *value);
+    if (auto value = ini_bool("wheel.enabled")) SetCvarBool("wheel", *value);
+    if (auto value = ini_int("wheel.rotation")) SetCvarInt("wheel_rotation", ClampInt(*value, 90, 1440));
+    if (auto value = ini_bool("wheel.log")) SetCvarBool("wheel_log", *value);
+    if (auto value = ini_bool("wheel.force_feedback")) SetCvarBool("wheel_force_feedback", *value);
+    if (auto value = ini_int("wheel.force_feedback_strength")) {
+        SetCvarInt("wheel_force_feedback_strength", ClampInt(*value, 0, 400));
     }
-    if (auto it = values.find("wheel.rotation"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) SetCvarInt("wheel_rotation", ClampInt(*value, 90, 1440));
+    if (auto value = ini_bool("wheel.force_feedback_flip_push")) SetCvarBool("wheel_force_feedback_flip_push", *value);
+    if (auto value = ini_int("wheel.force_feedback_centring")) {
+        SetCvarInt("wheel_force_feedback_centring", ClampInt(*value, 0, 200));
     }
-    if (auto it = values.find("wheel.log"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_log", *value);
+    if (auto value = ini_int("wheel.force_feedback_dead_zone")) {
+        SetCvarInt("wheel_force_feedback_dead_zone", ClampInt(*value, 0, 25));
     }
-    if (auto it = values.find("wheel.force_feedback"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback", *value);
-    }
-    if (auto it = values.find("wheel.force_feedback_strength"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("wheel_force_feedback_strength", ClampInt(*value, 0, 400));
-        }
-    }
-    if (auto it = values.find("wheel.force_feedback_flip_push"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_flip_push", *value);
-    }
-    if (auto it = values.find("wheel.force_feedback_centring"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("wheel_force_feedback_centring", ClampInt(*value, 0, 200));
-        }
-    }
-    if (auto it = values.find("wheel.force_feedback_dead_zone"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("wheel_force_feedback_dead_zone", ClampInt(*value, 0, 25));
-        }
-    }
-    if (auto it = values.find("wheel.force_feedback_light_steering"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("wheel_force_feedback_light_steering", *value);
-    }
+    if (auto value = ini_bool("wheel.force_feedback_light_steering")) SetCvarBool("wheel_force_feedback_light_steering", *value);
     // Retired on 2026-12-14: the push's default direction was turned around (a
     // Thrustmaster T300RS needed `true`), so the old key is read and ignored: a
     // file with `true` gets the push it had, one with `false` the corrected one.
@@ -857,23 +1051,33 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     for (const auto& [key, cvar] : {std::pair{"controller.stick_dead_zone", "stick_dead_zone"},
                                     std::pair{"controller.stick_response", "stick_response"},
                                     std::pair{"controller.stick_speed", "stick_speed"}}) {
-        if (auto it = values.find(key); it != values.end()) SetCvar(cvar, Trim(it->second));
+        if (auto it = values.find(key); it != values.end()) {
+            // (An empty value is one too: `steering_axis =` is auto.)
+            if (!rex::cvar::SetFlagByName(cvar, Trim(it->second)) && rex::cvar::GetFlagInfo(cvar) != nullptr) {
+                NoteBadIniValue(key, it->second, "not one of this setting's values");
+            }
+        }
     }
     for (const auto& [key, cvar] : {std::pair{"wheel.device", "wheel_device"},
                                     std::pair{"wheel.steering_axis", "wheel_steering_axis"},
                                     std::pair{"wheel.accelerator_axis", "wheel_accelerator_axis"},
                                     std::pair{"wheel.brake_axis", "wheel_brake_axis"},
                                     std::pair{"wheel.buttons", "wheel_buttons"}}) {
-        if (auto it = values.find(key); it != values.end()) SetCvar(cvar, Trim(it->second));
+        if (auto it = values.find(key); it != values.end()) {
+            // (An empty value is one too: `steering_axis =` is auto.)
+            if (!rex::cvar::SetFlagByName(cvar, Trim(it->second)) && rex::cvar::GetFlagInfo(cvar) != nullptr) {
+                NoteBadIniValue(key, it->second, "not one of this setting's values");
+            }
+        }
     }
 
     if (auto it = values.find("storage.cache_path"); it != values.end()) {
-        if (auto path = ResolveIniPath(exe_dir, it->second); !path.empty()) {
+        if (auto path = ResolveIniPath(exe_dir, "cache_path", it->second); !path.empty()) {
             paths.cache_root = path;
         }
     }
     if (auto it = values.find("storage.user_data_path"); it != values.end()) {
-        if (auto path = ResolveIniPath(exe_dir, it->second); !path.empty()) {
+        if (auto path = ResolveIniPath(exe_dir, "user_data_path", it->second); !path.empty()) {
             paths.user_data_root = path;
         }
     }
@@ -885,22 +1089,12 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         }
     }
 
-    if (auto it = values.find("diagnostics.debug_overlay"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) settings.debug_overlay = *value;
-    }
-    if (auto it = values.find("diagnostics.stick_log"); it != values.end()) {
-        if (auto value = ParseBool(it->second)) SetCvarBool("stick_log", *value);
-    }
-    if (auto it = values.find("diagnostics.log_level"); it != values.end()) {
-        SetCvar("log_level", Lower(Trim(it->second)));
-    }
-    if (auto it = values.find("diagnostics.log_max_files"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) SetCvarInt("log_max_files", ClampInt(*value, 1, 50));
-    }
-    if (auto it = values.find("diagnostics.log_max_file_size_mb"); it != values.end()) {
-        if (auto value = ParseInt(it->second)) {
-            SetCvarInt("log_max_file_size_mb", ClampInt(*value, 1, 256));
-        }
+    if (auto value = ini_bool("diagnostics.debug_overlay")) settings.debug_overlay = *value;
+    if (auto value = ini_bool("diagnostics.stick_log")) SetCvarBool("stick_log", *value);
+    ini_word("diagnostics.log_level", "log_level", true);
+    if (auto value = ini_int("diagnostics.log_max_files")) SetCvarInt("log_max_files", ClampInt(*value, 1, 50));
+    if (auto value = ini_int("diagnostics.log_max_file_size_mb")) {
+        SetCvarInt("log_max_file_size_mb", ClampInt(*value, 1, 256));
     }
 
     return settings;
@@ -995,7 +1189,27 @@ std::optional<std::string> IniValueFromCvars(const IniBinding& b) {
 
 constexpr const char* kFlatMarker = "# Changed in the in-game settings overlay (read at startup)";
 
-void SaveDaytonaIni(const std::filesystem::path& path) {
+// Every setting's value when the game started (TakeCvarBaseline, at the end of
+// start-up): what the file, the command line and the environment made of it.
+// "Save to config" keeps a setting that has no [Section] key of its own only when
+// it has been changed since, or when the file already had its line. Until
+// 2026-12-17 every setting that differed from its default was written, so a
+// one-off switch of one start (--daytona_setup, --update, a tester's
+// --gpu_plugin=xenos) went into daytona.ini with the next save and came back at
+// every start after it.
+std::map<std::string, std::string> g_cvar_baseline;
+bool g_cvar_baseline_taken = false;
+
+void TakeCvarBaseline() {
+    g_cvar_baseline.clear();
+    for (const std::string& name : rex::cvar::ListFlags()) {
+        g_cvar_baseline[name] = rex::cvar::GetFlagByName(name);
+    }
+    g_cvar_baseline_taken = true;
+}
+
+// False when the file could not be written, with the reason in `why`.
+bool SaveDaytonaIni(const std::filesystem::path& path, std::string* why = nullptr) {
     std::vector<std::string> lines;
     bool crlf = false;
     {
@@ -1044,6 +1258,7 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
     size_t first_section = std::string::npos;
     bool drop_blank = false;
     bool flip_push_renamed = false;   // the retired force_feedback_reverse line became it
+    std::map<std::string, std::string> flat_in_file;   // setting -> its line above the sections
     for (const std::string& raw : lines) {
         const std::string text = Trim(raw);
         if (text == kFlatMarker) {   // the flat block of an earlier save, regenerated below
@@ -1067,6 +1282,7 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
                                 eq != std::string::npos;
         if (is_setting && section.empty()) {
             drop_blank = in_flat_block;   // a blank line closing that block goes too
+            flat_in_file[Trim(raw.substr(0, eq))] = raw;
             continue;   // a flat cvar line from an earlier save: regenerated below
         }
         if (is_setting) {
@@ -1084,7 +1300,8 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
             if (id == "wheel.force_feedback_flip_push" && flip_push_renamed) continue;   // written above
             if (auto it = wanted.find(id); it != wanted.end()) {
                 const size_t comment = raw.find_first_of("#;", eq + 1);
-                std::string line = raw.substr(0, eq + 1) + " " + it->second;
+                // (An empty value is "key =", as a new file has it: no space left behind.)
+                std::string line = raw.substr(0, eq + 1) + (it->second.empty() ? "" : " " + it->second);
                 if (comment != std::string::npos) line += "  " + raw.substr(comment);
                 out.push_back(std::move(line));
                 wanted.erase(it);
@@ -1094,18 +1311,60 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
         out.push_back(raw);
     }
 
-    // Every other changed cvar goes above the first section.
+    // Every other setting that the file already kept, or that was changed in
+    // this run (g_cvar_baseline), goes above the first section.
     std::vector<std::string> flat;
-    for (const std::string& name : rex::cvar::ListModifiedFlags()) {
-        if (bound_cvars.count(name) != 0) continue;
+    std::set<std::string> flat_written;
+    const auto never_kept = [](const std::string& name, const rex::cvar::FlagEntry& info) {
+        // The port's own start-up switches (--daytona_setup, --update, --prepare,
+        // --data_root, ...) and the SDK's commands are for one start only.
+        if (info.category == "Daytona" || info.type == rex::cvar::FlagType::Command) return true;
         // Where this run keeps its files comes from the command line every time.
-        if (name == "data_root" || (name == "log_file" && g_log_file_from_data_root)) continue;
+        if (name == "data_root" || (name == "log_file" && g_log_file_from_data_root)) return true;
         // Set by DT_WHEEL_PROBE for the run, never a setting to keep.
-        if (name == "wheel_dry_run") continue;
+        if (name == "wheel_dry_run") return true;
         // The frame-rate mode sets this for itself from [Display] refresh_rate; kept in the file
         // on its own it would be a faster vblank with nothing holding the game's speed.
-        if (name == "plume_vblank_hz") continue;
-        flat.push_back(name + " = " + rex::cvar::GetFlagByName(name));
+        return name == "plume_vblank_hz";
+    };
+    for (const std::string& name : rex::cvar::ListModifiedFlags()) {
+        if (bound_cvars.count(name) != 0) continue;
+        if (const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(name);
+            info == nullptr || never_kept(name, *info)) {
+            continue;
+        }
+        const std::string now = rex::cvar::GetFlagByName(name);
+        const auto in_file = flat_in_file.find(name);
+        if (g_cvar_baseline_taken) {
+            const auto base = g_cvar_baseline.find(name);
+            const bool changed_here = base == g_cvar_baseline.end() || base->second != now;
+            if (!changed_here) {
+                // As it started: the file's own line stays as it is (the value may be
+                // the command line's for this run), and without one nothing is kept.
+                if (in_file != flat_in_file.end()) {
+                    flat.push_back(in_file->second);
+                    flat_written.insert(name);
+                }
+                continue;
+            }
+        }
+        flat.push_back(name + " = " + now);
+        flat_written.insert(name);
+    }
+    // A line of the file for a setting this run does not have (a plugin's), or one
+    // that is at its default only because this run's command line said so, stays.
+    for (const auto& [name, raw] : flat_in_file) {
+        if (flat_written.count(name) != 0 || bound_cvars.count(name) != 0) continue;
+        const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(name);
+        if (info != nullptr && never_kept(name, *info)) {
+            continue;   // a start-up switch an earlier version saved by mistake: dropped
+        }
+        // (No start value on record, a setting that appeared later: nothing says the
+        // player changed it, so its line stays.)
+        const auto base = g_cvar_baseline.find(name);
+        const bool unchanged = info == nullptr || !g_cvar_baseline_taken || base == g_cvar_baseline.end() ||
+                               base->second == rex::cvar::GetFlagByName(name);
+        if (unchanged) flat.push_back(raw);
     }
     if (!flat.empty()) {
         flat.insert(flat.begin(), kFlatMarker);
@@ -1157,13 +1416,14 @@ void SaveDaytonaIni(const std::filesystem::path& path) {
         out.push_back(key + " = " + value);
     }
 
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) {
-        REXLOG_ERROR("daytona.ini: could not write {}", path.string());
-        return;
+    std::string reason;
+    if (!ReplaceTextFile(path, out, crlf, &reason)) {
+        REXLOG_ERROR("daytona.ini: settings NOT saved to {}: {}", rex::path_to_utf8(path), reason);
+        if (why != nullptr) *why = std::move(reason);
+        return false;
     }
-    for (const std::string& line : out) file << line << (crlf ? "\r\n" : "\n");
-    REXLOG_WARN("daytona.ini: settings saved to {}", path.string());
+    REXLOG_WARN("daytona.ini: settings saved to {}", rex::path_to_utf8(path));
+    return true;
 }
 
 // Writes ONE key of daytona.ini and leaves every other line as it is: for a
@@ -1222,14 +1482,14 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
             lines.push_back(line);
         }
     }
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) {
-        REXLOG_ERROR("daytona.ini: could not write {}", path.string());
+    std::string reason;
+    if (!ReplaceTextFile(path, lines, crlf, &reason)) {
+        REXLOG_ERROR("daytona.ini: [{}] {} = {} NOT saved to {}: {}", wanted_section, wanted_key, value,
+                     rex::path_to_utf8(path), reason);
         return;
     }
-    for (const std::string& line : lines) file << line << (crlf ? "\r\n" : "\n");
     REXLOG_WARN("daytona.ini: [{}] {} = {} saved to {}", wanted_section, wanted_key, value,
-                path.string());
+                rex::path_to_utf8(path));
 }
 
 // The F4 overlay, tidied for a player (2026-12-07).
@@ -1710,6 +1970,12 @@ std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
 std::atomic<bool> g_achievements_open{false};
 thread_local bool t_achievements_poll = false;
 
+// A text box of the settings has the keyboard (the search box, a name being
+// typed): the game is told nothing is pressed until it lets go. Without it the
+// letters typed there also steered and shifted, since the keyboard otherwise
+// plays on while the settings are open. Set by the settings dialog as it draws.
+std::atomic<bool> g_overlay_text_entry{false};
+
 // The SDK's list, with a way to close it from outside (F7 a second time) and
 // in the settings' own font and text size (PickSettingsFont: readable on a
 // Steam Deck's screen too). The SDK's drawing multiplies whatever font size is
@@ -1989,6 +2255,7 @@ public:
           quit_and_update_(std::move(quit_and_update)) {
         SetExtraPanes(1);
     }
+    ~DaytonaSettingsDialog() override { g_overlay_text_entry.store(false, std::memory_order_release); }
 
     // The force-feedback settings of the Steering wheel section, above the tests:
     // the SDK's cvars (sdl_wheel.cpp), changed with - / + buttons and a check box
@@ -2577,6 +2844,7 @@ protected:
     }
 
     void OnDraw(ImGuiIO& io) override {
+        g_overlay_text_entry.store(io.WantTextInput, std::memory_order_release);
         // Same font and layout unit as the settings dialog beside it.
         ImFont* font = PickSettingsFont(io.DisplaySize.y);
         const float scale = font ? font->LegacySize / 10.0f
@@ -2827,6 +3095,7 @@ protected:
         paths.cache_root = base_dir / "cache";
         // Before the ini is read: a key saved there has to win over these.
         SetKeyboardDefaults();
+        SetNewFileDefaults();
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
         // DT_WHEEL_PROBE: the SDK's wheel with no device behind it (dt_wheel_probe.cpp).
         if (dt_wheel_probe::Enabled()) {
@@ -3072,6 +3341,8 @@ protected:
             }
         }
 
+        for (const std::string& note : g_ini_warnings) REXLOG_WARN("daytona.ini: {}", note);
+        for (const std::string& note : g_ini_notes) REXLOG_WARN("daytona.ini: {}", note);
         if (!g_ini_retired_reverse.empty()) {
             REXLOG_WARN("daytona.ini: [Wheel] force_feedback_reverse = {} is ignored: it was retired on "
                         "2026-12-14. A collision now pushes the way force_feedback_reverse = true did (the "
@@ -3231,10 +3502,7 @@ protected:
         }
     }
 
-    bool OnSaveSettings() override {
-        SaveDaytonaIni(overlay_config_path_);
-        return true;
-    }
+    bool OnSaveSettings() override { return SaveDaytonaIni(overlay_config_path_); }
 
     // Quit the way the title-bar close button does (OnClosing). Callable from
     // any thread: the overlay button runs on the render thread, the pad hold
@@ -3345,8 +3613,9 @@ protected:
         // resolution), to what a new daytona.ini has.
         rex::ui::SetSettingsOverlayResetHandler([] {
             wheel_ui::StopCapture("");   // the wheel settings it would write were just reset
-            const bool rate_changed = g_ini_picked.rate != NativeIniSettings{}.rate;
-            g_ini_picked = NativeIniSettings{};
+            const NativeIniSettings fresh = NewFileNativeSettings();
+            const bool rate_changed = g_ini_picked.rate != fresh.rate;
+            g_ini_picked = fresh;
             dt_aspect::SetHudPosition(g_ini_picked.hud);
             // The shape and the resolution apply at once too (native renderer).
             dt_aspect::SetLive(g_ini_picked.aspect);
@@ -3384,6 +3653,10 @@ protected:
                             rex::cvar::GetFlagByName(setting.cvar));
             }
         }
+
+        // What every setting is as the game starts: "Save to config" keeps only what
+        // changes from here on (g_cvar_baseline).
+        TakeCvarBaseline();
 
         // DT_SAVE_INI=1: do what the overlay "Save to config" button does, once,
         // at boot. Lets an unattended run prove the save round trip against the
@@ -3441,6 +3714,7 @@ protected:
                     // The Achievements list takes every device, keyboard and
                     // wheel included (see g_achievements_open).
                     input->SetActiveCallback([] {
+                        if (g_overlay_text_entry.load(std::memory_order_acquire)) return false;
                         return !g_achievements_open.load(std::memory_order_acquire) ||
                                t_achievements_poll;
                     });
@@ -3532,8 +3806,14 @@ protected:
                             RequestQuit("overlay: quit and update");
                             return true;
                         });
-                    overlay_settings_->SetSaveHandler(
-                        [path = overlay_config_path_] { SaveDaytonaIni(path); });
+                    overlay_settings_->SetSaveHandler([this] {
+                        std::string why;
+                        if (SaveDaytonaIni(overlay_config_path_, &why)) {
+                            overlay_settings_->SetSaveNotice("Saved", false);
+                        } else {
+                            overlay_settings_->SetSaveNotice("NOT saved: " + why, true);
+                        }
+                    });
                     // B on a gamepad, with nothing left to back out of: one
                     // more toggle request, taken at the next present like F4's.
                     overlay_settings_->SetCloseHandler([this] {
@@ -3848,7 +4128,16 @@ protected:
     void ShowStartupHint() {
         if (startup_hint_done_ || overlay_imgui_ == nullptr) return;
         startup_hint_done_ = true;
+        // A line of daytona.ini that was not understood is said here even with
+        // the keys switched off: the log is the only other place that says it.
+        std::string trouble;
+        if (!g_ini_warnings.empty()) {
+            trouble = "daytona.ini: " + std::to_string(g_ini_warnings.size()) +
+                      (g_ini_warnings.size() == 1 ? " line was" : " lines were") +
+                      " not understood (the log says which)";
+        }
         if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
+            if (!trouble.empty()) DtStartupHint::Show(overlay_imgui_.get(), std::move(trouble));
             return;
         }
         std::string text;
@@ -3865,6 +4154,7 @@ protected:
         add("bind_settings", "Start+Select", "Settings");
         add("bind_fullscreen", nullptr, "Fullscreen");
         add("bind_achievements", nullptr, "Achievements");
+        if (!trouble.empty()) text += (text.empty() ? "" : "\n") + trouble;
         DtStartupHint::Show(overlay_imgui_.get(), std::move(text));
     }
 

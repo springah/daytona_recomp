@@ -3325,14 +3325,33 @@ uint32_t EnsureTexture(uint32_t sampler, const uint8_t* base, DecodedTexture& t)
     // ONE line per new texture. It used to be three -- an alias probe, a
     // non-zero byte count, and this -- which at a few hundred textures was
     // most of a default run's log for information any one of them carries.
+    // And only the first few hundred of a run at the default level (the start,
+    // the menus and a first race): every scene loads its textures anew, and over
+    // an hour of play these lines were 5 of the log's 8 MB (2026-12-17). The rest
+    // are written at debug level ([Diagnostics] log_level = debug).
     if (reuse_slot == UINT32_MAX) {
-        REXLOG_WARN("plume: uploaded texture {}x{} guest format {} as plume format {} {} base "
-                    "{:08X} via {:08X} swizzle {} ({:03X}) endian {} sign {}{}{}{} numfmt {} "
-                    "-- {} of {} bytes non-zero -> heap slot {}",
-                    t.width, t.height, t.format, static_cast<uint32_t>(up.format),
-                    t.tiled ? "tiled" : "linear", t.base_address, up.source_alias,
-                    SwizzleName(t.swizzle), t.swizzle, t.endianness, t.sign[0], t.sign[1],
-                    t.sign[2], t.sign[3], t.num_format, nonzero, up.data.size(), slot);
+        constexpr uint32_t kLoudLines = 400;
+        static uint32_t logged = 0;
+        const bool loud = logged < kLoudLines;
+        if (logged == kLoudLines) {
+            REXLOG_WARN("plume: {} texture uploads logged; further ones are written at debug level "
+                        "only", kLoudLines);
+        }
+        if (logged <= kLoudLines) ++logged;
+#define DT_TEXTURE_LINE(LOG) \
+        LOG("plume: uploaded texture {}x{} guest format {} as plume format {} {} base " \
+            "{:08X} via {:08X} swizzle {} ({:03X}) endian {} sign {}{}{}{} numfmt {} " \
+            "-- {} of {} bytes non-zero -> heap slot {}", \
+            t.width, t.height, t.format, static_cast<uint32_t>(up.format), \
+            t.tiled ? "tiled" : "linear", t.base_address, up.source_alias, \
+            SwizzleName(t.swizzle), t.swizzle, t.endianness, t.sign[0], t.sign[1], \
+            t.sign[2], t.sign[3], t.num_format, nonzero, up.data.size(), slot)
+        if (loud) {
+            DT_TEXTURE_LINE(REXLOG_WARN);
+        } else {
+            DT_TEXTURE_LINE(REXLOG_DEBUG);
+        }
+#undef DT_TEXTURE_LINE
     }
 
     // DT_PLUME_TEXDUMP=<dir>: the staged RGBA8 bytes, exactly as the GPU will

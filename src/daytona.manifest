@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- daytona.exe's application manifest (a source of the target in CMakeLists.txt;
+     the linker merges it into the manifest it embeds).
+
+     activeCodePage UTF-8 (Windows 10 version 1903 and later): the program's
+     "ANSI" text is UTF-8 whatever the system's language is. Without it a
+     std::filesystem::path turned into narrow text threw for any letter outside
+     the system's code page, so the game ended at start, with no window and no
+     log, when its folder had such a letter in its name (Cyrillic or Chinese on
+     a Western system). It also makes the paths written in daytona.ini UTF-8,
+     which is what the file is. Earlier Windows ignores the setting. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity type="win32" name="springah.daytona_recomp" version="1.0.0.0"/>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

@@ -582,10 +582,26 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
           if (!matched) {
             if (!workers_running_) return false;
             if (++spins == 1000) {
-              REXLOG_WARN("rexgpu-plume: WAIT_REG_MEM parked 1000 spins -- {} {:08X} op={} "
-                          "ref={:08X} mask={:08X} current={:08X}",
-                          is_memory ? "mem" : "reg", poll_addr, wait_info & 0x7, ref, mask,
-                          value);
+              // The first of a run at the default level: the start parks here a
+              // few thousand times and these lines were over half of its log
+              // (2026-12-17). The rest are written at debug level.
+              constexpr uint64_t kLoudParks = 40;
+              if (park_lines_ < kLoudParks) {
+                REXLOG_WARN("rexgpu-plume: WAIT_REG_MEM parked 1000 spins -- {} {:08X} op={} "
+                            "ref={:08X} mask={:08X} current={:08X}",
+                            is_memory ? "mem" : "reg", poll_addr, wait_info & 0x7, ref, mask,
+                            value);
+              } else {
+                if (park_lines_ == kLoudParks) {
+                  REXLOG_WARN("rexgpu-plume: {} parks logged; further ones are written at debug "
+                              "level only", kLoudParks);
+                }
+                REXLOG_DEBUG("rexgpu-plume: WAIT_REG_MEM parked 1000 spins -- {} {:08X} op={} "
+                             "ref={:08X} mask={:08X} current={:08X}",
+                             is_memory ? "mem" : "reg", poll_addr, wait_info & 0x7, ref, mask,
+                             value);
+              }
+              ++park_lines_;
             }
             // The value being polled is written by a guest CPU thread (the
             // scratch-mailbox fill / release-latch clear), which lands within
@@ -1128,6 +1144,7 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
   uint64_t indirect_buffers_ = 0;
   uint64_t cs_interrupts_ = 0;
   uint64_t waits_ = 0;
+  uint64_t park_lines_ = 0;  // "parked 1000 spins" lines written so far
   uint64_t scratch_writebacks_ = 0;
   uint64_t fences_ = 0;
   uint32_t swaps_ = 0;

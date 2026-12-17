@@ -240,15 +240,20 @@ target_include_directories(smolv PUBLIC thirdparty/smol-v/source)
 # regardless of CWD. Guarded on EXISTS so the build still works if the icon is
 # ever removed.
 set(DAYTONA_ICON_ABS "${CMAKE_CURRENT_SOURCE_DIR}/src/daytona.ico")
+# The application manifest (UTF-8 as the program's code page; see the file). As a
+# source of the target CMake hands it to the linker (/MANIFESTINPUT), which merges
+# it into the manifest it embeds.
+set(DAYTONA_MANIFEST_ABS "${CMAKE_CURRENT_SOURCE_DIR}/src/daytona.manifest")
 if(WIN32 AND EXISTS "${DAYTONA_ICON_ABS}")
     enable_language(RC)
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/src/daytona.rc.in"
         "${CMAKE_CURRENT_BINARY_DIR}/daytona.rc"
         @ONLY)
-    add_executable(daytona WIN32 ${DAYTONA_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/daytona.rc")
+    add_executable(daytona WIN32 ${DAYTONA_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/daytona.rc"
+        "${DAYTONA_MANIFEST_ABS}")
 elseif(WIN32)
-    add_executable(daytona WIN32 ${DAYTONA_SOURCES})
+    add_executable(daytona WIN32 ${DAYTONA_SOURCES} "${DAYTONA_MANIFEST_ABS}")
 else()
     add_executable(daytona ${DAYTONA_SOURCES})
 endif()

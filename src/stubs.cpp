@@ -76,7 +76,6 @@ void DtBladeOpenClose(const char* name, std::atomic<uint32_t>& calls) {
 // Menu then). It is the SDK's own now: the game's Achievements entry opens the
 // SDK's list, read from the player's own game files, and the SDK sends the
 // "closed" notice when the list is dismissed (xam_ui.cpp).
-DT_STUB_BLADE(__imp__XamShowGamerCardUI)
 DT_STUB_BLADE(__imp__XamShowMarketplaceUI)
 DT_STUB_BLADE(__imp__XamShowFriendsUI)
 // The game has wrappers for these three as well (daytona_symbols.h, the

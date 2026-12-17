@@ -8,7 +8,51 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-Achievements, the start-up line of keys, and small gaps closed. Not built or run on a Mac.
+Bug fixes from a review of the whole port, achievements, the start-up line of keys, and small gaps
+closed. Not built or run on a Mac.
+
+- **The game starts from a folder with letters outside the system's language** (Windows). From a folder
+  named in Cyrillic or Chinese on a Western system it ended at once, with no window and no log: a path
+  turned into narrow text throws for such a letter, and the first place that did it runs before the log
+  is open. `daytona.exe` now carries an application manifest (`src/daytona.manifest`) that makes UTF-8 the
+  program's code page (Windows 10 version 1903 and later), which covers every such place, the SDK's
+  included. The `[Storage]` folders of `daytona.ini` are read as UTF-8 with it; a folder that an earlier
+  version made under the system code page's reading of the same text, and that exists, is still used.
+- **"Save to config" cannot empty daytona.ini any more.** The file was emptied and rewritten in place
+  with no check: a full disk or a kill in the middle left it empty, and a folder that cannot be written
+  lost the settings without a word. The new text is written beside the file and takes its name only when
+  it is complete (`ReplaceTextFile`), for the F11 line and the set-up window's line too. The settings
+  screen now says **Saved**, or **NOT saved** and why, under its buttons.
+- **A switch given for one start is not saved.** "Save to config" wrote every setting that was not at its
+  default, so `--daytona_setup` or `--update` on one command line went into the file with the next save
+  and the set-up or update page opened at every start after that. Settings without a `[Section]` key are
+  now kept only if they were changed in this run or the file already had them, and the port's start-up
+  switches are never written (one an earlier version saved is dropped at the next save).
+- **A line of daytona.ini that is not understood is said.** `force_feedback_strength = 300%` or
+  `fullscreen = maybe` used to mean the default without a word. Each such line is now in the log with what
+  was expected, and the line of keys at the start says how many there are.
+- **"Reset all to defaults" is a new file's settings.** It went back to the SDK's own defaults, which are
+  not the file's: a reset and a save wrote `fullscreen = true`, a 90 % safe area, `log_level = info` and
+  a 1280x720 window, and on a Steam Deck a 16:9 picture at 60. A reset followed by a save now gives the
+  file a new install has, the Deck's on a Deck (1280x800, `auto`, `display`).
+- **Typing in the settings' search box no longer drives the car.** The keyboard plays on while the
+  settings are open, which included the letters typed into a text box there.
+- **The log is smaller.** Two lines made up most of it: one for every texture loaded (5 of the 8 MB of an
+  hour's play) and one for every wait of the start-up (over half of a short run's log). The first 400 and
+  40 of a run are written as before, the rest at debug level.
+- One more stand-in for a call the game does not import is gone (`XamShowGamerCardUI`).
+- **Checked on Windows:** started from a folder named in Cyrillic and Chinese on an English system: window,
+  a new `daytona.ini`, a log, and a save there (the same build before the change: ends at once); five bad
+  lines in the file: five log lines and the count on screen; a start with two one-off switches and a save:
+  neither in the file, a line the file had before kept, a start-up switch in the file dropped; a save to a
+  read-only file: refused, said in the log, the file as it was; reset and save by scripted pad, plain and
+  as a Deck (`SteamDeck=1`): the file of a new install each time, and "Saved" on screen; a race, 0 errors;
+  the release staging check ("the same 149 lines"). **On Linux** (the AppImage built in the Ubuntu 22.04
+  userland, run in WSL): the two test races, 0 errors; a data folder named in Cyrillic and Chinese; the
+  bad lines; a read-only file refused and left as it was; a file that is a link with mode 600: still a
+  link, still 600; the one-off switches. An independent review of the change found nothing that had to
+  be fixed; its small points are in. **Not checked:** real typing in the search box (no keys are sent to
+  windows in these tests); a disk that fills up during a save; a Steam Deck.
 
 - **The Achievements entry of the Main Menu works.** It opened and closed at once since August: the SDK
   keeps the achievements (the list read from the player's own game files, the unlocks in an
