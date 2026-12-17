@@ -3145,6 +3145,20 @@ protected:
         const bool asked = REXCVAR_GET(daytona_setup) || update_asked;
         const bool game_missing = !g_missing_game_path.empty();
         const bool have_game = !game_missing && launcher::GameInPlace(defaults.game_data_root);
+        // Install puts the game in the port's own folder: the game data root, unless that is a
+        // folder the player chose to play from (never written to).
+        const std::filesystem::path install_dir =
+            g_root_source != RootSource::kIni ? defaults.game_data_root
+                                              : (data_root.empty() ? exe_dir / "assets" : data_root / "game");
+        // What a set-up that was closed in the middle of opening an archive left beside it.
+        // (Not beside a folder named with --game_data_root: that one is the player's.)
+        if (const int gone = g_root_source == RootSource::kExplicit
+                                 ? 0
+                                 : launcher::RemoveInstallLeftovers(install_dir);
+            gone > 0) {
+            REXLOG_WARN("Launcher: removed {} folder(s) an interrupted set-up left beside {}", gone,
+                        rex::path_to_utf8(install_dir));
+        }
         if (have_game && !asked && auto_source.empty()) {
             return defaults;
         }
@@ -3169,11 +3183,7 @@ protected:
         launcher::LauncherDialog::Env env;
         env.exe_dir = exe_dir;
         env.base_dir = base_dir;
-        // Install puts the game in the port's own folder: the game data root, unless that is a
-        // folder the player chose to play from (never written to).
-        env.assets_dir = g_root_source != RootSource::kIni
-                             ? defaults.game_data_root
-                             : (data_root.empty() ? exe_dir / "assets" : data_root / "game");
+        env.assets_dir = install_dir;
         env.current_root = defaults.game_data_root;
         env.current_is_in_place = g_root_source == RootSource::kIni;
         env.missing_game_path = g_missing_game_path;
@@ -3795,7 +3805,9 @@ protected:
                             overlay_settings_ ? "closing" : "opening");
                 if (overlay_settings_) {
                     overlay_settings_.reset();
+                    NoteOverlayScreen(false);
                 } else {
+                    NoteOverlayScreen(true);
                     overlay_settings_ = std::make_unique<DaytonaSettingsDialog>(
                         overlay_imgui_.get(), overlay_config_path_,
                         [this] { RequestQuit("overlay button"); }, UpdaterConfig(), [this] {
@@ -4158,6 +4170,47 @@ protected:
         DtStartupHint::Show(overlay_imgui_.get(), std::move(text));
     }
 
+    // A screen of this port's own is up over the game, or gone again: the F4
+    // settings, or the Achievements list opened by its key. During a race the
+    // game is sent the console's "a system screen is up" notice (XN_SYS_UI, what
+    // the Xbox guide sends), and pauses for it as it does for the guide: its own
+    // PAUSE menu is there when the screen goes, and Resume carries on. Until
+    // 2026-12-18 the car drove on behind the settings.
+    //
+    // Only during a race (the race HUD is up, dt_aspect::RaceHudIsUp; the arcade
+    // game's frame function also runs at the title, so it is no test):
+    // elsewhere the game takes the "gone" notice for
+    // the end of a system screen of its own. At the title it is waiting for the
+    // sign-in screen it asked for, and opening and closing the settings there
+    // moved it on to the "saving content" notice (seen in the first test).
+    // Counted, so two screens at once send one "up" and one "gone".
+    // DT_NO_OVERLAY_PAUSE=1: as before. Called from the overlay's pre-draw hook
+    // and the dialogs' draw (render thread).
+    void NoteOverlayScreen(bool open) {
+        static const bool off = [] {
+            const char* v = std::getenv("DT_NO_OVERLAY_PAUSE");
+            return v != nullptr && v[0] == '1';
+        }();
+        if (off) return;
+        rex::Runtime* rt = runtime();
+        rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
+        constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
+        // The count moves whether or not there is a game to tell, so that an
+        // "up" and its "gone" always meet.
+        if (open) {
+            if (overlay_screens_open_++ == 0 && kernel != nullptr && dt_aspect::RaceHudIsUp()) {
+                overlay_notice_sent_ = true;
+                kernel->BroadcastNotification(kSystemUiNotice, 1);
+                REXLOG_WARN("overlay: a race is running -- the game is told a system screen is up "
+                            "(it pauses)");
+            }
+        } else if (overlay_screens_open_ > 0 && --overlay_screens_open_ == 0 && overlay_notice_sent_) {
+            overlay_notice_sent_ = false;
+            if (kernel != nullptr) kernel->BroadcastNotification(kSystemUiNotice, 0);
+        }
+    }
+
+
     // Achievements on this port's overlay (see "Achievements" in OnPostSetup):
     // the "unlocked" toast, and the list when the game's menu entry or F7 asked
     // for it. From the pre-draw hook, so the dialog list only changes there.
@@ -4267,6 +4320,10 @@ protected:
         if (!asked && !key) return;
 
         g_achievements_open.store(true, std::memory_order_release);
+        // Opened by the key: the game is told a system screen is up, as the SDK
+        // tells it itself when the list was the game's own request.
+        achievements_noted_ = !asked;
+        if (achievements_noted_) NoteOverlayScreen(true);
         auto* list = new DtAchievementsList(overlay_imgui_.get(), overlay_immediate_.get(), rt,
                                             &kernel->achievements());
         list->EnableSystemUiMode(
@@ -4311,6 +4368,10 @@ protected:
                 REXLOG_WARN("achievements: the list closed{}",
                             on_closed ? "; the game is told" : "");
                 if (on_closed) on_closed();
+                if (achievements_noted_) {
+                    achievements_noted_ = false;
+                    NoteOverlayScreen(false);
+                }
             });
         achievements_list_ = list;
         REXLOG_WARN("achievements: the list opened ({})", asked ? "the game's menu" : "F7");
@@ -4449,6 +4510,9 @@ private:
     std::mutex achievements_mutex_;
     bool achievements_asked_ = false;
     std::function<void()> achievements_on_closed_;
+    bool achievements_noted_ = false;   // this list was announced by NoteOverlayScreen
+    int overlay_screens_open_ = 0;      // NoteOverlayScreen's count (render thread only)
+    bool overlay_notice_sent_ = false;  // the game was told "up" and is owed "gone"
     std::atomic<int> achievements_key_requests_{0};
     bool startup_hint_done_ = false;
     bool toast_test_done_ = false;

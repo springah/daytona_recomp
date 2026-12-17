@@ -86,6 +86,13 @@ InstallResult RunInstall(const InstallOptions& options, Progress& progress);
 // Is there a game to start at `root` (a folder holding default.xex)?
 bool GameInPlace(const std::filesystem::path& root);
 
+// Removes what an install that was cut short left beside `assets_dir`: the folders an archive was opened into
+// ("daytona_unpack_<number>", up to the archive's whole unpacked size) and the half-copied game ("<assets>.partial").
+// An install removes its own when it ends or is cancelled, but a program that is closed or killed in the middle of
+// one never gets there, and the folders stayed for good. Called when an install starts and when the program starts.
+// Returns how many folders went. Never throws.
+int RemoveInstallLeftovers(const std::filesystem::path& assets_dir);
+
 // The quick look behind the Setup page's second button: is there a game on the list that can be played where it is
 // (a folder holding default.xex this build has code for)? Packages and archives are not opened.
 struct InPlaceGame {

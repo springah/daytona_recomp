@@ -43,7 +43,8 @@ Press **F4** in the game (or Start+Select on a pad) for the settings overlay,
 or edit `daytona.ini` beside the executable; each key has a comment there.
 **F11** is fullscreen and **F7** lists the achievements (so does the Main Menu's
 Achievements entry). A line at the top names these keys for ten seconds after
-the start.
+the start. Opening the settings or the achievements list during a race pauses
+it: the game's own pause menu is there when you close them.
 
 | Section | What is in it |
 |---------|---------------|

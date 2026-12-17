@@ -166,7 +166,9 @@ SETTINGS AND LOGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
-  pad, hold Start+Select for 3 seconds to quit.
+  pad, hold Start+Select for 3 seconds to quit. Opening the settings (or the
+  achievements list, F7) during a race pauses it: the game's own pause menu
+  is there when you close them, and Resume carries on.
 
   Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once.

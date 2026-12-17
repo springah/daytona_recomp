@@ -155,8 +155,7 @@ class Runner {
     partial_ = opt_.assets_dir.parent_path() / (Utf8(opt_.assets_dir.filename()) + ".partial");
     try {
       // What a run that was cut short left behind.
-      std::error_code ec;
-      fs::remove_all(partial_, ec);
+      RemoveInstallLeftovers(opt_.assets_dir);
       Scan();
       Decide();
     } catch (const CancelledError&) {
@@ -627,6 +626,46 @@ std::vector<std::string> Progress::Snapshot(float& fraction_out, std::string& cu
   fraction_out = fraction;
   current_out = current;
   return lines;
+}
+
+int RemoveInstallLeftovers(const fs::path& given) {
+  int removed = 0;
+  // Nothing here may end the program: it runs at every start. (A name that is not valid UTF-16, which
+  // Windows allows, makes Utf8 throw.)
+  try {
+  std::error_code ec;
+  // "D:/g/" names the same folder as "D:/g": without this its file name is empty and the folder
+  // looked through would be the game's own.
+  fs::path assets_dir = given.lexically_normal();
+  if (!assets_dir.has_filename() && assets_dir.has_parent_path()) {
+    assets_dir = assets_dir.parent_path();
+  }
+  const fs::path work = assets_dir.parent_path();
+  if (assets_dir.empty() || !assets_dir.has_filename() || work.empty()) {
+    return 0;
+  }
+  const fs::path partial = work / (Utf8(assets_dir.filename()) + ".partial");
+  if (fs::is_directory(partial, ec) && fs::remove_all(partial, ec) > 0 && !ec) {
+    ++removed;
+  }
+  std::vector<fs::path> stale;
+  for (fs::directory_iterator it(work, ec), end; !ec && it != end; it.increment(ec)) {
+    // Exactly the name OpenArchive gives its folders, and a folder: nothing else of the player's is touched.
+    const std::string name = Utf8(it->path().filename());
+    const std::string prefix = "daytona_unpack_";
+    if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0 &&
+        name.find_first_not_of("0123456789", prefix.size()) == std::string::npos && it->is_directory(ec)) {
+      stale.push_back(it->path());
+    }
+  }
+  for (const fs::path& dir : stale) {
+    if (fs::remove_all(dir, ec) > 0 && !ec) {
+      ++removed;
+    }
+  }
+  } catch (...) {
+  }
+  return removed;
 }
 
 InstallResult RunInstall(const InstallOptions& options, Progress& progress) {

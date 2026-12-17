@@ -156,6 +156,52 @@ std::vector<std::string> StringValues(const std::string& json, const std::string
   return values;
 }
 
+// The tags of the full releases in GitHub's release list, in order: a release marked as a pre-release
+// or a draft is left out, and so is a tag with a suffix after its three numbers (v1.3.0-rc1), however
+// it is marked. Until 2026-12-18 every tag in the list counted, and the comparison with this build's
+// own version looked at the numbers alone: a release candidate published for testers would have been
+// offered to every player as "v1.3.0-rc1 is available", and installed.
+//
+// Each release object of the list names its tag before its "draft" and "prerelease" flags, and those
+// before its assets and its text, so the first of each KEY after a tag and before the next tag is that
+// release's own. A key, not the same word as a value: a release or a branch named "prerelease" comes
+// between the tag and the flags, and is passed over because no colon follows it.
+std::vector<std::string> FullReleaseTags(const std::string& json) {
+  const auto flag_after = [&json](const char* key, size_t from, size_t until) {
+    const std::string quoted = std::string("\"") + key + "\"";
+    for (size_t i = json.find(quoted, from); i != std::string::npos && i < until;
+         i = json.find(quoted, i + quoted.size())) {
+      size_t j = i + quoted.size();
+      while (j < json.size() && std::isspace(static_cast<unsigned char>(json[j]))) {
+        ++j;
+      }
+      if (j >= json.size() || json[j] != ':') {
+        continue;  // the word as a value
+      }
+      ++j;
+      while (j < json.size() && std::isspace(static_cast<unsigned char>(json[j]))) {
+        ++j;
+      }
+      return json.compare(j, 4, "true") == 0;
+    }
+    return false;
+  };
+  std::vector<std::string> tags;
+  const std::string tag_key = "\"tag_name\"";
+  size_t at = json.find(tag_key);
+  while (at != std::string::npos) {
+    const size_t next = json.find(tag_key, at + tag_key.size());
+    const size_t until = next == std::string::npos ? json.size() : next;
+    const std::vector<std::string> one = StringValues(json.substr(at, until - at), "tag_name");
+    if (!one.empty() && !flag_after("prerelease", at, until) && !flag_after("draft", at, until) &&
+        !ParseVersion(one.front()).prerelease) {
+      tags.push_back(one.front());
+    }
+    at = next;
+  }
+  return tags;
+}
+
 // "" for the real service, else the local test server's base (http://127.0.0.1:<port>, nothing else).
 std::string TestBase() {
 #ifdef _WIN32
@@ -723,7 +769,7 @@ Release RunCheck(const Config& config) {
     return release;
   }
   std::string best;
-  for (const std::string& tag : StringValues(body, "tag_name")) {
+  for (const std::string& tag : FullReleaseTags(body)) {
     if (SafeTag(tag) && (best.empty() || CompareVersions(tag, best) > 0)) {
       best = tag;
     }

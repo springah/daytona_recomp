@@ -239,6 +239,7 @@ std::string GuestCallers(uint32_t sp, const uint8_t* base, int depth_max) {
 namespace {
 
 std::atomic<bool> g_hud_edges{false};
+std::atomic<bool> g_race_hud_up{false};   // RaceHudUp at the last guest Swap (RaceHudIsUp)
 const std::chrono::steady_clock::time_point g_program_start = std::chrono::steady_clock::now();
 
 enum class Side { kNone, kLeft, kRight };
@@ -1017,7 +1018,12 @@ void RewriteModeRecord(uint8_t* base, uint32_t ea, float aspect) {
 
 }  // namespace
 
+bool RaceHudIsUp() { return g_race_hud_up.load(std::memory_order_relaxed); }
+
 void OnGuestSwap(uint8_t* base) {
+    // (The Swap comes from the thread that draws the 2D, which is the one RaceHudUp keeps its
+    // once-a-picture answer for.)
+    g_race_hud_up.store(RaceHudUp(base), std::memory_order_relaxed);
     float now = Wanted();
     float want = now;
     // dev: DT_ASPECT_SCRIPT="40=21:9,60=16:9" changes the shape at those seconds.

@@ -7909,12 +7909,32 @@ void Shutdown() {
     g_imgui_smp_nearest.reset();
     g_imgui_sampler_linear.reset();
     g_imgui_sampler_nearest.reset();
+    // The present blit's objects, the swapchain's semaphores and the second
+    // frame slot. Until 2026-12-18 these were left out and outlived the device
+    // they came from: destroyed after it, if at all (a failed launch is the one
+    // run that gets here; a normal close leaves through _Exit and frees
+    // nothing). The framebuffers view the swapchain's pictures, so they go
+    // before it.
+    g_blit_fbs.clear();
+    g_blit_pipeline.reset();
+    g_blit_tex_set.reset();
+    g_blit_smp_set.reset();
+    g_blit_sampler.reset();
+    g_blit_layout.reset();
+    g_blit_vs_shader.reset();
+    g_blit_ps_shader.reset();
     // The swapchain must go before the queue that created it, and the window
     // before neither -- but after the swapchain that holds its HWND.
     g_swapchain.reset();
+    g_acquire_sem.reset();
+    g_render_sem.reset();
     g_cmd.reset();
+    g_cmd_alt.reset();
     g_upload_cmd.reset();
     g_fence.reset();
+    g_fence_alt.reset();
+    g_fence_pending = false;
+    g_fence_alt_pending = false;
     g_upload_fence.reset();
     g_queue.reset();
 #ifdef _WIN32

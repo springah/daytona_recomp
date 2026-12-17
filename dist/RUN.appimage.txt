@@ -100,8 +100,10 @@ SETTINGS
   writes daytona.ini for you. The overlay also has a "Quit game" button; on a
   pad, hold Start+Select for 3 seconds to quit. The Main Menu's Achievements
   entry (or F7) lists the game's achievements with the ones you have
-  unlocked; B closes it. A line at the top names these keys for ten seconds
-  after the start (startup_hint = false under [Display] turns it off). Below
+  unlocked; B closes it. Opening the settings or that list during a race
+  pauses it: the game's own pause menu is there when you close them. A line
+  at the top names these keys for ten seconds after the start
+  (startup_hint = false under [Display] turns it off). Below
   the "Quit game" button, "Check for updates"
   asks GitHub once whether a newer release exists (only when you press it;
   the game keeps running). When there is one, it shows the release page's

@@ -6,6 +6,43 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+Four rarer bugs from the review. Not built or run on a Mac.
+
+- **Opening the settings or the achievements list during a race pauses it.** The car drove on behind the
+  F4 settings and behind the list opened with F7. During a race (the race HUD is up) the game is now
+  sent the console's "a system screen is up" notice, the one the Xbox guide sends, and pauses as it does
+  for the guide: its own PAUSE menu is there when the screen is closed, and Resume carries on. Elsewhere
+  nothing is sent: at the title the game takes the "gone" notice for the end of the sign-in screen it
+  asked for and moves on (seen in the first test, with the notice sent everywhere). `DT_NO_OVERLAY_PAUSE=1`
+  is the old behaviour.
+- **The updater does not offer a pre-release.** It took the highest tag of the release list, whatever it
+  was, and compared the three numbers alone: a release candidate published for testers would have been
+  offered to every player and installed. A release marked as a pre-release or a draft, or a tag with a
+  suffix after its numbers (`v1.3.0-rc1`), is now left out (`FullReleaseTags`, `src/update/self_update.cpp`).
+- **A set-up that was closed in the middle leaves nothing behind.** The folder an archive was being opened
+  into (`daytona_unpack_N`, up to the whole unpacked game) and the half-copied `assets.partial` were only
+  removed by the install itself, which a closed window never reaches. They are now removed when an
+  install starts and at every start of the program, by exact name only and never beside a folder given
+  with `--game_data_root`.
+- **A failed launch frees the renderer's objects before the device.** The present blit's objects, the
+  swapchain's semaphores and the second frame slot were left out of the shutdown and outlived the device
+  they came from.
+- **Checked on Windows:** F4 opened and closed in a race by scripted pad: the PAUSE menu behind the
+  settings, still there after closing, the race running again after A; the same with the list opened by
+  the F7 path; at the title (five runs) and the Main Menu (two) nothing is sent and the game stays where
+  it is, as the released v1.2.13 does. The updater against a local release list: with a pre-release, a
+  suffixed tag and a draft above it, "You are up to date"; with a full v1.2.14, "v1.2.14 is available".
+  Three stale folders beside the program: gone at the next start, with the log saying so, and two
+  look-alike folders (`daytona_unpack_mine`, `my_unpack_1`) left alone. **On Linux** (the AppImage built
+  in the Ubuntu 22.04 userland, run in WSL): the two test races, 0 errors, and the stale folders beside a
+  data folder's game. An independent review found nothing that had to be fixed; its small points are in
+  (the folder clean-up cannot end the program on a name it cannot read, the list scan reads a flag only
+  where it is a key, the pause's count). **Not checked:** the attract
+  mode's demo race (the HUD is up there too, so the notice is sent); a failed launch (the shutdown change
+  is by reading only); a real key or pad.
+
 ## v1.2.13 — 2026-12-18
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
