@@ -3876,14 +3876,23 @@ protected:
         rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
         if (kernel == nullptr || overlay_imgui_ == nullptr || overlay_immediate_ == nullptr) return;
 
-        if (!achievements_toast_) {
-            achievements_toast_ = std::make_shared<rex::ui::AchievementToastDialog>(
-                overlay_imgui_.get(), overlay_immediate_.get(), rt);
-            std::weak_ptr<rex::ui::AchievementToastDialog> toast = achievements_toast_;
+        // Unlocks arrive on the game's threads and wait in the inbox. The notice
+        // dialog only exists while there is something to show: a dialog that
+        // stayed registered would make the overlay build an ImGui frame for
+        // every picture and take the window's key and mouse events for the
+        // whole session, on another thread than the one that draws.
+        if (!achievements_inbox_) {
+            achievements_inbox_ = std::make_shared<AchievementInbox>();
             kernel->achievements().RegisterNotificationCallback(
-                [toast](const rex::system::AchievementEvent& event) {
-                    if (auto dialog = toast.lock()) dialog->Push(event);
+                [inbox = achievements_inbox_](const rex::system::AchievementEvent& event) {
+                    std::lock_guard<std::mutex> lock(inbox->mutex);
+                    inbox->events.push_back(event);
                 });
+        }
+        std::vector<rex::system::AchievementEvent> unlocked;
+        {
+            std::lock_guard<std::mutex> lock(achievements_inbox_->mutex);
+            unlocked.swap(achievements_inbox_->events);
         }
 
         // DT_ACH_TOAST_TEST=<seconds>: show the "unlocked" toast for the first
@@ -3904,10 +3913,27 @@ protected:
                 if (!all.empty()) {
                     rex::system::AchievementEvent event;
                     event.achievement = all.front();
-                    achievements_toast_->Push(event);
+                    unlocked.push_back(event);
                     REXLOG_WARN("achievements: DT_ACH_TOAST_TEST -- showing the toast for one of {} "
                                 "achievements (nothing unlocked)", all.size());
                 }
+            }
+        }
+
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (!unlocked.empty()) {
+                if (!achievements_toast_) {
+                    achievements_toast_ = std::make_unique<rex::ui::AchievementToastDialog>(
+                        overlay_imgui_.get(), overlay_immediate_.get(), rt);
+                }
+                for (const auto& event : unlocked) achievements_toast_->Push(event);
+                // The SDK shows each for 4.5 s, one after the other.
+                achievements_toast_until_ = std::max(achievements_toast_until_, now) +
+                                            std::chrono::seconds(5) * int(unlocked.size()) +
+                                            std::chrono::seconds(1);
+            } else if (achievements_toast_ && now >= achievements_toast_until_) {
+                achievements_toast_.reset();
             }
         }
 
@@ -4122,7 +4148,13 @@ private:
     // Achievements (UpdateAchievementsUi). The list owns itself while it is up
     // and is only touched from the pre-draw hook; what the game asked for is
     // handed over under the mutex.
-    std::shared_ptr<rex::ui::AchievementToastDialog> achievements_toast_;
+    struct AchievementInbox {
+        std::mutex mutex;
+        std::vector<rex::system::AchievementEvent> events;
+    };
+    std::shared_ptr<AchievementInbox> achievements_inbox_;
+    std::unique_ptr<rex::ui::AchievementToastDialog> achievements_toast_;
+    std::chrono::steady_clock::time_point achievements_toast_until_{};
     DtAchievementsList* achievements_list_ = nullptr;
     std::mutex achievements_mutex_;
     bool achievements_asked_ = false;

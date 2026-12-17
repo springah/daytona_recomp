@@ -23,6 +23,18 @@ Achievements, the start-up line of keys, and small gaps closed. Not built or run
 - **One thing found on the way:** the list read the pads through the game's own path, where a lone Start
   is held back for the Start+Select chord and then replayed; closing the list with Start made the game
   open it again 70 ms later. The list now reads the pads raw.
+- **A freeze on Linux / Steam Deck, found before any release and fixed.** The first time the unlock
+  notice or the list drew an achievement icon, the picture stopped for good on a Steam Deck. The SDK's
+  dialogs make an icon's texture while they draw, which is inside the overlay pass, after the swapchain
+  image was acquired; an upload there is the RADV fault the overlay's font has been warmed around since
+  August (D3D12 tolerates it). `PlumeImmediateDrawer::CreateTexture` now only makes the texture when it
+  is called there and fills it at the next EndFrame (`FlushOverlayUploads`, `src/dt_plume.cpp`); until then
+  its draws are left out, so an icon appears one picture late. Any dialog that shows a new picture is
+  covered, not just these two.
+- **The unlock notice only exists while it shows.** As first written it stayed registered with the
+  overlay for the whole session, which made the overlay build an ImGui frame for every picture and take
+  the window's key and mouse events on another thread than the one that draws (found by a code review
+  the same day). Unlocks now wait in an inbox and the notice is made for them and removed afterwards.
 - **The line of keys at the start is back** ("F4 or Start+Select - Settings | F11 - Fullscreen | F7 -
   Achievements", ten seconds at the top of the first pictures). The SDK shows such a line under its own
   presenter only, so it went away when the native renderer became the default. `startup_hint = false`
@@ -35,8 +47,11 @@ Achievements, the start-up line of keys, and small gaps closed. Not built or run
   by the F7 path at 1280x800 over the title screen, closed with Start without the game starting, and
   opened and closed by the key; the notice for one achievement (test switch `DT_ACH_TOAST_TEST`, nothing
   unlocked); the line of keys shown, and absent with `--show_startup_hints=false`; a race, 0 errors.
+  **On the Steam Deck, through Steam, 1280x800 at 90 pictures a second:** the line of keys; the notice
+  and the list with their icons (test switches), the picture running on at 90 afterwards, 0 errors.
   **Not checked:** earning an achievement in play; the real F7 key (the test switch
-  `DT_ACH_KEY_SCRIPT` stands in for it); a real pad or wheel on the list; the Steam Deck.
+  `DT_ACH_KEY_SCRIPT` stands in for it); a real pad or wheel on the list. The notice's text is small on
+  the Deck's screen (the SDK's own font and box).
 
 - **Assign no longer takes a pedal that was held down as it started.** Such a pedal looks, when it is let
   go, exactly like one being pressed the other way, and the setting came out upside down. A pedal axis that

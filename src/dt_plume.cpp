@@ -3760,13 +3760,80 @@ bool BuildImGuiPass() {
 
 // A texture the overlay can bind: the plume texture plus its own one-slot
 // descriptor set, so binding is one setGraphicsDescriptorSet per draw.
+class PlumeImGuiTexture;
+// Overlay textures made while the overlay pass was recording, waiting for
+// their pixels (FlushOverlayUploads). A dialog may make one in its OnDraw (the
+// achievement icons do), which is after acquireTexture; an upload there is the
+// RADV fault the font warm-up in EndFrame exists for, and on a Steam Deck it
+// stopped the picture for good the first time the "achievement unlocked"
+// notice drew its icon (2026-12-17). So such a texture is only made there and
+// filled at the next EndFrame; until then its draws are left out.
+std::mutex g_imgui_pending_mutex;
+std::vector<PlumeImGuiTexture*> g_imgui_pending;
+
 class PlumeImGuiTexture : public rex::ui::ImmediateTexture {
  public:
     PlumeImGuiTexture(uint32_t width, uint32_t height) : ImmediateTexture(width, height) {}
+    ~PlumeImGuiTexture() override {
+        std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
+        g_imgui_pending.erase(std::remove(g_imgui_pending.begin(), g_imgui_pending.end(), this),
+                              g_imgui_pending.end());
+    }
     std::unique_ptr<plume::RenderTexture> texture;
     std::unique_ptr<plume::RenderDescriptorSet> set;
     rex::ui::ImmediateTextureFilter filter = rex::ui::ImmediateTextureFilter::kLinear;
+    // The pixels, until they are copied in (UploadOverlayTexture).
+    std::unique_ptr<plume::RenderBuffer> staging;
+    uint32_t staging_row_pixels = 0;
+    bool uploaded = false;
 };
+
+// Copies a new overlay texture's pixels in and makes it drawable. Not while the
+// overlay pass records (see g_imgui_pending).
+bool UploadOverlayTexture(PlumeImGuiTexture& tex) {
+    if (tex.uploaded) return true;
+    if (g_device == nullptr || tex.texture == nullptr || tex.staging == nullptr) return false;
+    g_upload_cmd->begin();
+    const plume::RenderTextureBarrier to_dst(tex.texture.get(),
+                                             plume::RenderTextureLayout::COPY_DEST);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
+    g_upload_cmd->copyTextureRegion(
+        plume::RenderTextureCopyLocation::Subresource(tex.texture.get()),
+        plume::RenderTextureCopyLocation::PlacedFootprint(
+            tex.staging.get(), plume::RenderFormat::R8G8B8A8_UNORM, tex.width,
+            tex.height, 1, tex.staging_row_pixels));
+    const plume::RenderTextureBarrier to_read(tex.texture.get(),
+                                              plume::RenderTextureLayout::SHADER_READ);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
+    g_upload_cmd->end();
+    const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+    g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
+    g_queue->waitForCommandFence(g_upload_fence.get());
+    tex.staging.reset();
+
+    plume::RenderDescriptorSetBuilder tb;
+    tb.begin();
+    tb.addTexture(0);
+    tb.end();
+    tex.set = tb.create(g_device.get());
+    if (tex.set == nullptr) return false;
+    tex.set->setTexture(0, tex.texture.get(), plume::RenderTextureLayout::SHADER_READ);
+    tex.uploaded = true;
+    REXLOG_WARN("plume: overlay texture {}x{} ({})", tex.width, tex.height,
+                tex.filter == rex::ui::ImmediateTextureFilter::kLinear ? "linear" : "nearest");
+    return true;
+}
+
+// The textures the overlay pass asked for, filled where a guest texture upload
+// is allowed: at EndFrame, and before the acquire of an overlay-only present.
+void FlushOverlayUploads() {
+    std::vector<PlumeImGuiTexture*> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
+        pending.swap(g_imgui_pending);
+    }
+    for (PlumeImGuiTexture* tex : pending) UploadOverlayTexture(*tex);
+}
 
 // The detached-mode renderer for the SDK's ImGui. Owned by ReXApp (returned
 // from DaytonaApp::OnCreateImmediateDrawer); records into whatever command
@@ -3802,32 +3869,16 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
         }
         staging->unmap();
 
-        g_upload_cmd->begin();
-        const plume::RenderTextureBarrier to_dst(tex->texture.get(),
-                                                 plume::RenderTextureLayout::COPY_DEST);
-        g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
-        g_upload_cmd->copyTextureRegion(
-            plume::RenderTextureCopyLocation::Subresource(tex->texture.get()),
-            plume::RenderTextureCopyLocation::PlacedFootprint(
-                staging.get(), plume::RenderFormat::R8G8B8A8_UNORM, width, height, 1, padded / 4));
-        const plume::RenderTextureBarrier to_read(tex->texture.get(),
-                                                  plume::RenderTextureLayout::SHADER_READ);
-        g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
-        g_upload_cmd->end();
-        const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
-        g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
-        g_queue->waitForCommandFence(g_upload_fence.get());
-
-        plume::RenderDescriptorSetBuilder tb;
-        tb.begin();
-        tb.addTexture(0);
-        tb.end();
-        tex->set = tb.create(g_device.get());
-        if (tex->set == nullptr) return nullptr;
-        tex->set->setTexture(0, tex->texture.get(), plume::RenderTextureLayout::SHADER_READ);
+        tex->staging = std::move(staging);
+        tex->staging_row_pixels = padded / 4;
+        if (g_imgui_cmd != nullptr) {
+            // The overlay pass is recording: no upload here (g_imgui_pending).
+            std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
+            g_imgui_pending.push_back(tex.get());
+            return tex;
+        }
+        if (!UploadOverlayTexture(*tex)) return nullptr;
         g_imgui_font_warmed = true;
-        REXLOG_WARN("plume: overlay texture {}x{} ({})", width, height,
-                    filter == rex::ui::ImmediateTextureFilter::kLinear ? "linear" : "nearest");
         return tex;
     }
 
@@ -3909,9 +3960,12 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
         }
 
         auto* tex = static_cast<PlumeImGuiTexture*>(draw.texture);
+        // Made during this pass and not filled yet: next picture.
+        if (tex != nullptr && !tex->uploaded && tex->staging != nullptr) return;
         if (tex == nullptr || tex->set == nullptr) {
             if (EnsureWhiteTexture() == nullptr) return;
             tex = white_.get();
+            if (tex->set == nullptr) return;   // made in this pass: drawable from the next picture
         }
         cmd->setGraphicsDescriptorSet(tex->set.get(), 0);
         cmd->setGraphicsDescriptorSet(
@@ -5812,6 +5866,8 @@ void EndFrame(bool present) {
         rex::ui::AppUIDrawContext warm(kBaseFrameW, kBaseFrameH);
         g_imgui_drawer->Draw(warm);
     }
+    // Textures a dialog asked for during the last overlay pass (icons).
+    FlushOverlayUploads();
     ++g_frame_index;
     // The mesh dump's file covers exactly the draws of the frame that just
     // closed, so it closes with the frame -- and the BMP it asked for is
@@ -6318,6 +6374,7 @@ bool PresentOverlayOnlyLocked() {
         rex::ui::AppUIDrawContext warm(kBaseFrameW, kBaseFrameH);
         g_imgui_drawer->Draw(warm);
     }
+    FlushOverlayUploads();
     if (!EnsureSwapchainSized()) return false;
     uint32_t swap_index = 0;
     if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return false;
