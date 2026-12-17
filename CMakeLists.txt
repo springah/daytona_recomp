@@ -94,7 +94,12 @@ cmake_minimum_required(VERSION 3.25)
 # 1.2.12: a 16:10 picture (aspect_ratio = 16:10, or auto on a 16:10 screen),
 # so a Steam Deck's 1280x800 screen is filled; a new install on a Deck starts
 # with settings for its screen.
-project(daytona VERSION 1.2.12 LANGUAGES C CXX)
+# 1.2.13: about a third of the processor time on a Steam Deck (a thread that had
+# ended kept a core, the audio thread and the game's frame wait spun), the
+# Achievements list, bug fixes from a review (a save that cannot empty
+# daytona.ini, folders with letters outside the system's language, lines of the
+# file that are not understood are said), and the line of keys at the start.
+project(daytona VERSION 1.2.13 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

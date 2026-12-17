@@ -6,10 +6,18 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.2.13 — 2026-12-18
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
 
 A third of the processor time, bug fixes from a review of the whole port, achievements, the start-up
 line of keys, and small gaps closed. Not built or run on a Mac.
+
+- **The sound was compared, not listened to.** After the audio thread's change the game's sound output
+  was recorded through the same autopilot run with the build before the change and the build after it
+  (WSL, PulseAudio's monitor of the output): the same four pauses between screens, and fewer short
+  dropouts with the new build (24 against 49; 6 against 30 in the race). Nobody has listened to it on a
+  Steam Deck.
 
 - **The game uses about a third of the processor time it did on a Steam Deck**, and under two thirds
   on Windows. Measured in the same autopilot race, 1280x800 at 90 pictures a second on the Deck: the sum of
