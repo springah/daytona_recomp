@@ -8,8 +8,39 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-Bug fixes from a review of the whole port, achievements, the start-up line of keys, and small gaps
-closed. Not built or run on a Mac.
+A third of the processor time, bug fixes from a review of the whole port, achievements, the start-up
+line of keys, and small gaps closed. Not built or run on a Mac.
+
+- **The game uses about a third of the processor time it did on a Steam Deck**, and under two thirds
+  on Windows. Measured in the same autopilot race, 1280x800 at 90 pictures a second on the Deck: the sum of
+  the game's threads went from 295 % of one core to 96 %, the system's busy share from 41 % to 17 %; on
+  a desktop PC at 60 pictures a second from 112 % to 64 %. The pictures come as evenly as before (the
+  300-frame windows of the log, two races each way on the Deck). Three causes, found by profiling on the
+  Deck:
+  - **A game thread that had ended kept a whole core for the rest of the session** (Linux, every
+    AppImage from v1.2.7). glibc ends a thread by unwinding its stack with libgcc_s; the AppImage is
+    built against LLVM's libc++, whose runtime brings LLVM's own libunwind, and the two were mixed: the
+    thread jumped into its own stack and then faulted there for good, with the fault quietly "handled"
+    each time. libgcc_s is now first among the libraries the program loads (`CMakeLists.txt`), so every
+    unwinding call is its own, and `scripts/build_appimage_jammy.sh` refuses a build where it is not.
+  - **The audio thread waited by spinning** (Linux; SDK `threading_posix.cpp`). A wait on several things
+    at once that can be interrupted comes round in 1 ms slices, and what was left of a slice was rounded
+    down to a sleep of nothing: about 80 % of a core. It sleeps for what is left now.
+  - **The game's own frame wait is a loop that asks, millions of times a second, whether the frame is
+    done** (every system): 91 % of a core for the main thread on a desktop PC. Only a vblank interrupt
+    can change the answer, so the loop's question now sleeps until the next interrupt has been handled,
+    2 ms at most (`src/stubs.cpp`, "The wait sleeps"); the swap notice, which retires a frame the
+    graphics side finished late, ends the sleep as well. `DT_FRAME_WAIT_SPIN=1` restores the old loop
+    for a comparison.
+- **The log's timing line covers the present of a frame that was already closed** ("closed-frame
+  present"), which is where a race's pictures go on screen and was in no bucket: about 1.3 ms a picture
+  on a Deck, 1.7 ms on a desktop, most of it a wait for the graphics chip. Left as it is.
+- **Checked:** Windows: races at 60 and at the display's 100 pictures a second, the settings open over
+  the attract mode, the referee renderer, 0 errors. Linux (WSL): the two test races, the save tests again
+  (they include a caught C++ exception, which the unwinding change touches), no thread left spinning in a
+  race. Steam Deck through Steam: races before and after, 0 errors. An independent review of the three
+  changes found nothing that had to be fixed; its points are in. **Not checked:** the sound by ear, on
+  any system, after the audio thread's change; a long session.
 
 - **The game starts from a folder with letters outside the system's language** (Windows). From a folder
   named in Cyrillic or Chinese on a Western system it ended at once, with no window and no log: a path

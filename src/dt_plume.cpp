@@ -5001,6 +5001,12 @@ uint32_t g_scatter_count = 0;
 // know to enable is one that is actually there when the question comes up.
 double g_ms_e_fence = 0.0;     // ... blocked on the GPU finishing the frame
 double g_ms_e_present = 0.0;   // ... in swapchain present
+// PresentTarget, which is where a race's pictures go on the screen (the frame was
+// closed by a resolve before the Swap). It runs outside EndFrame, so until
+// 2026-12-17 its time was in no bucket at all and showed up as "guest+rest".
+double g_ms_pt = 0.0;          // the whole of PresentTarget
+double g_ms_pt_fence = 0.0;    // ... blocked on the GPU there
+double g_ms_pt_present = 0.0;  // ... in swapchain present there
 
 // ── The texture upload path ─────────────────────────────────────────────────
 //
@@ -5902,14 +5908,16 @@ void EndFrame(bool present) {
             ? std::chrono::duration<double, std::milli>(now - g_last_endframe).count() : 0.0;
         REXLOG_WARN("plume: timing over 300 frames -- wall {:.0f}ms ({:.1f}fps), endframe "
                     "{:.0f}ms (of which GPU-wait {:.0f}ms = {:.0f}%, present {:.0f}ms, our work "
-                    "{:.0f}ms), scatter {:.0f}ms ({} scatters), record {:.0f}ms, guest+rest "
+                    "{:.0f}ms), scatter {:.0f}ms ({} scatters), record {:.0f}ms, closed-frame "
+                    "present {:.0f}ms (of which GPU-wait {:.0f}ms, present {:.0f}ms), guest+rest "
                     "{:.0f}ms; {} binds served from the mirror ({} a generation late); "
                     "{} presents ({} of them from an already-closed frame) for {} guest Swaps",
                     wall, wall > 0 ? 300000.0 / wall : 0.0, g_ms_endframe,
                     g_ms_e_fence, g_ms_endframe > 0 ? 100.0 * g_ms_e_fence / g_ms_endframe : 0.0,
                     g_ms_e_present, g_ms_endframe - g_ms_e_fence - g_ms_e_present,
                     g_ms_scatter, g_scatter_count, g_ms_record,
-                    wall - g_ms_endframe - g_ms_scatter - g_ms_record,
+                    g_ms_pt, g_ms_pt_fence, g_ms_pt_present,
+                    wall - g_ms_endframe - g_ms_scatter - g_ms_record - g_ms_pt,
                     g_mirror_hits, g_mirror_stale, g_presents, g_presents_closed, g_swaps);
         if (g_prof) {
             REXLOG_WARN("plume: record breakdown over 300 frames -- vtx {:.0f}ms, vbuf {:.0f}ms, "
@@ -5924,6 +5932,7 @@ void EndFrame(bool present) {
         g_last_endframe = now;
         g_ms_endframe = g_ms_scatter = g_ms_record = 0.0;
         g_ms_e_fence = g_ms_e_present = 0.0;
+        g_ms_pt = g_ms_pt_fence = g_ms_pt_present = 0.0;
         g_ms_p_vtx = g_ms_p_vbuf = g_ms_p_tex = g_ms_p_probe = g_ms_p_cb = g_ms_p_cmd = 0.0;
         g_probe_calls = 0;
         g_scatter_count = 0;
@@ -6340,6 +6349,7 @@ plume::RenderBlendDesc BlendDescFromControl(uint32_t bc, uint8_t write_mask) {
 // nothing is uploading at a Swap with no frame open.
 void PresentTarget() {
     if (g_offscreen != OffscreenState::kReady || !g_target_primed) return;
+    ScopedMs whole_timer(g_ms_pt);
     // Resize rather than give up: this early-return is where a resized or
     // fullscreened window used to freeze, and since essentially every present
     // comes through here, this is the one that mattered.
@@ -6365,8 +6375,12 @@ void PresentTarget() {
         plume::RenderCommandSemaphore* signals[] = {g_render_sem.get()};
         g_queue->executeCommandLists(lists, 1, waits, 1, signals, 1, g_upload_fence.get());
     }
-    g_queue->waitForCommandFence(g_upload_fence.get());
     {
+        ScopedMs fence_timer(g_ms_pt_fence);
+        g_queue->waitForCommandFence(g_upload_fence.get());
+    }
+    {
+        ScopedMs present_timer(g_ms_pt_present);
         plume::RenderCommandSemaphore* waits[] = {g_render_sem.get()};
         g_swapchain->present(swap_index, waits, 1);
     }

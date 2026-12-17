@@ -19,6 +19,8 @@
 #include <rex/thread.h>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -475,9 +477,81 @@ DT_TRACE_HOOK(sub_82233C78, daytona_debug::HookId::kD3DSyncToPresentation)      
 // Logged because that difference is the whole question when the port hangs
 // here: a difference that never moves says the GPU never reported completion;
 // one that moves and stops says it reported the wrong thing.
+//
+// ── The wait sleeps (2026-12-17) ─────────────────────────────────────────────
+// That loop is the game's frame pacing: after it has queued a frame it asks,
+// millions of times a second, whether the frame has been retired, until a
+// vblank interrupt (sub_82233448, on another thread here) retires it. On the
+// console that costs nothing anyone notices. Here it kept one processor core
+// busy for the whole session: the game's main thread measured 91 % of a core on
+// a desktop PC at 60 pictures a second and 88 % on a Steam Deck, with most of
+// its samples in these two functions.
+//
+// Only a vblank interrupt can change the answer, so when the loop's question
+// (and only the loop's: the call that returns to 0x82130D9C) is answered "still
+// outstanding", the thread now sleeps until the next interrupt has been
+// handled, or 2 ms at most, and the loop asks again. The count of interrupts is
+// read BEFORE the question is put, so one that lands in between ends the sleep
+// at once instead of being slept through. DT_FRAME_WAIT_SPIN=1 restores the
+// spinning, for a comparison.
+//
+// Two handlers retire frames: the vblank one (sub_82233448), and the swap
+// notice (sub_82233568, hooked further down), which retires a frame on the spot
+// when the graphics side finished it late, at or after the vblank it was due at.
+// Both count as a "retire event" and end the sleep.
+namespace {
+// Never destroyed: the interrupt thread can still be running while the program
+// ends, and must not find these gone.
+struct RetireEvents {
+    std::mutex mutex;
+    std::condition_variable cv;
+    uint64_t count = 0;   // guarded by mutex
+};
+RetireEvents& g_retire = *new RetireEvents;
+
+void NoteRetireEvent() {
+    {
+        std::lock_guard<std::mutex> lock(g_retire.mutex);
+        ++g_retire.count;
+    }
+    g_retire.cv.notify_all();
+}
+
+bool FrameWaitSleeps() {
+    static const bool sleeps = [] {
+        const char* spin = std::getenv("DT_FRAME_WAIT_SPIN");
+        return !(spin != nullptr && spin[0] == '1');
+    }();
+    return sleeps;
+}
+}  // namespace
+
+// The game's vblank interrupt handler: counts the vblank and retires the queued
+// frames that were due at it.
+REX_HOOK_RAW(sub_82233448) {
+    __imp__sub_82233448(ctx, base);
+    NoteRetireEvent();
+}
+
 REX_HOOK_RAW(sub_822337C0) {
     if (!TraceBoot()) {
+        constexpr uint64_t kFrameWaitLoop = 0x82130D9C;   // where sub_82130D68's loop comes back to
+        if (ctx.lr != kFrameWaitLoop || !FrameWaitSleeps()) {
+            __imp__sub_822337C0(ctx, base);
+            return;
+        }
+        const uint32_t answer = ctx.r4.u32;
+        uint64_t events_before = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_retire.mutex);
+            events_before = g_retire.count;
+        }
         __imp__sub_822337C0(ctx, base);
+        if (REX_LOAD_U32(answer + 8) != 0) {   // submitted minus retired
+            std::unique_lock<std::mutex> lock(g_retire.mutex);
+            g_retire.cv.wait_for(lock, std::chrono::milliseconds(2),
+                                 [events_before] { return g_retire.count != events_before; });
+        }
         return;
     }
     const uint32_t device = ctx.r3.u32;
@@ -529,6 +603,7 @@ REX_HOOK_RAW(sub_82233568) {
                     ctx.r4.u32);
     }
     __imp__sub_82233568(ctx, base);
+    NoteRetireEvent();   // it may have retired a frame: the frame wait asks again
     if (calls <= 8) {
         REXLOG_WARN("Daytona swap-notify EXIT  #{}", calls);
     }

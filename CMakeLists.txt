@@ -258,6 +258,21 @@ else()
     add_executable(daytona ${DAYTONA_SOURCES})
 endif()
 
+# Linux: libgcc_s first among the libraries the program loads. glibc ends a thread
+# (pthread_exit, which is how a game thread that returns is ended) by unwinding its
+# stack with libgcc_s. The AppImage is built against LLVM's libc++, whose libc++abi
+# brings LLVM's own libunwind, and with that one earlier in the list the two were
+# mixed: libgcc_s walked the stack and the C++ personality routine asked libunwind
+# about libgcc_s's context. The thread jumped into its own stack and then faulted
+# there for good, a whole processor core for every game thread that had ended
+# (found on a Steam Deck, 2026-12-17; every AppImage from v1.2.7). With libgcc_s
+# first every _Unwind_ call is its own. scripts/build_appimage_jammy.sh checks the
+# order in the finished program.
+if(UNIX AND NOT APPLE)
+    target_link_options(daytona PRIVATE
+        "LINKER:--push-state,--no-as-needed" "-l:libgcc_s.so.1" "LINKER:--pop-state")
+endif()
+
 # Links rex::runtime, adds the generated entrypoint sources + SDK windowed-app
 # main, and applies platform settings (see generated/rexglue.cmake ->
 # rexglue_configure_target).

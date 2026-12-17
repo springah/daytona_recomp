@@ -201,6 +201,14 @@ enter "set -e; rm -rf /tmp/x && mkdir /tmp/x && cd /tmp/x && /src/daytona_recomp
     LD_LIBRARY_PATH=squashfs-root/usr/bin ldd \$f | grep 'not found' && bad=1
   done
   [ \$bad = 0 ] || { echo 'REFUSED: an ELF needs more than glibc $MAX_GLIBC, libstdc++, or a library jammy lacks'; exit 1; }
+  # libgcc_s before LLVM's libunwind among the program's libraries, or a game thread that
+  # ends is unwound by the two mixed and spins for good (see CMakeLists.txt, libgcc_s first).
+  need=\$(readelf -d squashfs-root/usr/bin/daytona | grep NEEDED)
+  g=\$(echo \"\$need\" | grep -n libgcc_s | head -1 | cut -d: -f1)
+  u=\$(echo \"\$need\" | grep -n libunwind | head -1 | cut -d: -f1)
+  [ -n \"\$g\" ] && { [ -z \"\$u\" ] || [ \$g -lt \$u ]; } ||
+    { echo 'REFUSED: daytona does not load libgcc_s before libunwind'; exit 1; }
+  echo '   daytona loads libgcc_s before libunwind'
   echo '   every ELF: glibc <= $MAX_GLIBC, no libstdc++, ldd resolves everything in Ubuntu 22.04'"
 
 # --- 6. optional test runs --------------------------------------------------
