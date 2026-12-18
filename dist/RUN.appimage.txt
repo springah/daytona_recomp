@@ -130,6 +130,17 @@ SETTINGS
   default, keeps them in the middle); refresh_rate under [Display] is pictures
   per second (60, display, or a number) with the game's speed unchanged.
 
+SOUND
+  The game asks the audio system for a small buffer (512 samples, about
+  11 ms): with a larger one the sound has short gaps whenever a new sound
+  starts. If the sound stutters all the time on your system instead, its
+  audio system may need a larger buffer; start the game with
+  SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024 in the environment (in Steam: the
+  game's Properties, Launch Options,
+  "SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024 %command%"). The log
+  (daytona-data/logs) has a line beginning "Audio:" each time a piece of
+  silence had to be played because no sound was ready.
+
 OTHER SWITCHES
   --update               open the set-up window and ask GitHub whether a newer
                          release exists (nothing is downloaded: a new version

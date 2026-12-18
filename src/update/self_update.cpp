@@ -76,7 +76,10 @@ Version ParseVersion(const std::string& text) {
       break;
     }
   }
-  if (i < text.size() && text[i] == '-') {
+  // Anything after the three numbers makes it a pre-release: "-rc1", and also
+  // "rc1" or "b2" written straight on (v1.3.0rc1), which until 2026-12-18 read
+  // as the full v1.3.0.
+  if (i < text.size()) {
     v.prerelease = true;
     while (i < text.size() && !std::isdigit(static_cast<unsigned char>(text[i]))) {
       ++i;

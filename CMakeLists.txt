@@ -99,7 +99,11 @@ cmake_minimum_required(VERSION 3.25)
 # Achievements list, bug fixes from a review (a save that cannot empty
 # daytona.ini, folders with letters outside the system's language, lines of the
 # file that are not understood are said), and the line of keys at the start.
-project(daytona VERSION 1.2.13 LANGUAGES C CXX)
+# 1.2.14: no crackle on a Steam Deck (the audio device took four frames at a
+# time), a race pauses behind the settings, a thread that is stuck is stopped
+# and said, the timer thread no longer spins on Linux, and rarer bugs from the
+# review (the updater and pre-releases, what an interrupted set-up left behind).
+project(daytona VERSION 1.2.14 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

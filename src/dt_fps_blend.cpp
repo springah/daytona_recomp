@@ -865,6 +865,11 @@ void ReadDisplayRate(void* native_window) {
 #endif
     // 0 and 1 are how a driver says "the default"; nothing real is below 24.
     const int rounded = hz >= 24.0 && hz <= 1000.0 ? static_cast<int>(std::lround(hz)) : 0;
+    // The rate is asked again while the game runs (a window moved to another
+    // monitor, a Steam Deck put in its dock). In the middle of such a change
+    // the answer can be "not known" for a moment; the last known rate is kept
+    // then, or the game would fall back to 60 and come back up a moment later.
+    if (rounded == 0 && g_display_hz.load() != 0) return;
     if (rounded != g_display_hz.exchange(rounded)) {
         REXLOG_WARN("frame rate: the display the window is on shows {} pictures a second", rounded);
     }

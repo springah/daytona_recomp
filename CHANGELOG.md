@@ -6,7 +6,9 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.2.14 — 2026-12-18
+
+Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).
 
 Stability and less wasted processor time; four rarer bugs from the review. No new features. Not built
 or run on a Mac.
@@ -73,8 +75,9 @@ or run on a Mac.
   there were 13 to 18. Two independent reviews; the second found two faults, both fixed before any of it
   was committed (the stuck-thread count could add up over hours and stop a healthy thread, so it counts
   within one second; a pause notice could be left standing by a race between two threads, so the two
-  now share a lock). **Not checked:** the sound by ear; the attract mode's demo race; a display change
-  while the game runs; a failed present blit (by reading only); a real key or pad.
+  now share a lock). The Deck's owner listened to the menus and a race afterwards: "seems good".
+  **Not checked:** a display change while the game runs; a failed present blit (by reading only); a
+  real key or pad.
 - **Not changed, on purpose.** A second audit for busy waits pointed at the ring drain's wait for the
   game, which the Deck's own log shows idle during a race (every park is at start-up); at the vblank
   thread's 1 ms poll; and at the SDK's wait on several things at once, which on Linux looks again every
@@ -84,6 +87,13 @@ or run on a Mac.
   from. A stand-in for an
   unimplemented system call returns its first argument; no run has ever reached one.
 
+- **Small ones, last.** The updater also leaves out a tag with a suffix written straight on
+  (`v1.3.0rc1`), not only `v1.3.0-rc1`. With `refresh_rate = display`, a moment in which the display's
+  rate cannot be read (a Deck going into its dock, a window between two monitors) keeps the last known
+  rate instead of dropping to 60 and coming back. The Deck's readme has a SOUND section: what the small
+  audio buffer is for and which setting to raise if a system needs a larger one. Checked for this
+  release: the pause signal is not sent in the attract mode's demo scenes (they have no race HUD) and
+  the loop carries on after the settings close; the updater against a list with `v1.3.5rc1` in it.
 - **Opening the settings or the achievements list during a race pauses it.** The car drove on behind the
   F4 settings and behind the list opened with F7. During a race (the race HUD is up) the game is now
   sent the console's "a system screen is up" notice, the one the Xbox guide sends, and pauses as it does
@@ -113,9 +123,7 @@ or run on a Mac.
   in the Ubuntu 22.04 userland, run in WSL): the two test races, 0 errors, and the stale folders beside a
   data folder's game. An independent review found nothing that had to be fixed; its small points are in
   (the folder clean-up cannot end the program on a name it cannot read, the list scan reads a flag only
-  where it is a key, the pause's count). **Not checked:** the attract
-  mode's demo race (the HUD is up there too, so the notice is sent); a failed launch (the shutdown change
-  is by reading only); a real key or pad.
+  where it is a key, the pause's count). **Not checked:** a failed launch (the shutdown change is by reading only); a real key or pad.
 
 ## v1.2.13 — 2026-12-18
 
