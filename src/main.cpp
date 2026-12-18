@@ -104,6 +104,16 @@ REXCVAR_DEFINE_BOOL(daytona_setup_no_copy, false, "Daytona",
                     "With --daytona_setup_source: play the game from where it is instead of copying "
                     "it");
 
+// The game has been told one of this port's own screens is up (NoteOverlayScreen)
+// and is paused for it. Read by the blade stand-ins in stubs.cpp, whose own
+// "closed" notice would otherwise let the race run on behind the settings.
+std::atomic<bool> g_dt_overlay_notice_up{false};
+// Held around each change of that flag together with the notice it stands for,
+// here and in the stand-ins: without it a stand-in could read "up", the port
+// send its "gone", and the stand-in then send a last "up" that nothing would
+// ever take back (the game left paused with no screen on it).
+std::mutex g_dt_overlay_notice_mutex;
+
 namespace {
 
 std::string Trim(std::string_view value) {
@@ -441,6 +451,11 @@ struct GpuPluginIniSetting {
     std::string cvar;
 };
 std::vector<GpuPluginIniSetting> g_ini_gpu_plugin_only;
+
+// [Display] vsync as daytona.ini had it, and the value of the port's own "vsync"
+// setting where no renderer brought one (RegisterNativeVsyncSetting).
+bool g_ini_vsync = true;
+bool g_native_vsync = true;
 
 // [Wheel] force_feedback_reverse as the file had it (retired, ignored; see
 // LoadDaytonaIni); empty when the file has no such line.
@@ -946,6 +961,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto value = ini_bool("display.vsync")) {
         SetGpuPluginCvar("vsync", *value ? "true" : "false", "vsync", *value ? "true" : "false", *value);
         dt_plume::SetVsync(*value);
+        g_ini_vsync = *value;
     }
     // display.refresh_rate is the frame-rate mode's setting (dt_fps_blend.h): how many pictures a
     // second are DRAWN. It is deliberately not the guest's video mode (video_mode_refresh_rate):
@@ -1975,6 +1991,58 @@ thread_local bool t_achievements_poll = false;
 // letters typed there also steered and shifted, since the keyboard otherwise
 // plays on while the settings are open. Set by the settings dialog as it draws.
 std::atomic<bool> g_overlay_text_entry{false};
+
+// The settings' VSync box reads and writes a setting named "vsync", which belongs
+// to the emulated renderer. A Windows build has that renderer linked in, so the
+// setting is there; a Linux build loads it only for --gpu_plugin=xenos, and under
+// the native renderer the box showed unticked whatever daytona.ini said, and
+// ticking it changed nothing and saved nothing (seen on a Steam Deck,
+// 2026-12-18). Where nobody has the setting, the port makes it: it holds what the
+// file said, the box shows it, and "Save to config" writes it to [Display] vsync
+// like every other row. Like the file's key, it is read when the game starts.
+void RegisterNativeVsyncSetting() {
+    if (rex::cvar::GetFlagInfo("vsync") != nullptr) return;
+    g_native_vsync = g_ini_vsync;
+    rex::cvar::FlagEntry entry;
+    entry.name = "vsync";
+    entry.type = rex::cvar::FlagType::Boolean;
+    entry.category = "GPU";
+    entry.description = "Show the picture without tearing (read when the game starts)";
+    entry.setter = [](std::string_view text) {
+        const auto value = ParseBool(text);
+        if (!value) return false;
+        g_native_vsync = *value;
+        return true;
+    };
+    entry.getter = [] { return std::string(g_native_vsync ? "true" : "false"); };
+    entry.lifecycle = rex::cvar::Lifecycle::kRequiresRestart;
+    entry.default_value = "true";
+    // (It starts as the file had it; a value the command line or the file's
+    // reader left waiting for a setting of this name is applied as it registers.)
+    rex::cvar::RegisterFlag(std::move(entry));
+}
+
+// The SDK's "unlocked" notice in the settings' font: its text was the overlay's
+// smallest on a Steam Deck's screen. The box, the icon and the margins grow by
+// the same factor as the text (SetUiScale).
+class DtAchievementToast final : public rex::ui::AchievementToastDialog {
+public:
+    using rex::ui::AchievementToastDialog::AchievementToastDialog;
+
+protected:
+    void OnDraw(ImGuiIO& io) override {
+        ImFont* font = PickSettingsFont(io.DisplaySize.y);
+        const float base = ImGui::GetFontSize();
+        if (font == nullptr || base <= 0.0f) {
+            rex::ui::AchievementToastDialog::OnDraw(io);
+            return;
+        }
+        SetUiScale(std::clamp(font->LegacySize / base, 1.0f, 3.0f));
+        ImGui::PushFont(font, font->LegacySize);
+        rex::ui::AchievementToastDialog::OnDraw(io);
+        ImGui::PopFont();
+    }
+};
 
 // The SDK's list, with a way to close it from outside (F7 a second time) and
 // in the settings' own font and text size (PickSettingsFont: readable on a
@@ -3655,6 +3723,9 @@ protected:
         // through the renderer.)
         AttachRendererToWindow();
 
+        // The GPU plugin is loaded by now, so its cvars exist if it has them; where
+        // it brought no "vsync", the settings' VSync box gets one of the port's own.
+        RegisterNativeVsyncSetting();
         // The GPU plugin is loaded by now, so its cvars exist if it has them.
         // Under plume OnPreSetup has already said these keys do nothing.
         for (const GpuPluginIniSetting& setting : g_ini_gpu_plugin_only) {
@@ -3770,6 +3841,8 @@ protected:
                 wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
                 ShowStartupHint();
                 UpdateAchievementsUi();
+                SendOverlayNoticeIfRace();
+                RefreshDisplayRate();
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
                 // the window really went into or out of fullscreen in this run.
@@ -4192,22 +4265,52 @@ protected:
             return v != nullptr && v[0] == '1';
         }();
         if (off) return;
-        rex::Runtime* rt = runtime();
-        rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
-        constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
         // The count moves whether or not there is a game to tell, so that an
         // "up" and its "gone" always meet.
         if (open) {
-            if (overlay_screens_open_++ == 0 && kernel != nullptr && dt_aspect::RaceHudIsUp()) {
-                overlay_notice_sent_ = true;
-                kernel->BroadcastNotification(kSystemUiNotice, 1);
-                REXLOG_WARN("overlay: a race is running -- the game is told a system screen is up "
-                            "(it pauses)");
-            }
+            ++overlay_screens_open_;
+            SendOverlayNoticeIfRace();
         } else if (overlay_screens_open_ > 0 && --overlay_screens_open_ == 0 && overlay_notice_sent_) {
             overlay_notice_sent_ = false;
-            if (kernel != nullptr) kernel->BroadcastNotification(kSystemUiNotice, 0);
+            rex::Runtime* rt = runtime();
+            std::lock_guard<std::mutex> lock(g_dt_overlay_notice_mutex);
+            g_dt_overlay_notice_up.store(false, std::memory_order_release);
+            if (rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr) {
+                kernel->BroadcastNotification(kSystemUiNotice, 0);
+            }
         }
+    }
+
+    // The "up" notice, if a screen is up, a race is running and the game has not
+    // been told yet. When a screen opens, and once a present after that: a second
+    // screen opened in a race while a first has been up since the menus, or a
+    // race that starts under the settings, pauses too.
+    void SendOverlayNoticeIfRace() {
+        if (overlay_screens_open_ == 0 || overlay_notice_sent_ || !dt_aspect::RaceHudIsUp()) return;
+        rex::Runtime* rt = runtime();
+        rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
+        if (kernel == nullptr) return;
+        overlay_notice_sent_ = true;
+        {
+            std::lock_guard<std::mutex> lock(g_dt_overlay_notice_mutex);
+            g_dt_overlay_notice_up.store(true, std::memory_order_release);
+            kernel->BroadcastNotification(kSystemUiNotice, 1);
+        }
+        REXLOG_WARN("overlay: a race is running -- the game is told a system screen is up (it pauses)");
+    }
+
+    // [Display] refresh_rate = display: the display's rate was read once, as the
+    // window opened. A window moved to another monitor, or a Steam Deck put in
+    // its dock, kept the first display's rate until the next start. Asked again
+    // every two seconds, on the thread the window belongs to.
+    void RefreshDisplayRate() {
+        if (g_ini_picked.rate != "display") return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - display_rate_asked_ < std::chrono::seconds(2)) return;
+        display_rate_asked_ = now;
+        app_context().CallInUIThread([this] {
+            if (rex::ui::Window* w = window()) dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
+        });
     }
 
 
@@ -4267,7 +4370,7 @@ protected:
             const auto now = std::chrono::steady_clock::now();
             if (!unlocked.empty()) {
                 if (!achievements_toast_) {
-                    achievements_toast_ = std::make_unique<rex::ui::AchievementToastDialog>(
+                    achievements_toast_ = std::make_unique<DtAchievementToast>(
                         overlay_imgui_.get(), overlay_immediate_.get(), rt);
                 }
                 for (const auto& event : unlocked) achievements_toast_->Push(event);
@@ -4513,6 +4616,8 @@ private:
     bool achievements_noted_ = false;   // this list was announced by NoteOverlayScreen
     int overlay_screens_open_ = 0;      // NoteOverlayScreen's count (render thread only)
     bool overlay_notice_sent_ = false;  // the game was told "up" and is owed "gone"
+    static constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
+    std::chrono::steady_clock::time_point display_rate_asked_{};   // RefreshDisplayRate
     std::atomic<int> achievements_key_requests_{0};
     bool startup_hint_done_ = false;
     bool toast_test_done_ = false;

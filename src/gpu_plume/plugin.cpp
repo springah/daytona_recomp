@@ -250,6 +250,13 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
       // frame paid it, and boot ran at ~5fps with the main thread busy-spinning
       // on a cursor only the drain advances. A kick is the one event the drain
       // exists to service; sleeping through it is the wrong latency trade.
+      //
+      // The mutex is taken and let go first: the drain looks at the pointer
+      // and then waits, and a kick that landed between the two was notified to
+      // nobody and waited out the drain's 1 ms (2026-12-18). With the pointer
+      // looked at under the mutex there (the wait's predicate), a kick is
+      // either seen by that look or wakes the wait.
+      { std::lock_guard<std::mutex> lk(wake_mutex_); }
       wake_cv_.notify_one();
     }
     // Same side-effectful path as packet writes (scratch mirror, COHER flag):
@@ -275,9 +282,15 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
       if (write_ptr == kWritePointerUnset || write_ptr == read_ptr_ || ring_ptr_ == 0 ||
           memory_ == nullptr) {
         // Parked until a kick (WPTR write) wakes us; the timeout is only a
-        // safety net against a missed notify, not the service latency.
+        // safety net against a missed notify, not the service latency. The
+        // predicate looks at the pointer again under the mutex, so a kick that
+        // came since the look above is not slept through.
         std::unique_lock<std::mutex> lk(wake_mutex_);
-        wake_cv_.wait_for(lk, std::chrono::milliseconds(1));
+        wake_cv_.wait_for(lk, std::chrono::milliseconds(1), [this] {
+          const uint32_t w = write_ptr_.load();
+          return !workers_running_ || (w != kWritePointerUnset && w != read_ptr_ && ring_ptr_ != 0 &&
+                                       memory_ != nullptr);
+        });
         continue;
       }
       rex::memory::RingBuffer reader(memory_->TranslatePhysical(ring_ptr_), ring_size_);

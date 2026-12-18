@@ -51,6 +51,10 @@
 // true, run the dialog, delay, broadcast false. With no dialog to show, this is
 // that sequence with the middle removed: the blade opens and closes at once.
 namespace {
+}  // namespace
+extern std::atomic<bool> g_dt_overlay_notice_up;   // main.cpp
+extern std::mutex g_dt_overlay_notice_mutex;       // main.cpp
+namespace {
 void DtBladeOpenClose(const char* name, std::atomic<uint32_t>& calls) {
     if (calls.fetch_add(1, std::memory_order_relaxed) == 0) {
         REXLOG_WARN("{}: this port has no such blade -- reporting it opened and closed "
@@ -62,7 +66,16 @@ void DtBladeOpenClose(const char* name, std::atomic<uint32_t>& calls) {
     // `false` broadcast too early is one nobody is listening for -- which is the
     // same freeze by a different route.
     rex::thread::Sleep(std::chrono::milliseconds(100));
+    // One of the port's own screens may be up over a race, with the game paused
+    // for it (main.cpp, NoteOverlayScreen): this "closed" must not let the race
+    // run on behind it, so the game is then told again that a screen is up.
+    // Under the port's mutex, so that its own "gone" cannot fall between the
+    // two notices here and leave the last word "up".
+    std::lock_guard<std::mutex> lock(g_dt_overlay_notice_mutex);
     REX_KERNEL_STATE()->BroadcastNotification(0x9, false);
+    if (g_dt_overlay_notice_up.load(std::memory_order_acquire)) {
+        REX_KERNEL_STATE()->BroadcastNotification(0x9, true);
+    }
 }
 }  // namespace
 

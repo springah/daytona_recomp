@@ -8,7 +8,81 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-Four rarer bugs from the review. Not built or run on a Mac.
+Stability and less wasted processor time; four rarer bugs from the review. No new features. Not built
+or run on a Mac.
+
+- **The crackle on a Steam Deck is gone** (Linux; SDK `sdl_audio_driver.cpp`). At every new sound (a
+  menu choice, a new screen) the sound had holes of exactly one audio frame, 5.3 ms each, in small
+  clusters: 12 to 28 of them in the first 100 seconds, in every version tried back to v1.2.11. The SDK
+  reported no under-run, and Windows had none at all. The cause: SDL asks the audio system for 1024
+  samples at a time by default, four of the game's frames, and the SDK asks the game for each frame the
+  device takes at once: four requests back to back, then nothing for 21 ms. The game's mixer is written
+  for a console that asks for one frame every 5.3 ms and handed over empty frames. (Windows' audio system
+  takes about two frames at a time whatever is asked for.) The SDK now asks for a buffer of 512 samples on
+  Linux; `SDL_AUDIO_DEVICE_SAMPLE_FRAMES` in the environment still decides if a system needs more. With
+  512 or 256 the same run has 1 hole, at the same moment every time.
+- **An audio under-run is said in the log.** When the device needs a frame and none is ready the SDK
+  plays silence, which is heard as a tick; nothing said so. One line a second at most, forty in all, with
+  how long the game had gone without handing a frame over. (Frames the game itself hands over empty in
+  the middle of sound are counted too, at debug level: that count is what told the two apart.)
+- **The timer thread no longer spins** (Linux; SDK `timer_queue.cpp`). One timer is always armed, the
+  kernel's 1 ms time stamp, so the SDK's timer thread never had more than a millisecond to wait and spun
+  through most of it: 15 % of a core on a Steam Deck, now under 1 % (the whole game in a race there:
+  97 % of a core before, 85 % after, the pictures as evenly spaced as before). It blocks until the next timer
+  is due. Windows keeps the old wait: a timed wait there is only as fine as the system timer, and a
+  timer a millisecond late is a change to the game's timing that needs measuring first. (The bundled
+  library's blocking wait had its arguments in the wrong order and had never compiled; fixed.)
+- **A thread that is stuck is stopped and reported** (Linux above all). When no handler takes a fault,
+  the SDK's signal handler on Linux simply returns, which sends the thread back to the instruction that
+  faulted, for ever: a whole core, nothing in the log. That is how the thread found on 17 December went
+  unnoticed in six releases, and it is what any real crash of a thread looked like there. The same
+  instruction faulting on the same address thousands of times within one second is now logged as an
+  error, once, and the thread is stopped where it is (`exception_handler_posix.cpp`; the same rule in
+  `mmio_handler.cpp` for a fault answered "another thread has cleared this watch" over and over, on every
+  system). Stopped rather than ended with the program: that thread was one nobody needed, and the game
+  played on. Within one second, so that a healthy thread's rare visits never add up.
+- **The settings' VSync box works under the native renderer on Linux.** It showed unticked whatever
+  `daytona.ini` said and saved nothing, because the setting it reads belongs to the emulated renderer,
+  which a Linux build only loads on request. Where nobody has the setting the port now makes it
+  (`RegisterNativeVsyncSetting`); it shows the file's value and "Save to config" writes it. As before it
+  is read when the game starts.
+- **The pause behind the settings has no gaps.** A second screen opened in a race while a first had been
+  up since the menus now pauses, as does a race that starts under an open screen; and a sign-in or
+  marketplace stand-in that reports itself closed while the settings are up no longer lets the race run
+  on behind them.
+- **The "unlocked" notice is readable on a Steam Deck.** It is drawn in the settings' font, and its box,
+  icon and margins grow with it (SDK: `AchievementToastDialog::SetUiScale`).
+- **`refresh_rate = display` follows the display.** The rate was read once as the window opened; a
+  window moved to another monitor, or a Deck put in its dock, kept the first display's rate until the
+  next start. It is asked again every two seconds.
+- **A swapchain picture is never left acquired.** When the present blit could not be recorded the
+  acquired picture was dropped, and a swapchain that runs out of pictures freezes (Vulkan). It is now
+  presented as it is.
+- **The graphics ring's drain cannot sleep through a kick.** A kick that landed between its look at the
+  ring and its wait was notified to nobody and waited out a millisecond.
+- **Checked.** Windows, by scripted pad and the autopilot: races at 60 and at the display's 100 pictures
+  a second, the pause behind the settings and behind the list, the settings and the list at the title
+  and the Main Menu (nothing sent, the game stays where it is), the notice, 0 errors, no under-run line;
+  the release staging check. Linux (the AppImage built in the Ubuntu 22.04 userland, run in WSL): the two
+  test races, 0 errors; and the fault of 17 December brought back on purpose (LLVM's libunwind forced
+  ahead of libgcc_s): no thread left spinning, each stuck thread stopped and said in the log, a normal run
+  saying nothing. Steam Deck through Steam: the same race before and after (97 % of a core, then 85 %;
+  the timer thread from 15 % to under 1 %; the pictures as evenly spaced), the VSync box ticked, the
+  notice at the settings' text size, the pause in a race; the sound output recorded and counted: 1 hole
+  in each of three runs where the builds before had 12 to 28, and over a run with a race no clicks where
+  there were 13 to 18. Two independent reviews; the second found two faults, both fixed before any of it
+  was committed (the stuck-thread count could add up over hours and stop a healthy thread, so it counts
+  within one second; a pause notice could be left standing by a race between two threads, so the two
+  now share a lock). **Not checked:** the sound by ear; the attract mode's demo race; a display change
+  while the game runs; a failed present blit (by reading only); a real key or pad.
+- **Not changed, on purpose.** A second audit for busy waits pointed at the ring drain's wait for the
+  game, which the Deck's own log shows idle during a race (every park is at start-up); at the vblank
+  thread's 1 ms poll; and at the SDK's wait on several things at once, which on Linux looks again every
+  millisecond instead of being woken. That last one was tried (woken by the signal itself) and taken out
+  again: it made the crackle above ten times worse, 160 holes instead of 15, because the game was then
+  asked for its four frames with no pause at all between them. It is what showed where the crackle came
+  from. A stand-in for an
+  unimplemented system call returns its first argument; no run has ever reached one.
 
 - **Opening the settings or the achievements list during a race pauses it.** The car drove on behind the
   F4 settings and behind the list opened with F7. During a race (the race HUD is up) the game is now

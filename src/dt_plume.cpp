@@ -1594,6 +1594,7 @@ bool BuildIndexBuffers() {
 void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t vertex_count,
                    const uint8_t* base);
 void EndFrame(bool present);
+void PresentableAsItIs(plume::RenderCommandList* cmd, plume::RenderTexture* backbuffer);
 void FlushConstants(const uint8_t* base);
 // The body of BuildPipelines without the lock, so a caller that already holds
 // g_mutex (EndFrame, via OnResolve/OnFrameEnd) can build a pipeline the
@@ -6022,8 +6023,10 @@ void EndFrame(bool present) {
 
     if (backbuffer != nullptr) {
         // COLOR_WRITE: the next frame draws into it.
-        RecordPresentBlit(g_cmd.get(), backbuffer, swap_index,
-                          plume::RenderTextureLayout::COLOR_WRITE);
+        if (!RecordPresentBlit(g_cmd.get(), backbuffer, swap_index,
+                               plume::RenderTextureLayout::COLOR_WRITE)) {
+            PresentableAsItIs(g_cmd.get(), backbuffer);
+        }
     }
     if (report) {
         g_cmd->copyTextureRegion(
@@ -6333,6 +6336,23 @@ plume::RenderBlendDesc BlendDescFromControl(uint32_t bc, uint8_t write_mask) {
     return d;
 }
 
+// A swapchain picture that has been acquired has to be presented. The present
+// blit can refuse (its pipeline or this picture's framebuffer is missing, after
+// a resize that went wrong), and the paths that returned there left the picture
+// acquired: a swapchain has only a few, and once they are all out the next
+// acquire waits for good, which is a frozen picture (Vulkan). So the picture is
+// made presentable as it is and shown, whatever it holds, and the chain stays
+// whole; the next resize check gets its chance to rebuild what was missing.
+void PresentableAsItIs(plume::RenderCommandList* cmd, plume::RenderTexture* backbuffer) {
+    static uint32_t said = 0;
+    if (said++ < 4) {
+        REXLOG_WARN("plume: the present blit could not be recorded; the acquired picture is "
+                    "presented as it is, so that the swapchain is not left short of one");
+    }
+    const plume::RenderTextureBarrier to_present(backbuffer, plume::RenderTextureLayout::PRESENT);
+    cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_present, 1);
+}
+
 // Put the frame target on the screen without touching the recording.
 //
 // A guest Swap is the only moment a picture is finished, but by the time it
@@ -6364,8 +6384,7 @@ void PresentTarget() {
     // EndFrame's readback copy and the resolve capture expect to find it in.
     if (!RecordPresentBlit(g_upload_cmd.get(), backbuffer, swap_index,
                            plume::RenderTextureLayout::COPY_SOURCE)) {
-        g_upload_cmd->end();
-        return;
+        PresentableAsItIs(g_upload_cmd.get(), backbuffer);
     }
     g_upload_cmd->end();
 
