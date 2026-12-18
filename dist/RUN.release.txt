@@ -165,10 +165,15 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
 SETTINGS AND LOGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"
-  writes daytona.ini for you. The overlay also has a "Quit game" button; on a
-  pad, hold Start+Select for 3 seconds to quit. Opening the settings (or the
-  achievements list, F7) during a race pauses it: the game's own pause menu
-  is there when you close them, and Resume carries on.
+  writes daytona.ini for you and says "Saved", or "NOT saved" and why, under
+  its buttons (a switch given for one start, such as --update, is not
+  written). "Reset all to defaults" gives the settings of a new install. A
+  line of daytona.ini that the game cannot read is named in the log, and the
+  line of keys at the start says how many there are. The overlay also has a
+  "Quit game" button; on a pad, hold Start+Select for 3 seconds to quit.
+  Opening the settings (or the achievements list, F7) during a race pauses
+  it: the game's own pause menu is there when you close them, and Resume
+  carries on.
 
   Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once.
@@ -225,7 +230,9 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   when there is one, offers to download it, check its SHA-256 and put it in
   place: the program files next to daytona.exe are replaced, your game
   files, saved games and daytona.ini are not touched. "Restart now" then
-  starts the new version; Play starts the one you have.
+  starts the new version; Play starts the one you have. Only full releases
+  are offered: never a pre-release, a draft, or a version with a suffix such
+  as -rc1.
   While playing: press F4 (or Start+Select on a pad) and "Check for updates"
   in the small window at the top right (on a pad, LB / RB come round to it).
   It asks GitHub once, the game keeps running, and the answer shows below the

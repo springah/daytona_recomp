@@ -23,7 +23,7 @@ are included: you bring your own copy.
    [Releases](https://github.com/springah/daytona_recomp/releases): a Windows
    zip or a Steam Deck / Linux AppImage (the last macOS app, in a zip, is
    v1.2.7's).
-2. Start `daytona.exe` (or the AppImage, or `Daytona.app`).
+2. Start `daytona.exe` (or the AppImage; in the v1.2.7 macOS zip, `Daytona.app`).
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it. On Windows it has file dialogs; on the other two you type or
    paste the path. On a Steam Deck the AppImage also unpacks it from a

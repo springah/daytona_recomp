@@ -33,8 +33,8 @@ struct Entry {
 inline constexpr size_t kEntryCount = 125;
 extern const Entry kEntries[kEntryCount];
 
-// Recorded on every intercepted call. Cheap by DEFAULT: two relaxed atomic
-// increments. Under DT_TRACE_D3D9=1 it additionally does first-call argument
+// Recorded on every intercepted call. Cheap by DEFAULT: two or three unlocked
+// counter bumps (no `lock` instruction since 2026-12-18). Under DT_TRACE_D3D9=1 it additionally does first-call argument
 // capture, four argument histograms and per-draw call-order capture -- which is
 // emphatically not cheap, and is why it is opt-in.
 void Record(size_t index, const PPCContext& ctx);

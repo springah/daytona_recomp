@@ -241,13 +241,61 @@ void NoteArg(size_t index, size_t reg, uint32_t v) {
     }
 }
 
+// A counter bump WITHOUT a locked read-modify-write. fetch_add is a `lock xadd`,
+// and the untraced path below did three of them on every intercepted D3D9 call
+// -- thousands a frame, about 1 % of the game's main thread in a 2026-12-18
+// profile. A plain load and store is a couple of ordinary instructions. Two
+// threads bumping at once can lose a count; for a positive control, a "how
+// many entry points fired" tally and a dump cadence that is harmless, and the
+// calls come from one render thread anyway (see g_scratch below).
+template <typename T>
+T Bump(std::atomic<T>& a) {
+    const T v = a.load(std::memory_order_relaxed);
+    a.store(v + 1, std::memory_order_relaxed);
+    return v;
+}
+
 }  // namespace
 
 bool TraceEnabled();
 
+namespace {
+// TraceEnabled() read once, at start-up. Record() used to ask the function on
+// every call, and its function-local static pays a thread-safe-init guard check
+// each time; this is one plain load. (Nothing calls Record before main: the
+// hooks only run once the guest does.)
+const bool g_trace_on = TraceEnabled();
+
+// The untraced summary lines repeat all run long (one a second, and one every
+// 600 frames) and were most of a player's log. Since 2026-12-18 the first
+// `keep_first` of each print, then one in ten; under DT_TRACE_D3D9=1 all of them.
+std::atomic<uint32_t> g_periodic_dumps{0};
+std::atomic<uint32_t> g_tick_dumps{0};
+bool KeepRepeating(std::atomic<uint32_t>& count, uint32_t keep_first) {
+    if (g_trace_on) return true;
+    const uint32_t n = count.fetch_add(1, std::memory_order_relaxed) + 1;
+    return n <= keep_first || (n - keep_first) % 10u == 0u;
+}
+}  // namespace
+
 void Record(size_t index, const PPCContext& ctx) {
     if (index >= kEntryCount) return;
     Slot& s = g_slots[index];
+
+    // The untraced path, i.e. normal play: only the unconditional counting the
+    // comments below explain, done with unlocked bumps (see Bump). Same counters, same dump
+    // cadence, same summary line as before 2026-12-18; only cheaper.
+    if (!g_trace_on) {
+        Bump(s.count);
+        if (index == kDrawIndex) Bump(g_draws);
+        const uint64_t v0 = Bump(g_total);
+        if (v0 != 0u && (v0 % 500000u) == 0u && KeepRepeating(g_periodic_dumps, 10)) {
+            Dump("periodic");
+        }
+        return;
+    }
+
+    // From here on DT_TRACE_D3D9=1: exactly the old behaviour, locked counts.
     s.count.fetch_add(1, std::memory_order_relaxed);
 
     // Draw counting is unconditional, and must stay outside the capture guard
@@ -267,11 +315,7 @@ void Record(size_t index, const PPCContext& ctx) {
     //
     // What stays unconditional is the counting above, because that is what keeps
     // the positive control and the one-line summary honest with the census off.
-    if (!TraceEnabled()) {
-        const uint64_t v0 = g_total.fetch_add(1, std::memory_order_relaxed);
-        if (v0 != 0u && (v0 % 500000u) == 0u) Dump("periodic");
-        return;
-    }
+    // (With the census off that counting is the early return at the top.)
 
     if (!s.captured.load(std::memory_order_relaxed)) {
         s.r3 = ctx.r3.u32; s.r4 = ctx.r4.u32; s.r5 = ctx.r5.u32;
@@ -344,7 +388,7 @@ void OnFrame() {
         }
     }
 
-    if (f == 60 || (f % 600) == 0) Dump("frame tick");
+    if ((f == 60 || (f % 600) == 0) && KeepRepeating(g_tick_dumps, 5)) Dump("frame tick");
 }
 
 // The full census is ~480 lines and it is dumped at frame 60, at every scene

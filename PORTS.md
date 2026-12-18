@@ -8,7 +8,7 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 | OS | Build | Status |
 |----|-------|--------|
 | Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.14 (SDK v0.9.3.1 + 44 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.14 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.14 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode, or added to Steam as a non-Steam game and played in Game Mode) |
 | macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 44 changes (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 46 changes (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, the app's own
@@ -44,7 +44,8 @@ can set a setting's default; and `8147e210`, keyboard binds with several
 keys, a stick ramp and scripted keys for tests. The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture);
-v1.2.14 was built at the current pin (`f9935938`); v1.2.13 at `e78e6794`, one change before it.
+the current pin is `4518dae6`. v1.2.14 was built at `f9935938`, two changes before it; v1.2.13 at
+`e78e6794`, one change before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

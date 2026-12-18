@@ -6,6 +6,68 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+Windows and Steam Deck / Linux (the macOS version is on hold).
+
+Smoother on a Steam Deck and less processor time. Stability and speed only; no new features. Not built
+or run on a Mac.
+
+- **Smoother in the heaviest stretch of the track.** On the start/finish straight, with the grandstands
+  and the pack of cars, a picture took slightly longer than its time at 90 pictures a second, every lap.
+  The renderer's own work for each draw is now much smaller. Vertex data is copied once instead of three
+  times (measured on Windows: 59 ms down to 23 ms per 300 frames). Each texture lookup is remembered
+  between draws within a frame (49 ms down to 26 ms per 300 frames). On the Deck, in an autopilot race of
+  52 measured windows, 5 to 7 windows ran long before; with the vertex change it was 0, 1 and 0 in three
+  runs. With the texture change as well: 1 and 2 windows, each about 12 ms over. The renderer's
+  per-draw work on the Deck went from about 408 ms to about 230 ms in every 300 frames.
+- **Both changes were checked against the old code.** Old and new code ran side by side on every draw:
+  over 10 million vertex comparisons and over 90 million texture-lookup comparisons on Windows and on
+  the Deck, no difference. Every
+  vertex layout is also compared with the old code the first time it is used, and the game falls back to
+  the old code for that layout if the two ever differ.
+- **Less processor time.** On the Deck the main thread went from 62 to 66 % of a core down to 56 %, and the
+  whole game from about 83 % to 77 % (with the vertex change). On Windows the SDK's timer thread used 14
+  to 17 % of a core by spinning; it now sleeps and uses about 1 % (SDK `timer_queue.cpp`).
+- **The vertical-blank tick is on time.** The thread that delivers the game's vertical-blank tick now
+  sleeps until each tick's exact time instead of looking every millisecond. On the Deck every tick goes
+  out within about 0.1 ms of its time (up to 1 ms late before). On Windows it is typically 0.25 to 0.5 ms
+  late (1 to 2 ms before). `DT_VBLANK_POLL=1` in the environment brings the old behaviour back.
+- **Sound on Linux: the crackle fix no longer depends on the buffer the system gives.** v1.2.14 asked
+  for a small audio buffer, which is only a request: Bluetooth audio or another program can force a
+  bigger one, and the crackle at every new sound would be back. The SDK now asks the game for sound
+  frames evenly spaced in time (about one every 4.8 ms) instead of as many at once as the device took.
+  Measured on a Deck, one-frame holes in a 100 second run: with the old 1024-sample buffer forced, 23
+  to 27 without the change and 1 with it; with a 2048-sample buffer forced, 73 without and 1 with; at
+  the shipped setting 1 as before (the same moment of the same run each time). No under-runs in any
+  run. Linux only; `REX_AUDIO_PACE_CALLBACKS=false` in the environment turns it off.
+- **A diagnostic is off unless asked for.** It read the whole picture back from the GPU every 300 frames.
+  It now runs only with `DT_PLUME_CENSUS=1`. On the Deck that alone took the long windows from 7 to 4 or
+  5 of 52.
+- **Saving settings is more robust on Windows.** If another program (a virus scanner, OneDrive, an
+  editor) has `daytona.ini` open at the moment of saving, the game retries briefly and then writes the
+  file in place, instead of reporting "NOT saved". Found by a review of v1.2.13 and v1.2.14, where the
+  safer save was introduced.
+- **A possible deadlock removed, never seen.** The pause notice sent to the game when the settings or the
+  achievements list open during a race is now sent from the UI thread, not from inside the renderer. It
+  took a kernel lock while the renderer's lock was held. Checked on Windows and the Deck: the settings in
+  a race, the list in a race, and the game's own Achievements menu entry.
+- **Quieter log.** Repeating diagnostic dumps are written the first few times and then one time in ten.
+  Everything is written as before with `DT_TRACE_D3D9=1`.
+- **Small fixes.** An overlay picture whose upload failed is tried again instead of never being drawn.
+  The log no longer says `vsync` "has no effect" when it does. A callback is cleared on shutdown. The
+  first timing line of the log no longer reads 0 ms.
+- **SDK.** Two changes (the timer thread on Windows, the audio pacing on Linux): the pin moves from
+  `f9935938` to `4518dae6`.
+- **Not changed, on purpose.** The waits at start-up are the game's own pacing. Letting the CPU record a
+  frame while the GPU finishes the previous one would gain more in heavy scenes, but it touches the
+  swap-chain code where the Deck freezes of earlier versions were, so it is not in this batch.
+- **Not checked.** A window resize, a track other than the autopilot's, and the frame-rate setting
+  changed while playing were not run with the new texture and vertex code (covered by the self-check and
+  a code review only). The save fallback was tested with a file held open by a test program, not with a
+  real virus scanner or OneDrive. Bluetooth audio itself was not tried (a forced large buffer stood in for it), and nobody has listened to
+  the paced sound yet: it was recorded and counted. macOS (on hold).
+
 ## v1.2.14 — 2026-12-18
 
 Windows and Steam Deck / Linux (the macOS version is on hold; v1.2.7 is its newest build).

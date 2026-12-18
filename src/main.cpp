@@ -353,12 +353,34 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::s
     if (const auto status = std::filesystem::status(target, ec); !ec && std::filesystem::exists(status)) {
         std::filesystem::permissions(tmp, status.permissions(), ec);
     }
-    std::filesystem::rename(tmp, target, ec);
-    if (ec) {
-        std::string reason = ec.message();
-        std::filesystem::remove(tmp, ec);
-        return fail("the new file could not take its place (" + reason + ")");
+    // 2026-12-18: on Windows the rename fails with a sharing violation while another program has
+    // the file (or the fresh .tmp) open without delete-sharing: a virus scan of the new file,
+    // OneDrive or Dropbox syncing the folder, an editor. The old in-place rewrite worked then, so
+    // the rename is tried a few times (this runs on the render thread: 5 x 50 ms at most) and then
+    // the file is rewritten in place as before; the .tmp written in full has shown there is room.
+    for (int attempt = 0;; ++attempt) {
+        std::filesystem::rename(tmp, target, ec);
+        if (!ec) return true;
+        if (attempt == 4) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    const std::string reason = ec.message();
+    {
+        std::ofstream out(target, std::ios::binary | std::ios::trunc);
+        if (out) {
+            for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
+            out.flush();
+        }
+        if (!out) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return fail("the new file could not take its place (" + reason + ") and the file could "
+                        "not be rewritten in place");
+        }
+    }
+    std::filesystem::remove(tmp, ec);
+    REXLOG_WARN("{}: the new file could not take its place ({}); rewritten in place instead",
+                rex::path_to_utf8(target), reason);
     return true;
 }
 
@@ -1532,7 +1554,7 @@ bool OverlayHidesCvar(std::string_view name) {
 // font; the rest are plumbing a player has no reason to touch.
 bool OverlayCvarIsAdvanced(std::string_view name) {
     static constexpr std::string_view kAdvanced[] = {
-        "audio_maxqframes", "ffmpeg_verbose",    "input_backend", "guide_button",
+        "audio_maxqframes", "audio_pace_callbacks", "ffmpeg_verbose", "input_backend", "guide_button",
         "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
         "window_width",     "window_height",     "fullscreen",    "overlay_scale",
         "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
@@ -3119,6 +3141,11 @@ public:
         g_pad_claim_drawer.store(nullptr);
         rex::ui::UnregisterBind("bind_settings");
         rex::ui::UnregisterBind("bind_achievements");
+        // The game's Achievements entry calls back into `this` (OnPostSetup); a
+        // kernel that outlived the app would call a dead object (2026-12-18).
+        if (rex::Runtime* rt = runtime()) {
+            if (rex::system::KernelState* kernel = rt->kernel_state()) kernel->set_show_achievements_ui({});
+        }
         // A list still open owns itself; nothing draws it any more, so it goes
         // here, before the drawer it is registered with (a member).
         delete achievements_list_;
@@ -3438,9 +3465,11 @@ protected:
         }
         if (config.gpu_plugin == "plume") {
             for (const GpuPluginIniSetting& setting : g_ini_gpu_plugin_only) {
-                // The one key of these the native renderer has its own answer
-                // to; it says what it made of it when it creates its frame target.
-                if (setting.cvar == "resolution_scale") continue;
+                // The keys of these the native renderer has its own answer to:
+                // the scale (it says what it made of it when it creates its frame
+                // target) and vsync ([Display] vsync also goes to dt_plume::SetVsync
+                // in LoadDaytonaIni; until 2026-12-18 this said it did nothing).
+                if (setting.cvar == "resolution_scale" || setting.cvar == "vsync") continue;
                 REXLOG_WARN("daytona.ini: {} has no effect on the native renderer (it belongs "
                             "to the Xenos GPU plugin, --gpu_plugin=xenos only)", setting.text);
             }
@@ -4272,13 +4301,30 @@ protected:
             SendOverlayNoticeIfRace();
         } else if (overlay_screens_open_ > 0 && --overlay_screens_open_ == 0 && overlay_notice_sent_) {
             overlay_notice_sent_ = false;
+            PostOverlayNotice(false);
+        }
+    }
+
+    // Sends the "a system screen is up / gone" notice from the UI thread. The
+    // callers run in the pre-draw hook, on the render thread with the renderer's
+    // mutex held, and BroadcastNotification takes the kernel's global lock: a
+    // thread holding that lock and then wanting the renderer would deadlock with
+    // the present (2026-12-18; nothing on the present path took a kernel lock
+    // before v1.2.13). Deferred even on the UI thread (the set-up window presents
+    // there), so it never runs under the renderer's mutex; the UI thread runs
+    // what is posted in order, so an "up" is never overtaken by its "gone". The
+    // flag and the notice change together under the mutex the blade stand-ins in
+    // stubs.cpp take. After a quit nothing more is accepted, and a function
+    // still queued then finds no runtime and does nothing.
+    void PostOverlayNotice(bool up) {
+        app_context().CallInUIThreadDeferred([this, up] {
             rex::Runtime* rt = runtime();
             std::lock_guard<std::mutex> lock(g_dt_overlay_notice_mutex);
-            g_dt_overlay_notice_up.store(false, std::memory_order_release);
+            g_dt_overlay_notice_up.store(up, std::memory_order_release);
             if (rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr) {
-                kernel->BroadcastNotification(kSystemUiNotice, 0);
+                kernel->BroadcastNotification(kSystemUiNotice, up ? 1 : 0);
             }
-        }
+        });
     }
 
     // The "up" notice, if a screen is up, a race is running and the game has not
@@ -4291,11 +4337,7 @@ protected:
         rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
         if (kernel == nullptr) return;
         overlay_notice_sent_ = true;
-        {
-            std::lock_guard<std::mutex> lock(g_dt_overlay_notice_mutex);
-            g_dt_overlay_notice_up.store(true, std::memory_order_release);
-            kernel->BroadcastNotification(kSystemUiNotice, 1);
-        }
+        PostOverlayNotice(true);
         REXLOG_WARN("overlay: a race is running -- the game is told a system screen is up (it pauses)");
     }
 
@@ -4470,7 +4512,10 @@ protected:
                 g_achievements_open.store(false, std::memory_order_release);
                 REXLOG_WARN("achievements: the list closed{}",
                             on_closed ? "; the game is told" : "");
-                if (on_closed) on_closed();
+                // The SDK's "closed" broadcasts to the game, which takes the
+                // kernel's global lock: from the UI thread, not here under the
+                // renderer's mutex (see PostOverlayNotice, 2026-12-18).
+                if (on_closed) app_context().CallInUIThreadDeferred(std::move(on_closed));
                 if (achievements_noted_) {
                     achievements_noted_ = false;
                     NoteOverlayScreen(false);

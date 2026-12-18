@@ -97,7 +97,10 @@ CONTROLS
 SETTINGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"
-  writes daytona.ini for you. The overlay also has a "Quit game" button; on a
+  writes daytona.ini for you and says "Saved", or "NOT saved" and why (a
+  switch given for one start is not written; "Reset all to defaults" gives
+  the settings of a new install; a line of daytona.ini that the game cannot
+  read is named in the log). The overlay also has a "Quit game" button; on a
   pad, hold Start+Select for 3 seconds to quit. The Main Menu's Achievements
   entry (or F7) lists the game's achievements with the ones you have
   unlocked; B closes it. Opening the settings or that list during a race
@@ -109,7 +112,8 @@ SETTINGS
   the game keeps running). When there is one, it shows the release page's
   address and "Open release page" opens it in your browser (none comes up in
   Game Mode: use the address); nothing is downloaded, a new version is a new
-  AppImage that you put in this one's place.
+  AppImage that you put in this one's place. Only full releases are named:
+  never a pre-release or a version with a suffix such as -rc1.
 
   Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once. On a Steam

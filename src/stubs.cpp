@@ -802,9 +802,23 @@ REX_HOOK_RAW(sub_82233C80) {
     // same WARN cadence, so an unattended run records WHY it is parked.
     {
         static uint32_t frames = 0;
-        if ((++frames % 1800) == 0) daytona_debug::LogCensus("periodic");
-        if ((frames % 1800) == 0) dt_shader_dump::Dump("periodic");
-        if ((frames % 1800) == 0) dt_plume::Dump("periodic");
+        // ~40 lines each time and the same all run long: the first 5, then one in
+        // ten (2026-12-18); every one under DT_TRACE_D3D9=1.
+        static uint32_t inventories = 0;
+        static const bool trace_on = [] {
+            const char* p = std::getenv("DT_TRACE_D3D9");
+            return p != nullptr && std::atoi(p) != 0;
+        }();
+        bool inventory = (++frames % 1800) == 0;
+        if (inventory && !trace_on) {
+            ++inventories;
+            inventory = inventories <= 5 || (inventories - 5) % 10 == 0;
+        }
+        if (inventory) {
+            daytona_debug::LogCensus("periodic");
+            dt_shader_dump::Dump("periodic");
+            dt_plume::Dump("periodic");
+        }
         // Re-read the shader containers well after creation, once the game
         // has been drawing, to see whether the runtime patched them.
         if (frames == 600 || frames == 3600) {

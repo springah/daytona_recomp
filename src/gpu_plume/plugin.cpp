@@ -37,6 +37,7 @@
 #include <rex/logging.h>
 #include <rex/memory/ring_buffer.h>
 #include <rex/memory/utils.h>
+#include <rex/platform.h>
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/interfaces/graphics.h>
 #include <rex/system/kernel_state.h>
@@ -47,11 +48,32 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <cstdlib>
 #include <mutex>
 #include <cstring>
 #include <thread>
 #include <vector>
+
+// For the vblank thread's precise wait (VsyncLoop): a high-resolution waitable timer on Windows,
+// clock_nanosleep on Linux. macOS keeps the 1 ms sleep and needs neither.
+#if REX_PLATFORM_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002   // Windows 10 1803 and later
+#endif
+#elif REX_PLATFORM_LINUX
+#include <cerrno>
+#include <time.h>
+#endif
 
 // The rate of the vblank tick handed to the game. Not a player's setting: the port's frame-rate
 // mode (src/dt_fps_blend.cpp) sets it, and keeps the game at 60 steps a second while it does.
@@ -1010,6 +1032,114 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
     uint64_t interval = std::max(uint64_t(1), uint64_t(double(tick_frequency) / refresh_hz));
     uint64_t last = rex::chrono::Clock::QueryGuestTickCount();
 
+    // Where each tick belongs (2026-12-18). Tick n is due at base + n periods, worked out from n
+    // each time rather than by adding a rounded-down interval, so the schedule does not drift; a
+    // rate change starts a new base, which still owes nothing. Both ways of waiting below are
+    // measured against this same schedule, so their lateness figures compare.
+    uint64_t base = last;
+    uint64_t tick_n = 1;
+    auto due_of = [&](uint64_t n) {
+      return base + uint64_t(double(n) * double(tick_frequency) / refresh_hz);
+    };
+
+    // How the thread waits for the next tick (2026-12-18). It used to look every millisecond, so a
+    // tick went out up to a millisecond late, plus the scheduler's slack, at random. It now sleeps
+    // until the tick's own time on a timer that wakes on time. DT_VBLANK_POLL=1 brings the old
+    // 1 ms look back, unchanged, so the two can be compared in the same minutes. macOS keeps the
+    // 1 ms look: the port's Mac build is on hold and this cannot be tried there.
+    bool poll = false;
+    if (const char* p = std::getenv("DT_VBLANK_POLL")) poll = std::atoi(p) == 1;
+#if REX_PLATFORM_MAC
+    poll = true;
+#endif
+#if REX_PLATFORM_WIN32
+    // A high-resolution waitable timer wakes within a fraction of a millisecond of its time; an
+    // ordinary one only on the system's timer tick. Older Windows (before 10 1803) cannot make
+    // one, and then the thread looks every millisecond as before rather than spinning.
+    HANDLE wait_timer = nullptr;
+    if (!poll) {
+      wait_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                          TIMER_MODIFY_STATE | SYNCHRONIZE);
+      if (wait_timer == nullptr) {
+        REXLOG_WARN("rexgpu-plume: no high-resolution timer on this Windows (error {}); the vblank "
+                    "thread looks every millisecond instead", GetLastError());
+        poll = true;
+      }
+    }
+#endif
+    REXLOG_WARN("rexgpu-plume: vblank wait: {}",
+                poll ? "a look every millisecond (DT_VBLANK_POLL=1 or no precise timer)"
+                     : "sleeps until each tick's time");
+
+    // Sleeps for `ticks` of the guest clock, or 20 ms if that is less. The 20 ms bound is what
+    // keeps shutdown and a rate change prompt at slow rates set by DT_PLUME_VBLANKHZ; at the
+    // 60-480 Hz the game uses a period is shorter than that and the wait is one period at most.
+    // The guest clock runs from the host's raw counter through a ratio (and a time scalar), not
+    // from the clock the timers below use, so the wait is a duration converted from it, not an
+    // absolute time.
+    auto wait_ticks = [&](uint64_t ticks) {
+      const double scalar = rex::chrono::Clock::guest_time_scalar();
+      double ns = double(ticks) * 1e9 / double(tick_frequency) / (scalar > 0.0 ? scalar : 1.0);
+      ns = std::min(ns, 20e6);
+#if REX_PLATFORM_WIN32
+      LARGE_INTEGER due;
+      due.QuadPart = -std::max<int64_t>(1, int64_t(ns / 100.0));   // negative = relative, 100 ns
+      if (!SetWaitableTimer(wait_timer, &due, 0, nullptr, nullptr, FALSE) ||
+          WaitForSingleObject(wait_timer, 100) != WAIT_OBJECT_0) {
+        rex::thread::Sleep(std::chrono::milliseconds(1));
+      }
+#elif REX_PLATFORM_LINUX
+      timespec at;
+      clock_gettime(CLOCK_MONOTONIC, &at);
+      const int64_t total = int64_t(at.tv_nsec) + int64_t(ns);
+      at.tv_sec += time_t(total / 1000000000);
+      at.tv_nsec = long(total % 1000000000);
+      int r;
+      while ((r = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr)) == EINTR) {
+      }
+      if (r != 0) rex::thread::Sleep(std::chrono::milliseconds(1));   // never a busy loop
+#else
+      (void)ns;
+      rex::thread::Sleep(std::chrono::milliseconds(1));
+#endif
+    };
+
+    // How late each tick went out against its place in the schedule, logged every 600 ticks
+    // (2026-12-18). Buckets in ms: <0.1, <0.25, <0.5, <1, <2, <4, >=4. A tick out early (the
+    // 1 ms look's rounded-down interval can do that by microseconds) counts as <0.1.
+    static constexpr double kLateEdgesMs[6] = {0.1, 0.25, 0.5, 1.0, 2.0, 4.0};
+    uint32_t late_counts[7] = {};
+    uint32_t late_ticks = 0;
+    double late_max_ms = 0.0;
+    auto record_late = [&](uint64_t due) {
+      const uint64_t at = rex::chrono::Clock::QueryGuestTickCount();
+      const double ms = at > due ? double(at - due) * 1000.0 / double(tick_frequency) : 0.0;
+      uint32_t b = 0;
+      while (b < 6 && ms >= kLateEdgesMs[b]) ++b;
+      ++late_counts[b];
+      late_max_ms = std::max(late_max_ms, ms);
+      if (++late_ticks == 600) {
+        // The first 5 windows, then only a window with a tick 2 ms late or more
+        // (2026-12-18: an even run was the same line every ten seconds). All of
+        // them with DT_VBLANK_STATS=1.
+        static const bool all_windows = [] {
+          const char* p = std::getenv("DT_VBLANK_STATS");
+          return p != nullptr && std::atoi(p) != 0;
+        }();
+        static uint32_t windows = 0;
+        if (++windows <= 5 || late_max_ms >= 2.0 || all_windows) {
+          REXLOG_WARN("rexgpu-plume: vblank lateness over 600 ticks ({}): <0.1ms {}, <0.25 {}, "
+                      "<0.5 {}, <1 {}, <2 {}, <4 {}, >=4 {}; max {:.3f}ms",
+                      poll ? "1 ms look" : "timed wait", late_counts[0], late_counts[1],
+                      late_counts[2], late_counts[3], late_counts[4], late_counts[5],
+                      late_counts[6], late_max_ms);
+        }
+        for (uint32_t& c : late_counts) c = 0;
+        late_ticks = 0;
+        late_max_ms = 0.0;
+      }
+    };
+
     while (workers_running_) {
       if (!from_switch) {
         const double wanted = std::clamp(double(REXCVAR_GET(plume_vblank_hz)), 60.0, 480.0);
@@ -1017,20 +1147,45 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
           refresh_hz = wanted;
           interval = std::max(uint64_t(1), uint64_t(double(tick_frequency) / refresh_hz));
           last = rex::chrono::Clock::QueryGuestTickCount();   // no burst of owed ticks
+          base = last;
+          tick_n = 1;
           REXLOG_WARN("rexgpu-plume: the vblank tick is {} Hz now (the game still steps 60 times a "
                       "second)", refresh_hz);
         }
       }
       const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
-      while (now - last >= interval) {
+      if (poll) {
+        while (now - last >= interval) {
+          record_late(due_of(tick_n++));
+          last_tick_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count());
+          DispatchInterrupt();
+          last += interval;
+        }
+        DeliverPendingCsInterrupts();
+        rex::thread::Sleep(std::chrono::milliseconds(1));
+        continue;
+      }
+      // Not due yet: sleep until it is, then look at the shutdown flag and the rate again.
+      if (now < due_of(tick_n)) {
+        wait_ticks(due_of(tick_n) - now);
+        continue;
+      }
+      // Every tick owed is delivered, as the 1 ms look does: after a stall the guest gets the
+      // ticks it missed rather than losing them.
+      while (now >= due_of(tick_n)) {
+        record_late(due_of(tick_n++));
         last_tick_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count());
         DispatchInterrupt();
-        last += interval;
       }
+      // Nothing ever queues a command-stream interrupt for later today (pending_cs_ is only
+      // emptied), so this returns at once; it stays so that a later change can use it.
       DeliverPendingCsInterrupts();
-      rex::thread::Sleep(std::chrono::milliseconds(1));
     }
+#if REX_PLATFORM_WIN32
+    if (wait_timer != nullptr) CloseHandle(wait_timer);
+#endif
   }
 
   // Is the guest's command-stream interrupt callback registered yet? The ISR
@@ -1085,7 +1240,18 @@ class PlumeGraphicsSystem final : public rex::system::IGraphicsSystem {
     function_dispatcher_->ExecuteInterrupt(thread->thread_state(), interrupt_callback_, args,
                                            uint32_t(std::size(args)));
     if (source == 0) ++vblanks_;
-    if (source == 0 && (vblanks_ % 600) == 0) {
+    // Every 600 vblanks: the first 5, then one in 10 (2026-12-18; the same
+    // statistics every ten seconds were a large share of a player's log), and
+    // always while the guest's callback is still missing. Every one of them
+    // with DT_TRACE_D3D9=1.
+    static const bool every_stats_line = [] {
+      const char* p = std::getenv("DT_TRACE_D3D9");
+      return p != nullptr && std::atoi(p) != 0;
+    }();
+    static uint32_t stats_lines = 0;
+    if (source == 0 && (vblanks_ % 600) == 0 &&
+        (every_stats_line || ++stats_lines <= 5 || (stats_lines - 5) % 10 == 0 ||
+         !GuestCsCallbackReady())) {
       // read AND write pointer, because with only the read pointer a frozen ring
       // is ambiguous: it looks the same whether the guest stopped submitting or
       // the drainer stopped consuming, and those are opposite bugs. If write ==

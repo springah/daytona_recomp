@@ -52,6 +52,11 @@ uint32_t PhysicalToVirtual(uint32_t phys, uint32_t size) {
 const uint8_t* Resolve(const uint8_t* base, uint32_t ea, uint32_t size) {
     if (base == nullptr) return nullptr;
     if (!Readable(ea, size)) return nullptr;
+    return HostPointerUnchecked(base, ea);
+}
+
+const uint8_t* HostPointerUnchecked(const uint8_t* base, uint32_t ea) {
+    if (base == nullptr) return nullptr;
     // Matches REX_RAW_ADDR / REX_PHYS_HOST_OFFSET: the physical window is offset
     // by 0x1000 in the host mapping on Windows and macOS.
 #if defined(_WIN32) || defined(__APPLE__)

@@ -39,6 +39,11 @@ bool Readable(uint32_t ea, uint32_t size);
 // better than no check at all.
 const uint8_t* Resolve(const uint8_t* base, uint32_t ea, uint32_t size);
 
+// The address arithmetic of Resolve WITHOUT the readability check: for a range
+// the caller has ALREADY shown readable (e.g. a sub-range of one that
+// Readable / PhysicalToVirtual accepted). Never for an unchecked address.
+const uint8_t* HostPointerUnchecked(const uint8_t* base, uint32_t ea);
+
 // A Xenos fetch constant's BaseAddress is a PHYSICAL address -- the GPU
 // addresses physical memory -- while every other guest pointer the hooks see is
 // virtual. Returns a virtual alias for `phys` through which [.., size) is

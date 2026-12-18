@@ -8,6 +8,7 @@
 #include <rex/logging.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -149,6 +150,40 @@ struct ScopedMs {
             std::chrono::steady_clock::now() - t0).count();
     }
 };
+
+// ScopedMs for a scope entered per DRAW (thousands of times a frame): two clock
+// reads a draw showed up as ~0.9 % of all samples in a Deck profile. So only
+// one entry in kEvery is timed, and its time counted kEvery times. Over a
+// 300-frame window that is still some 15,000 timed draws in a race, so the
+// total stays close to what timing every draw gave (2026-12-18).
+struct SampledMs {
+    static constexpr uint32_t kEvery = 16;
+    double& acc;
+    bool on;
+    std::chrono::steady_clock::time_point t0;
+    SampledMs(double& a, uint32_t& n) : acc(a), on((n++ & (kEvery - 1)) == 0) {
+        if (on) t0 = std::chrono::steady_clock::now();
+    }
+    ~SampledMs() {
+        if (!on) return;
+        acc += kEvery * std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+    }
+};
+
+// For a log line that repeats unchanged all run long: true for the first five
+// times it comes round, then one in ten (2026-12-18), so a player's log keeps
+// the start, the title and the first race without the same line every ten
+// seconds. Every time under DT_TRACE_D3D9=1. `count` is the line's own counter.
+bool KeepRepeatingLine(uint32_t& count) {
+    static const bool trace_on = [] {
+        const char* p = std::getenv("DT_TRACE_D3D9");
+        return p != nullptr && std::atoi(p) != 0;
+    }();
+    if (trace_on) return true;
+    ++count;
+    return count <= 5 || (count - 5) % 10 == 0;
+}
 
 // ── The texture upload path ─────────────────────────────────────────────────
 //
@@ -304,6 +339,61 @@ double g_ms_p_cb = 0.0;       // the three constant-buffer uploads
 double g_ms_p_cmd = 0.0;      // the plume recording calls themselves
 uint32_t g_probe_calls = 0;   // ProbeSource entries per 300 frames
 
+// ── The one-pass vertex copy (2026-12-18) ───────────────────────────────────
+// DrawIntoFrame used to copy each slot's guest bytes into a fresh vector,
+// reorder them in place byte by byte, then copy the result into the arena:
+// three passes and a malloc per slot per draw. Now a per-(combination, slot)
+// table (VtxSlotPlan) does it in one pass straight into the arena. The old path
+// is kept for the cases that need the bytes in a vector or that the table
+// cannot reproduce exactly; see DrawIntoFrame.
+//   DT_PLUME_VTX_OLD=1  every draw through the old path (the A/B).
+//   DT_PLUME_VERIFY=1   every new-path draw ALSO builds its bytes the old way
+//                       and compares them with what went into the arena.
+// Read once in Init. Render-thread only, like the rest of the draw path.
+bool g_vtx_old = false;
+bool g_vtx_verify = false;
+enum VtxOldReason : uint32_t {
+    kVtxOldForced = 0,   // DT_PLUME_VTX_OLD=1
+    kVtxOldWideStrip,    // topology 6 with 4 vertices: FillWideSides may grow it
+    kVtxOldMeshDump,     // DT_PLUME_MESHDUMP wants the bytes in a vector
+    kVtxOldLogging,      // the combination's first draws log their vertex values
+    kVtxOldPlan,         // a slot the table cannot reproduce exactly
+    kVtxOldReasons
+};
+uint64_t g_vtx_new_draws = 0;
+uint64_t g_vtx_old_draws[kVtxOldReasons] = {};
+uint64_t g_vtx_verify_draws = 0;        // new-path draws compared with the old bytes
+uint64_t g_vtx_verify_slots = 0;
+uint64_t g_vtx_verify_mismatch = 0;     // draws with at least one differing slot
+uint64_t g_vtx_verify_unbuilt = 0;      // the old builder refused a slot the new one took
+uint64_t g_vtx_slots_identity = 0;      // new-path slots by how they were copied
+uint64_t g_vtx_slots_groups = 0;
+uint64_t g_vtx_slots_bytes = 0;
+uint64_t g_vtx_slots_mixed = 0;         // ... of the dword ones, with a byte-by-byte group
+// Every plan is checked against the old attribute loop on synthetic bytes when
+// it is built (always on; see CheckVtxPlan). A plan that disagrees is refused
+// and its combination draws through the old path.
+uint64_t g_vtx_plans_checked = 0;
+uint64_t g_vtx_plans_failed = 0;
+
+// ── Remembered texture lookups (2026-12-18) ─────────────────────────────────
+// Per sampler, the 24 fetch-constant bytes of the last draw and the texture and
+// sampler heap slots EnsureTexture / EnsureSampler answered for them. A draw
+// whose bytes are equal reuses the answer while g_texsel_gen has not moved; the
+// generation moves on everything that can change what those two would answer
+// for the same bytes (see TexSelBump's callers). See the sampler loop in
+// DrawIntoFrame.
+//   DT_PLUME_TEXCACHE_OLD=1  always ask EnsureTexture / EnsureSampler (the A/B).
+//   DT_PLUME_VERIFY=1        every remembered answer is ALSO asked the old way
+//                            and compared; the draw uses the old answer.
+bool g_texsel_old = false;
+uint64_t g_texsel_gen = 1;   // 0 never matches: an entry starts invalid
+inline void TexSelBump() { ++g_texsel_gen; }
+uint64_t g_texsel_fast = 0;          // sampler lookups answered from memory
+uint64_t g_texsel_slow = 0;          // ... asked of EnsureTexture
+uint64_t g_texsel_verify = 0;        // remembered answers compared under DT_PLUME_VERIFY
+uint64_t g_texsel_verify_bad = 0;    // ... that differed from the old lookup
+
 // Reads no clock at all when the profile is off, so the buckets can be spelled
 // into the hot path and cost nothing in a normal run.
 struct ProfMs {
@@ -455,6 +545,24 @@ constexpr uint32_t kMaxComboStreams = 6;
 
 enum class PipelineState { kPending, kBuilt, kFailed };
 
+// How one input slot's vertex bytes go from guest order to host order in ONE
+// pass, straight into the upload arena (2026-12-18; see CopyThroughPlan). Built
+// once per (combination, slot) by running BuildSlotBytes's own attribute loop
+// over an identity table, so table[i] is the byte of the guest vertex that host
+// byte i takes. `groups` is the same table read four bytes at a time: 0 = the
+// four bytes as they are, 1 = the four reversed (a float's 8in32 swap), 2 =
+// anything else (taken byte by byte through the table). Empty when the stride is
+// not a multiple of 4, which sends the whole slot through the byte table.
+struct VtxSlotPlan {
+    bool usable = false;     // false: this combination draws through the old path
+    bool identity = false;   // nothing to reorder: one memcpy
+    bool mixed = false;      // at least one group is 2 (byte by byte)
+    uint32_t stride = 0;
+    uint32_t fetch_const = 0;
+    std::vector<uint16_t> table;
+    std::vector<uint8_t> groups;
+};
+
 struct ComboStream {
     uint32_t stream = 0;
     uint32_t stride = 0;
@@ -505,6 +613,14 @@ struct Combo {
     // draw -- the patch that ran for that draw is by definition its own.
     std::vector<FetchedAttribute> attributes;
     bool layout_latched = false;
+    // Bumped every time `attributes`, `slots` or `slot_consts` is assigned. The
+    // vertex plans below record the value they were built from, so a plan built
+    // from a layout that has since changed is rebuilt rather than used. (Today
+    // the layout is frozen once the pipeline is built and only built pipelines
+    // draw, so this never fires; it is here so a stale plan cannot happen.)
+    uint32_t layout_gen = 0;
+    std::vector<VtxSlotPlan> vtx_plans;   // one per slot, see VtxSlotPlan
+    uint32_t vtx_plans_gen = UINT32_MAX;  // layout_gen the plans were built from
     // Draws this combination has actually recorded into a frame -- distinct
     // from `draws` above, which counts every draw the GAME made whether or not
     // the renderer could reproduce it. Used only to bound logging now that
@@ -556,6 +672,14 @@ uint32_t g_combo_overflow = 0;
 // what moves. Kept as an opt-in rather than deleted: the question comes back
 // every time a new scene renders wrong.
 bool g_statecensus = false;
+
+// The periodic frame report (opt-in since 2026-12-18: DT_PLUME_CENSUS=1). Every
+// kReportInterval frames EndFrame used to copy the whole frame back, WAIT for
+// the GPU to finish it, scan every pixel and log a FRAME line -- a stall every
+// 1.7 s on a Steam Deck at 90 pictures a second, for a development aid nobody
+// reads in play. The first kReportedFrames frames are still reported always:
+// they are the start-up evidence that the renderer draws at all.
+bool g_census = false;
 
 // Per-draw depth test/write/func from the guest's RB_DEPTHCONTROL shadow.
 // DT_PLUME_DEPTHSTATE=0 reverts to the old behaviour (no depth test at all,
@@ -1046,6 +1170,8 @@ bool Enabled() {
     return on;
 }
 
+void VtxPlanSelfTest();   // defined beside CheckVtxPlan, below
+
 bool Init() {
     if (!Enabled()) return false;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -1070,6 +1196,20 @@ bool Init() {
     if (const char* p = std::getenv("DT_PLUME_GPULOOP")) g_gpuloop = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_RESOLVECLEAR")) g_resolveclear = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_PROF")) g_prof = std::atoi(p) != 0;
+    if (const char* p = std::getenv("DT_PLUME_VTX_OLD")) g_vtx_old = std::atoi(p) != 0;
+    if (const char* p = std::getenv("DT_PLUME_VERIFY")) g_vtx_verify = std::atoi(p) != 0;
+    if (const char* p = std::getenv("DT_PLUME_TEXCACHE_OLD")) g_texsel_old = std::atoi(p) != 0;
+    REXLOG_WARN("plume: vertex bytes are copied {}{} (DT_PLUME_VTX_OLD={}, DT_PLUME_VERIFY={})",
+                g_vtx_old ? "the old way (vector, reorder, copy)" : "in one pass through a table",
+                (!g_vtx_old && g_vtx_verify) ? ", each draw checked against the old way" : "",
+                g_vtx_old ? 1 : 0, g_vtx_verify ? 1 : 0);
+    REXLOG_WARN("plume: texture lookups are {}{} (DT_PLUME_TEXCACHE_OLD={})",
+                g_texsel_old ? "asked of EnsureTexture on every draw"
+                             : "remembered per sampler between draws",
+                (!g_texsel_old && g_vtx_verify) ? ", each remembered one checked against the old way"
+                                                : "",
+                g_texsel_old ? 1 : 0);
+    if (g_vtx_verify) VtxPlanSelfTest();
     if (const char* p = std::getenv("DT_PLUME_MTSCATTER")) g_mtscatter = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_SCATTER")) g_guest_writeback = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_RING")) g_ring = std::atoi(p) != 0;
@@ -1084,6 +1224,7 @@ bool Init() {
     if (const char* p = std::getenv("DT_PLUME_ARENA")) g_arena = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_SWAPPRESENT")) g_swap_present = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_STATECENSUS")) g_statecensus = std::atoi(p) != 0;
+    if (const char* p = std::getenv("DT_PLUME_CENSUS")) g_census = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_DEPTHSTATE")) g_depthstate = std::atoi(p) != 0;
     if (const char* p = std::getenv("DT_PLUME_TEXEXTENT")) g_texextent = std::atoi(p) != 0;
     REXLOG_WARN("plume: a tiled texture's source extent is {} (DT_PLUME_TEXEXTENT={})",
@@ -1647,6 +1788,7 @@ void SnapshotDrawVertices(const uint8_t* base) {
             (!c.layout_latched || c.attributes != s.attributes)) {
             c.attributes = s.attributes;
             c.layout_latched = true;
+            ++c.layout_gen;
         }
         DrawIntoFrame(c, s, start_vertex, vertex_count, base);
     }
@@ -1928,13 +2070,11 @@ DecodedTexture DecodeFetchConstantAt(uint32_t ea, const uint8_t* base) {
     return out;
 }
 
-DecodedTexture ReadTextureFetchConstant(uint32_t sampler, const uint8_t* base) {
+// Decode one sampler's 24 fetch-constant bytes. Split out of
+// ReadTextureFetchConstant unchanged (2026-12-18) so the remembered texture
+// lookups decode the very bytes they compare.
+DecodedTexture DecodeTextureFetchBytes(const uint8_t* p) {
     DecodedTexture out;
-    if (g_device_ea == 0 || sampler >= 8) return out;
-    const uint32_t ea = g_device_ea + 1152u + sampler * 24u;
-    const uint8_t* p = dt_guest_mem::Resolve(base, ea, 24);
-    if (p == nullptr) return out;
-
     uint32_t d[6];
     for (uint32_t i = 0; i < 6; ++i) d[i] = LoadBE32(p + i * 4);
 
@@ -1960,6 +2100,43 @@ DecodedTexture ReadTextureFetchConstant(uint32_t sampler, const uint8_t* base) {
     // type 2 == kTexture; anything else is not a texture binding.
     out.valid = (type == 2) && out.base_address != 0 && out.width > 0 && out.height > 0;
     return out;
+}
+
+DecodedTexture ReadTextureFetchConstant(uint32_t sampler, const uint8_t* base) {
+    if (g_device_ea == 0 || sampler >= 8) return DecodedTexture();
+    const uint32_t ea = g_device_ea + 1152u + sampler * 24u;
+    const uint8_t* p = dt_guest_mem::Resolve(base, ea, 24);
+    if (p == nullptr) return DecodedTexture();
+    return DecodeTextureFetchBytes(p);
+}
+
+// The eight samplers' fetch constants (device+1152, 8 x 24 bytes) through a
+// host pointer, resolved once per device address -- the same rule, and the same
+// assumption, as the render-state shadow pointers in OnDrawVertices: the device
+// object is allocated once and never moves or goes away while the game runs.
+// Resolve checks the whole 192-byte range readable (one heap, no wrap) when it
+// is taken. nullptr when that check fails: the caller then reads the old way.
+const uint8_t* TexFetchHost(const uint8_t* base) {
+    static uint32_t dev = 0;
+    static const uint8_t* dev_base = nullptr;
+    static const uint8_t* host = nullptr;
+    if (dev != g_device_ea || dev_base != base) {
+        dev = g_device_ea;
+        dev_base = base;
+        host = nullptr;
+        const uint32_t ea = g_device_ea + 1152u;
+        // HostPointerUnchecked adds 0x1000 at and above 0xE0000000; a range
+        // that crossed that line would not be one contiguous host range.
+        const bool straddles = ea < 0xE0000000u && uint64_t(ea) + 8u * 24u > 0xE0000000ull;
+        if (g_device_ea != 0 && ea > g_device_ea && !straddles) {
+            host = dt_guest_mem::Resolve(base, ea, 8u * 24u);
+        }
+        // Only a pointer that was found is remembered: a "not readable yet"
+        // answer on the first draw must not leave every later draw on the slow
+        // lookup, so it is asked again next time (2026-12-18, from the review).
+        if (host == nullptr) dev_base = nullptr;
+    }
+    return host;
 }
 
 // Xenos 2D tiled address. Copied from rexglue's
@@ -2361,7 +2538,8 @@ constexpr uint32_t kMaxDrawsPerFrame = 8192;
 // then periodically forever: the interesting content arrives long after boot
 // (the menu's real textures only load once the attract sequence advances), and
 // a measurement that stops at frame 8 goes blind exactly when it starts to
-// matter.
+// matter. Since 2026-12-18 the periodic part only runs with DT_PLUME_CENSUS=1
+// (see g_census): each one is a GPU wait, and in normal play nobody reads it.
 constexpr uint32_t kReportedFrames = 8;
 constexpr uint32_t kReportInterval = 300;
 
@@ -2840,6 +3018,7 @@ uint32_t g_tex_evictions = 0;
 // through the graveyard rather than being destroyed here -- same rule as a
 // re-upload, and it costs nothing.
 uint32_t EvictTextures(uint32_t want) {
+    TexSelBump();   // entries leave g_texture_index: no remembered lookup survives it
     const uint32_t now = g_frame_index + 1u;   // the bias TexCache stamps carry
     std::vector<std::pair<uint32_t, uint64_t>> eligible;   // (last_used, key)
     eligible.reserve(g_texture_index.size());
@@ -2931,14 +3110,21 @@ plume::RenderTextureAddressMode AddressModeFromClamp(uint32_t clamp) {
 // The sampler heap slot for a binding's state, creating it on first use.
 // Falls back to slot 0 (the original LINEAR/WRAP sampler) if anything fails,
 // which is exactly the behaviour this replaces.
-uint32_t EnsureSampler(const DecodedTexture& t) {
+// `found` (optional): true only when the answer came out of g_sampler_index --
+// the one outcome the same state can be asked again for and give again. A
+// creation, or the fallback to slot 0, is not remembered (see TexSel).
+uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
+    if (found != nullptr) *found = false;
     // kUseFetchConst (3) and kBaseMap (2) are not selections a 2D fetch makes;
     // treat anything that is not kPoint as linear.
     const uint32_t mag_point = (t.mag_filter == 0) ? 1u : 0u;
     const uint32_t min_point = (t.min_filter == 0) ? 1u : 0u;
     const uint32_t key = mag_point | (min_point << 1) | (t.clamp_x << 2) | (t.clamp_y << 5);
     auto it = g_sampler_index.find(key);
-    if (it != g_sampler_index.end()) return it->second;
+    if (it != g_sampler_index.end()) {
+        if (found != nullptr) *found = true;
+        return it->second;
+    }
     if (g_samplers.size() + 1 >= kSamplerDescriptorSize) return 0;
 
     plume::RenderSamplerDesc desc;
@@ -3046,9 +3232,14 @@ plume::RenderComponentMapping MirrorComponentMap(uint32_t swizzle) {
 // A heap slot showing the mirror as this binding's texture, created on first
 // use. One slot per cache key, so the two swizzles the game's two 1080p
 // destinations carry get two views of the SAME texture rather than two copies.
-uint32_t EnsureMirrorSlot(uint64_t key, const DecodedTexture& t) {
+// `found` (optional): true only when the slot already existed.
+uint32_t EnsureMirrorSlot(uint64_t key, const DecodedTexture& t, bool* found = nullptr) {
+    if (found != nullptr) *found = false;
     auto it = g_mirror_slots.find(key);
-    if (it != g_mirror_slots.end()) return it->second;
+    if (it != g_mirror_slots.end()) {
+        if (found != nullptr) *found = true;
+        return it->second;
+    }
 
     auto view = g_resolve_mirror->createTextureView(
         [&] {
@@ -3084,11 +3275,36 @@ uint32_t EnsureMirrorSlot(uint64_t key, const DecodedTexture& t) {
 // The decoded fetch constant comes back out through `t`: the caller needs it
 // too, for EnsureSampler, and decoding it twice per slot per draw was 16 reads
 // of guest memory a draw for an answer we already had.
-uint32_t EnsureTexture(uint32_t sampler, const uint8_t* base, DecodedTexture& t) {
+//
+// `plain` (2026-12-18): set true only for the outcomes that change no state
+// another call could see differently -- the checker-only mode, an invalid fetch
+// constant, a bind served by a mirror slot that already existed, and a cache hit
+// that re-uploads nothing. Only those may be remembered between draws (TexSel);
+// anything else (an upload, a re-upload, a new mirror slot, a full heap, an
+// unhandled format) makes the caller move g_texsel_gen.
+uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& plain);
+
+uint32_t EnsureTexture(uint32_t sampler, const uint8_t* base, DecodedTexture& t,
+                       bool* plain = nullptr) {
     t = ReadTextureFetchConstant(sampler, base);
-    if (g_control_texture_only) return 0;   // every slot is the checker
-    if (!t.valid) return UINT32_MAX;
+    bool p = false;
+    const uint32_t slot = EnsureTextureFor(t, base, p);
+    if (plain != nullptr) *plain = p;
+    return slot;
+}
+
+uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& plain) {
+    plain = false;
+    if (g_control_texture_only) {   // every slot is the checker
+        plain = true;
+        return 0;
+    }
+    if (!t.valid) {
+        plain = true;
+        return UINT32_MAX;
+    }
     const uint64_t key = TextureCacheKey(t);
+    bool mirror_failed = false;
 
     // Is this a surface we resolved into, whose pixels the mirror still holds?
     // Then they are already on the GPU and the whole upload is dead work. Only
@@ -3102,12 +3318,17 @@ uint32_t EnsureTexture(uint32_t sampler, const uint8_t* base, DecodedTexture& t)
     if (g_gpuloop && g_resolve_mirror != nullptr && t.format == 6) {
         auto gen = g_resolve_gen.find(t.base_address & 0x1FFFFFFFu);
         if (gen != g_resolve_gen.end() && g_mirror_gen - gen->second <= 1) {
-            const uint32_t slot = EnsureMirrorSlot(key, t);
+            bool existed = false;
+            const uint32_t slot = EnsureMirrorSlot(key, t, &existed);
             if (slot != UINT32_MAX) {
                 ++g_mirror_hits;
                 if (g_mirror_gen != gen->second) ++g_mirror_stale;
+                plain = existed;
                 return slot;
             }
+            // No mirror slot could be made: falls through to the cache, and is
+            // not plain whatever the cache answers -- a later call may get one.
+            mirror_failed = true;
         }
     }
 
@@ -3135,7 +3356,10 @@ uint32_t EnsureTexture(uint32_t sampler, const uint8_t* base, DecodedTexture& t)
                 why = "contents changed";
             }
         }
-        if (why == nullptr) return c.slot;
+        if (why == nullptr) {
+            plain = !mirror_failed;
+            return c.slot;
+        }
 
         ++c.reuploads;
         ++g_texture_reuploads;
@@ -3810,26 +4034,35 @@ class PlumeImGuiTexture : public rex::ui::ImmediateTexture {
 
 // Copies a new overlay texture's pixels in and makes it drawable. Not while the
 // overlay pass records (see g_imgui_pending).
+//
+// A false return leaves the texture able to try again: the copy is redone only
+// while `staging` still holds the pixels, and a descriptor set that failed is
+// simply made again (FlushOverlayUploads keeps such a texture pending).
 bool UploadOverlayTexture(PlumeImGuiTexture& tex) {
     if (tex.uploaded) return true;
-    if (g_device == nullptr || tex.texture == nullptr || tex.staging == nullptr) return false;
-    g_upload_cmd->begin();
-    const plume::RenderTextureBarrier to_dst(tex.texture.get(),
-                                             plume::RenderTextureLayout::COPY_DEST);
-    g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
-    g_upload_cmd->copyTextureRegion(
-        plume::RenderTextureCopyLocation::Subresource(tex.texture.get()),
-        plume::RenderTextureCopyLocation::PlacedFootprint(
-            tex.staging.get(), plume::RenderFormat::R8G8B8A8_UNORM, tex.width,
-            tex.height, 1, tex.staging_row_pixels));
-    const plume::RenderTextureBarrier to_read(tex.texture.get(),
-                                              plume::RenderTextureLayout::SHADER_READ);
-    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
-    g_upload_cmd->end();
-    const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
-    g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
-    g_queue->waitForCommandFence(g_upload_fence.get());
-    tex.staging.reset();
+    if (g_device == nullptr || g_queue == nullptr || g_upload_cmd == nullptr ||
+        g_upload_fence == nullptr || tex.texture == nullptr) {
+        return false;
+    }
+    if (tex.staging != nullptr) {
+        g_upload_cmd->begin();
+        const plume::RenderTextureBarrier to_dst(tex.texture.get(),
+                                                 plume::RenderTextureLayout::COPY_DEST);
+        g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
+        g_upload_cmd->copyTextureRegion(
+            plume::RenderTextureCopyLocation::Subresource(tex.texture.get()),
+            plume::RenderTextureCopyLocation::PlacedFootprint(
+                tex.staging.get(), plume::RenderFormat::R8G8B8A8_UNORM, tex.width,
+                tex.height, 1, tex.staging_row_pixels));
+        const plume::RenderTextureBarrier to_read(tex.texture.get(),
+                                                  plume::RenderTextureLayout::SHADER_READ);
+        g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
+        g_upload_cmd->end();
+        const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+        g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
+        g_queue->waitForCommandFence(g_upload_fence.get());
+        tex.staging.reset();
+    }
 
     plume::RenderDescriptorSetBuilder tb;
     tb.begin();
@@ -3846,13 +4079,20 @@ bool UploadOverlayTexture(PlumeImGuiTexture& tex) {
 
 // The textures the overlay pass asked for, filled where a guest texture upload
 // is allowed: at EndFrame, and before the acquire of an overlay-only present.
+//
+// One try per texture per call; one that fails (the device not ready, a
+// descriptor set not made) STAYS pending for the next call -- a later frame --
+// instead of being dropped and never drawn. The lock is held across the
+// uploads so that a texture released meanwhile (its destructor takes the same
+// lock to leave the list) is never touched after it is gone.
 void FlushOverlayUploads() {
-    std::vector<PlumeImGuiTexture*> pending;
-    {
-        std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
-        pending.swap(g_imgui_pending);
-    }
-    for (PlumeImGuiTexture* tex : pending) UploadOverlayTexture(*tex);
+    std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
+    if (g_imgui_pending.empty()) return;
+    g_imgui_pending.erase(std::remove_if(g_imgui_pending.begin(), g_imgui_pending.end(),
+                                         [](PlumeImGuiTexture* tex) {
+                                             return UploadOverlayTexture(*tex);
+                                         }),
+                          g_imgui_pending.end());
 }
 
 // The detached-mode renderer for the SDK's ImGui. Owned by ReXApp (returned
@@ -3980,8 +4220,9 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
         }
 
         auto* tex = static_cast<PlumeImGuiTexture*>(draw.texture);
-        // Made during this pass and not filled yet: next picture.
-        if (tex != nullptr && !tex->uploaded && tex->staging != nullptr) return;
+        // Made during this pass, or an upload that has to be tried again (still
+        // pending, see FlushOverlayUploads): not filled yet, so a later picture.
+        if (tex != nullptr && !tex->uploaded) return;
         if (tex == nullptr || tex->set == nullptr) {
             if (EnsureWhiteTexture() == nullptr) return;
             tex = white_.get();
@@ -4482,6 +4723,7 @@ bool CreateFrameTargets(uint32_t w, uint32_t h, FrameTargets* out, std::string* 
 // Make `made` the frame targets, and point everything that pointed at the old
 // ones at them. The caller has made sure nothing is executing against the old.
 void AdoptFrameTargets(FrameTargets& made, uint32_t scale) {
+    TexSelBump();   // a new (or no) resolve mirror: EnsureTexture's mirror test reads it
     // Views before the texture they view; the framebuffer before its attachments.
     g_mirror_views.clear();
     g_framebuffer = std::move(made.framebuffer);
@@ -4628,6 +4870,7 @@ bool EnsureOffscreen() {
                 g_texture_set->setTexture(i, control.get(), plume::RenderTextureLayout::SHADER_READ);
             }
             g_control_texture_only = (fill > 1);
+            TexSelBump();   // EnsureTexture reads g_control_texture_only first
             g_textures.push_back(std::move(control));
             REXLOG_WARN("plume: control checker in {} heap slot(s){}", fill,
                         g_control_texture_only
@@ -4814,6 +5057,7 @@ void ResizeFrameTargetLocked() {
     if (!carried) {
         g_target_primed = false;
         g_resolve_gen.clear();
+        TexSelBump();
     }
     g_resolve_pixels.clear();   // CPU copies of the old frame, at the old size
     ++g_frame_resizes;
@@ -4870,10 +5114,14 @@ void ResizeFrameTargetLocked() {
 // the swizzle half. Bytes not covered by any attribute are copied through
 // untouched rather than zeroed -- padding we have not identified is not the
 // same thing as padding we know to be unused.
-bool BuildSlotBytes(const std::vector<FetchedAttribute>& attributes,
-                    uint32_t fetch_const, uint32_t stride,
-                    uint32_t start_vertex, uint32_t vertex_count, const uint8_t* base,
-                    std::vector<uint8_t>& out, uint32_t& out_src_ea) {
+//
+// Split in two on 2026-12-18 so the one-pass copy can find the same source
+// range without copying it: ResolveSlotSource is the first half, unchanged.
+bool ResolveSlotSource(uint32_t fetch_const, uint32_t stride, uint32_t start_vertex,
+                       uint32_t vertex_count, const uint8_t* base, const uint8_t*& out_src,
+                       uint32_t& out_bytes, uint32_t& out_src_ea) {
+    out_src = nullptr;
+    out_bytes = 0;
     out_src_ea = 0;
     if (stride == 0 || vertex_count == 0) return false;
 
@@ -4883,17 +5131,36 @@ bool BuildSlotBytes(const std::vector<FetchedAttribute>& attributes,
     const uint32_t phys = LoadBE32(fc) & ~uint32_t(3);
     if (phys == 0) return false;
 
-    const uint32_t span = (start_vertex + vertex_count) * stride;
+    // A span that does not fit 32 bits would wrap into a small one, and the
+    // sub-range below would then not lie inside what was checked.
+    const uint64_t span64 = (uint64_t(start_vertex) + vertex_count) * stride;
+    if (span64 > UINT32_MAX) return false;
+    const uint32_t span = uint32_t(span64);
     const uint32_t va = dt_guest_mem::PhysicalToVirtual(phys, span);
     if (va == 0) return false;
     const uint32_t src_ea = va + start_vertex * stride;
     const uint32_t bytes = vertex_count * stride;
-    const uint8_t* src = dt_guest_mem::Resolve(base, src_ea, bytes);
+    // No second Readable check (a heap lock and page walk per slot per draw):
+    // [src_ea, src_ea + bytes) ends exactly at va + span, so it is a sub-range of
+    // [va, va + span), which PhysicalToVirtual just found readable -- within one
+    // heap (QueryRangeAccess refuses a range that leaves it) and without wrapping
+    // (Readable refuses that). So the same heap, the same 0x1000 offset decision,
+    // and every page of it readable.
+    const uint8_t* src = dt_guest_mem::HostPointerUnchecked(base, src_ea);
     if (src == nullptr) return false;
-
-    out.assign(src, src + bytes);
+    out_src = src;
+    out_bytes = bytes;
     out_src_ea = src_ea;
+    return true;
+}
 
+// BuildSlotBytes's attribute loop: reorder `out` (vertex_count vertices of
+// `stride` bytes, still in guest order) in place. Split out unchanged on
+// 2026-12-18 so the vertex plan check (CheckVtxPlan) runs THIS code on synthetic
+// bytes rather than a third copy of it.
+void PermuteSlotBytes(const std::vector<FetchedAttribute>& attributes, uint32_t fetch_const,
+                      uint32_t stride, uint32_t vertex_count, std::vector<uint8_t>& out) {
+    const size_t bytes = out.size();
     for (const auto& a : attributes) {
         if (a.fetch_const != fetch_const) continue;
         uint8_t perm[16] = {};
@@ -4909,7 +5176,372 @@ bool BuildSlotBytes(const std::vector<FetchedAttribute>& attributes,
             for (uint32_t b = 0; b < width; ++b) out[at + b] = tmp[perm[b]];
         }
     }
+}
+
+bool BuildSlotBytes(const std::vector<FetchedAttribute>& attributes,
+                    uint32_t fetch_const, uint32_t stride,
+                    uint32_t start_vertex, uint32_t vertex_count, const uint8_t* base,
+                    std::vector<uint8_t>& out, uint32_t& out_src_ea) {
+    const uint8_t* src = nullptr;
+    uint32_t bytes = 0;
+    if (!ResolveSlotSource(fetch_const, stride, start_vertex, vertex_count, base, src, bytes,
+                           out_src_ea)) {
+        return false;
+    }
+
+    out.assign(src, src + bytes);
+    PermuteSlotBytes(attributes, fetch_const, stride, vertex_count, out);
     return true;
+}
+
+// Build one slot's VtxSlotPlan: BuildSlotBytes's attribute loop, run once over
+// an identity table instead of per vertex over the bytes. The two agree only
+// while every attribute it reorders lies inside one vertex: then its `break`
+// (attribute runs past the range) can never fire, and each vertex is reordered
+// by the same steps, in the same attribute order, independently of the others.
+// An attribute that runs past the stride reaches into the NEXT vertex's bytes
+// and is cut off only at the very end of the range -- not something a
+// per-vertex table can say -- so that slot is left unusable (the old path).
+void BuildVtxPlan(const std::vector<FetchedAttribute>& attributes, uint32_t fetch_const,
+                  uint32_t stride, VtxSlotPlan& plan) {
+    plan = VtxSlotPlan();
+    plan.stride = stride;
+    plan.fetch_const = fetch_const;
+    // 4096 is far beyond any stride the game binds; it keeps the table's
+    // entries inside uint16_t with room to spare.
+    if (stride == 0 || stride > 4096) return;
+    plan.table.resize(stride);
+    for (uint32_t i = 0; i < stride; ++i) plan.table[i] = uint16_t(i);
+    for (const auto& a : attributes) {
+        if (a.fetch_const != fetch_const) continue;
+        uint8_t perm[16] = {};
+        const uint32_t width = BuildAttributePermutation(a, perm);
+        if (width == 0 || PermutationIsIdentity(perm, width)) continue;
+        if (uint64_t(a.offset) + width > stride) {
+            plan.table.clear();
+            return;   // reaches into the next vertex: old path
+        }
+        uint16_t tmp[16];
+        std::memcpy(tmp, &plan.table[a.offset], width * sizeof(uint16_t));
+        for (uint32_t b = 0; b < width; ++b) {
+            // Every perm entry is < width for the formats AttributeBytes knows
+            // (widths are whole dwords); refuse rather than read past tmp.
+            if (perm[b] >= width) {
+                plan.table.clear();
+                return;
+            }
+            plan.table[a.offset + b] = tmp[perm[b]];
+        }
+    }
+    plan.identity = true;
+    for (uint32_t i = 0; i < stride; ++i) {
+        if (plan.table[i] != i) { plan.identity = false; break; }
+    }
+    if ((stride & 3u) == 0) {
+        plan.groups.resize(stride / 4);
+        for (uint32_t g = 0; g < stride / 4; ++g) {
+            const uint16_t* t = &plan.table[g * 4];
+            const uint32_t o = g * 4;
+            if (t[0] == o && t[1] == o + 1 && t[2] == o + 2 && t[3] == o + 3) {
+                plan.groups[g] = 0;
+            } else if (t[0] == o + 3 && t[1] == o + 2 && t[2] == o + 1 && t[3] == o) {
+                plan.groups[g] = 1;
+            } else {
+                plan.groups[g] = 2;
+                plan.mixed = true;
+            }
+        }
+    }
+    plan.usable = true;
+}
+
+inline uint32_t VtxBswap32(uint32_t x) {
+#if defined(__clang__) || defined(__GNUC__)
+    return __builtin_bswap32(x);
+#elif defined(_MSC_VER)
+    return _byteswap_ulong(x);
+#else
+    return (x >> 24) | ((x >> 8) & 0xFF00u) | ((x << 8) & 0xFF0000u) | (x << 24);
+#endif
+}
+
+// The guest's bytes for `vertex_count` vertices, reordered by `plan`, written to
+// `dst` in one pass. `dst` is the arena span (write-combined on D3D12), so it is
+// written strictly in increasing order and never read.
+// Returns 0 / 1 / 2 for how it was copied (memcpy / dword groups / byte table).
+uint32_t CopyThroughPlan(const VtxSlotPlan& plan, const uint8_t* src, uint32_t vertex_count,
+                         uint8_t* dst) {
+    const uint32_t stride = plan.stride;
+    if (plan.identity) {
+        std::memcpy(dst, src, size_t(vertex_count) * stride);
+        return 0;
+    }
+    if (!plan.groups.empty()) {
+        const uint32_t ngroups = uint32_t(plan.groups.size());
+        const uint8_t* kinds = plan.groups.data();
+        const uint16_t* table = plan.table.data();
+        for (uint32_t v = 0; v < vertex_count; ++v) {
+            const uint8_t* s = src + size_t(v) * stride;
+            uint8_t* d = dst + size_t(v) * stride;
+            for (uint32_t g = 0; g < ngroups; ++g) {
+                const uint32_t o = g * 4;
+                if (kinds[g] == 2) {
+                    uint8_t b[4] = {s[table[o]], s[table[o + 1]], s[table[o + 2]],
+                                    s[table[o + 3]]};
+                    std::memcpy(d + o, b, 4);
+                } else {
+                    uint32_t x;
+                    std::memcpy(&x, s + o, 4);
+                    if (kinds[g] == 1) x = VtxBswap32(x);
+                    std::memcpy(d + o, &x, 4);
+                }
+            }
+        }
+        return 1;
+    }
+    const uint16_t* table = plan.table.data();
+    for (uint32_t v = 0; v < vertex_count; ++v) {
+        const uint8_t* s = src + size_t(v) * stride;
+        uint8_t* d = dst + size_t(v) * stride;
+        for (uint32_t i = 0; i < stride; ++i) d[i] = s[table[i]];
+    }
+    return 2;
+}
+
+// Check a freshly built plan against the old attribute loop (PermuteSlotBytes,
+// the code BuildSlotBytes runs) on synthetic bytes: kCheckVerts vertices of the
+// plan's stride, filled from a fixed pseudo-random bijection of 0..255 so that
+// within one vertex (any stride up to 256) no two bytes are equal and a byte
+// taken from the wrong place cannot go unseen. Cheap enough to run on every
+// plan: it runs once per (combination, slot, layout). Returns true when they
+// agree; on a difference, how it was copied and the first differing offset.
+bool CheckVtxPlan(const std::vector<FetchedAttribute>& attributes, const VtxSlotPlan& plan,
+                  uint32_t* out_how, uint32_t* out_first_diff) {
+    constexpr uint32_t kCheckVerts = 5;
+    static const auto shuffle = [] {
+        std::array<uint8_t, 256> s{};
+        for (uint32_t i = 0; i < 256; ++i) s[i] = uint8_t(i);
+        uint32_t x = 0x2545F491u;
+        for (uint32_t i = 255; i > 0; --i) {
+            x = x * 1103515245u + 12345u;
+            std::swap(s[i], s[(x >> 8) % (i + 1)]);
+        }
+        return s;
+    }();
+    const uint32_t stride = plan.stride;
+    std::vector<uint8_t> src(size_t(stride) * kCheckVerts);
+    for (uint32_t v = 0; v < kCheckVerts; ++v) {
+        for (uint32_t i = 0; i < stride; ++i) {
+            src[size_t(v) * stride + i] = shuffle[(i + v * 37u) & 0xFFu];
+        }
+    }
+    std::vector<uint8_t> want = src;
+    PermuteSlotBytes(attributes, plan.fetch_const, stride, kCheckVerts, want);
+    std::vector<uint8_t> got(src.size(), 0);
+    const uint32_t how = CopyThroughPlan(plan, src.data(), kCheckVerts, got.data());
+    if (out_how != nullptr) *out_how = how;
+    uint32_t first = 0;
+    while (first < got.size() && got[first] == want[first]) ++first;
+    if (out_first_diff != nullptr) *out_first_diff = first;
+    return first == got.size();
+}
+
+// The attribute list as one log string (the verify mismatch line and the plan
+// check share it).
+std::string VtxAttributesText(const std::vector<FetchedAttribute>& attributes) {
+    std::string attrs;
+    for (const auto& a : attributes) {
+        char ds[8], ss[8];
+        attrs += fmt::format("[fc {} {}{} fmt {} off {} dst {} shader {}] ", a.fetch_const,
+                             UsageName(a.usage), a.usage_index, a.format, a.offset,
+                             SwizzleText(a.dst_swiz, ds), SwizzleText(a.shader_swiz, ss));
+    }
+    return attrs;
+}
+
+// DT_PLUME_VERIFY=1 only, once in Init: CheckVtxPlan over synthetic layouts that
+// cover what a day of real draws had not reached (every one of 5.3 million took
+// the dword path with no mixed group): a stride that is not a multiple of 4, a
+// layout where nothing moves, mixed groups, overlapping attributes, attributes
+// that end exactly at the stride, and one the builder must refuse.
+void VtxPlanSelfTest() {
+    auto attr = [](uint32_t fc, uint32_t format, uint32_t offset, uint32_t dst_swiz,
+                   uint32_t shader_swiz) {
+        FetchedAttribute a;
+        a.fetch_const = fc;
+        a.format = format;
+        a.offset = offset;
+        a.dst_swiz = dst_swiz;
+        a.shader_swiz = shader_swiz;
+        return a;
+    };
+    // Swizzles as four 3-bit lanes, lane 0 lowest.
+    constexpr uint32_t kXYZW = 0 | (1 << 3) | (2 << 6) | (3 << 9);
+    constexpr uint32_t kZYXW = 2 | (1 << 3) | (0 << 6) | (3 << 9);   // the D3DCOLOR patch
+    constexpr uint32_t kWZYX = 3 | (2 << 3) | (1 << 6) | (0 << 9);   // undoes 8in32: identity
+    constexpr uint32_t kYXWZ = 1 | (0 << 3) | (3 << 6) | (2 << 9);
+    constexpr uint32_t kF1 = 36, kF2 = 37, kF3 = 57, kF4 = 38, kC = 6;
+    struct Layout {
+        const char* what;
+        uint32_t stride;
+        std::vector<FetchedAttribute> attributes;
+        bool expect_refused;
+    };
+    const uint32_t fc = 95;
+    const std::vector<Layout> layouts = {
+        {"float3 + colour, stride 16 (the common case)", 16,
+         {attr(fc, kF3, 0, kXYZW, kXYZW), attr(fc, kC, 12, kZYXW, kXYZW)}, false},
+        {"stride 14: float2 + colour + 2 bytes padding (byte table)", 14,
+         {attr(fc, kF2, 0, kXYZW, kXYZW), attr(fc, kC, 8, kZYXW, kXYZW)}, false},
+        {"stride 18: float4 at 2 ending exactly at the stride (byte table)", 18,
+         {attr(fc, kF4, 2, kXYZW, kXYZW)}, false},
+        {"stride 7: one colour at 3 ending at the stride (byte table)", 7,
+         {attr(fc, kC, 3, kYXWZ, kXYZW)}, false},
+        {"nothing moves: only another stream's attributes, stride 24", 24,
+         {attr(fc - 3, kF3, 0, kXYZW, kXYZW)}, false},
+        {"nothing moves: a colour whose swizzle undoes the 8in32, stride 8", 8,
+         {attr(fc, kC, 0, kWZYX, kXYZW), attr(fc, kC, 4, kWZYX, kXYZW)}, false},
+        {"nothing moves, stride 10 (not a multiple of 4)", 10, {}, false},
+        {"mixed group: colour with zyxw beside floats, stride 20", 20,
+         {attr(fc, kF2, 0, kXYZW, kXYZW), attr(fc, kC, 8, kZYXW, kXYZW),
+          attr(fc, kF2, 12, kXYZW, kXYZW)}, false},
+        {"mixed groups: colour at offset 2 straddling two dwords, stride 8", 8,
+         {attr(fc, kC, 2, kZYXW, kXYZW)}, false},
+        {"overlapping: float4 at 0 and float2 at 4, stride 16", 16,
+         {attr(fc, kF4, 0, kXYZW, kXYZW), attr(fc, kF2, 4, kYXWZ, kXYZW)}, false},
+        {"overlapping: float1 and colour on the same 4 bytes, stride 12", 12,
+         {attr(fc, kF1, 4, kXYZW, kXYZW), attr(fc, kC, 4, kZYXW, kXYZW),
+          attr(fc, kF2, 4, kYXWZ, kXYZW)}, false},
+        {"float4 ending exactly at the stride, stride 20", 20,
+         {attr(fc, kF1, 0, kXYZW, kXYZW), attr(fc, kF4, 4, kXYZW, kXYZW)}, false},
+        {"an unknown format (copied through) beside a float3, stride 16", 16,
+         {attr(fc, 99, 0, kXYZW, kXYZW), attr(fc, kF3, 4, kXYZW, kXYZW)}, false},
+        {"float4 running past the stride: the builder must refuse it", 20,
+         {attr(fc, kF4, 8, kXYZW, kXYZW)}, true},
+    };
+    uint32_t mismatches = 0, refused = 0, unexpected = 0;
+    uint32_t paths[3] = {};
+    uint32_t mixed = 0;
+    for (const Layout& l : layouts) {
+        VtxSlotPlan plan;
+        BuildVtxPlan(l.attributes, fc, l.stride, plan);
+        if (!plan.usable) {
+            ++refused;
+            if (!l.expect_refused) {
+                ++unexpected;
+                REXLOG_WARN("plume: vertex plan self-test -- '{}' was REFUSED by the builder, "
+                            "which it should not be", l.what);
+            }
+            continue;
+        }
+        if (l.expect_refused) {
+            ++unexpected;
+            REXLOG_WARN("plume: vertex plan self-test -- '{}' was ACCEPTED by the builder, which "
+                        "it must not be", l.what);
+        }
+        uint32_t how = 0, first = 0;
+        const bool ok = CheckVtxPlan(l.attributes, plan, &how, &first);
+        ++paths[std::min(how, 2u)];
+        if (how == 1 && plan.mixed) ++mixed;
+        if (!ok) {
+            ++mismatches;
+            REXLOG_WARN("plume: vertex plan self-test MISMATCH -- '{}': stride {}, copied by path "
+                        "{}, first differing byte {}; attributes {}",
+                        l.what, l.stride, how, first, VtxAttributesText(l.attributes));
+        }
+    }
+    // Negative control: the check must SEE a wrong plan. The first layout's plan
+    // with two bytes of its first group exchanged (and that group sent through
+    // the table) has to fail it.
+    bool control_caught = false;
+    {
+        VtxSlotPlan bad;
+        BuildVtxPlan(layouts[0].attributes, fc, layouts[0].stride, bad);
+        if (bad.usable && bad.table.size() >= 2 && !bad.groups.empty()) {
+            std::swap(bad.table[0], bad.table[1]);
+            bad.groups[0] = 2;
+            bad.mixed = true;
+            bad.identity = false;
+            control_caught = !CheckVtxPlan(layouts[0].attributes, bad, nullptr, nullptr);
+        }
+    }
+    REXLOG_WARN("plume: vertex plan self-test: {} layouts, {} mismatches (paths: {} memcpy, {} "
+                "dword of which {} with a byte-by-byte group, {} byte table; {} refused by the "
+                "builder, {} of them unexpectedly; a deliberately wrong plan {})",
+                layouts.size(), mismatches + unexpected, paths[0], paths[1], mixed, paths[2],
+                refused, unexpected, control_caught ? "was caught" : "was NOT caught");
+}
+
+// DT_PLUME_VERIFY=1: build this slot's bytes the OLD way (BuildSlotBytes, into
+// scratch) and compare them with what the one-pass copy put in the arena. Never
+// changes what is drawn -- the arena bytes are used either way. The first
+// mismatch is logged in full; after that only the counts (VtxVerifyReport).
+void VerifyVtxSlot(const Combo& c, uint32_t sl, uint32_t start_vertex, uint32_t vertex_count,
+                   const uint8_t* base, const uint8_t* got, uint32_t got_len, bool& draw_bad) {
+    static std::vector<uint8_t> want;   // render thread only; cleared, never freed
+    static bool logged_first = false;
+    ++g_vtx_verify_slots;
+    uint32_t ea = 0;
+    const bool built = BuildSlotBytes(c.attributes, c.slot_consts[sl], c.slots[sl].stride,
+                                      start_vertex, vertex_count, base, want, ea);
+    if (!built) ++g_vtx_verify_unbuilt;
+    if (built && want.size() == got_len && std::memcmp(want.data(), got, got_len) == 0) return;
+    draw_bad = true;
+    if (logged_first) return;
+    logged_first = true;
+    uint32_t first_diff = 0;
+    if (built) {
+        const uint32_t n = std::min<uint32_t>(uint32_t(want.size()), got_len);
+        while (first_diff < n && want[first_diff] == got[first_diff]) ++first_diff;
+    }
+    const std::string attrs = VtxAttributesText(c.attributes);
+    const VtxSlotPlan& p = c.vtx_plans[sl];
+    std::string groups;
+    for (uint8_t g : p.groups) groups += char('0' + g);
+    REXLOG_ERROR("plume: vertex verify MISMATCH -- combo {} slot {} (fetch const {}) stride {}, "
+                 "{} vertices from {}, old {} bytes{} vs new {} bytes, first differing offset {} "
+                 "(vertex {}, byte {}): old {:02X} new {:02X}; plan groups '{}' identity {}; "
+                 "attributes {}",
+                 uint32_t(&c - g_combos), sl, c.slot_consts[sl], c.slots[sl].stride,
+                 vertex_count, start_vertex, built ? uint32_t(want.size()) : 0u,
+                 built ? "" : " (old builder REFUSED)", got_len, first_diff,
+                 c.slots[sl].stride ? first_diff / c.slots[sl].stride : 0u,
+                 c.slots[sl].stride ? first_diff % c.slots[sl].stride : 0u,
+                 (built && first_diff < want.size()) ? want[first_diff] : 0u,
+                 first_diff < got_len ? got[first_diff] : 0u, groups, p.identity, attrs);
+}
+
+// The running counts: which path each draw took and, under DT_PLUME_VERIFY, how
+// many were compared. EndFrame calls it every 600 frames with verify on (else
+// every 3000, thinned by KeepRepeatingLine). These running lines ARE the totals:
+// a normal close (the window, DT_QUIT_AFTER) leaves through the SDK's _Exit in
+// ReXApp::OnClosing, so no shutdown code of ours runs to print a last one.
+void VtxVerifyReport(const char* when) {
+    REXLOG_WARN("plume: vertex path ({}) -- {} draws one-pass (slots: {} memcpy, {} dword of "
+                "which {} with a byte-by-byte group, {} byte table), {} old: {} forced, {} wide "
+                "strip, {} mesh dump, {} first-draw logging, {} plan refused; {} plans checked "
+                "when built, {} refused by that check",
+                when, g_vtx_new_draws, g_vtx_slots_identity, g_vtx_slots_groups,
+                g_vtx_slots_mixed, g_vtx_slots_bytes,
+                g_vtx_old_draws[kVtxOldForced] + g_vtx_old_draws[kVtxOldWideStrip] +
+                    g_vtx_old_draws[kVtxOldMeshDump] + g_vtx_old_draws[kVtxOldLogging] +
+                    g_vtx_old_draws[kVtxOldPlan],
+                g_vtx_old_draws[kVtxOldForced], g_vtx_old_draws[kVtxOldWideStrip],
+                g_vtx_old_draws[kVtxOldMeshDump], g_vtx_old_draws[kVtxOldLogging],
+                g_vtx_old_draws[kVtxOldPlan], g_vtx_plans_checked, g_vtx_plans_failed);
+    if (g_vtx_verify && !g_vtx_old) {
+        REXLOG_WARN("plume: vertex verify: {} draws compared, {} mismatches ({} slots compared, "
+                    "{} the old builder refused)",
+                    g_vtx_verify_draws, g_vtx_verify_mismatch, g_vtx_verify_slots,
+                    g_vtx_verify_unbuilt);
+    }
+    REXLOG_WARN("plume: texture lookups ({}) -- {} remembered, {} asked of EnsureTexture{}{}",
+                when, g_texsel_fast, g_texsel_slow,
+                g_texsel_old ? " (DT_PLUME_TEXCACHE_OLD=1: always asked)" : "",
+                g_vtx_verify && !g_texsel_old
+                    ? fmt::format("; verify: {} remembered answers compared, {} mismatches",
+                                  g_texsel_verify, g_texsel_verify_bad)
+                    : std::string());
 }
 
 // Render one captured draw offscreen and report how many pixels it changed.
@@ -4950,6 +5582,12 @@ void ApplyGuestClear(uint32_t flags) {
 // It no longer clears: see g_persist above. The one clear it still does is the
 // PRIMING clear, because a freshly created target holds whatever the allocator
 // left in it and the guest's first clear may not arrive before the first draw.
+//
+// g_last_endframe: where EndFrame's 300-frame timing window starts. Set by each
+// report, and for the FIRST window by the first frame's BeginFrame -- before
+// 2026-12-18 nothing set it until the first report, so the first window's line
+// always said "wall 0ms (0.0fps)".
+std::chrono::steady_clock::time_point g_last_endframe{};
 bool BeginFrame() {
     if (g_frame_open) return true;
     if (!EnsureOffscreen()) return false;
@@ -4965,6 +5603,9 @@ bool BeginFrame() {
     };
     g_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, to_write, 2);
     g_cmd->setFramebuffer(g_framebuffer.get());
+    if (g_last_endframe.time_since_epoch().count() == 0) {
+        g_last_endframe = std::chrono::steady_clock::now();
+    }
     if (!g_persist || !g_target_primed) {
         g_cmd->clearColor(0, plume::RenderColor(kClearR, kClearG, kClearB, 1.0f));
         g_cmd->clearDepthStencil();
@@ -5034,7 +5675,6 @@ uint32_t g_swaps = 0;
 // untested code, and one that fires constantly means the Swap is not where the
 // frame is being finished.
 uint32_t g_presents_closed = 0;
-std::chrono::steady_clock::time_point g_last_endframe{};
 
 // Is the frame currently being recorded one of the dumped ones? Draws run
 // BEFORE EndFrame's ++, so the frame they belong to is g_frame_index + 1.
@@ -5487,9 +6127,148 @@ uint32_t FillWideSides(const Combo& c, std::vector<std::vector<uint8_t>>& slot_b
     return count;
 }
 
+// ── Remembered texture lookups (see g_texsel_gen) ───────────────────────────
+// Per sampler, the last answer EnsureTexture / EnsureSampler gave and the 24
+// fetch-constant bytes it was for. Only a PLAIN answer is kept (EnsureTextureFor's
+// `plain`, and a sampler found in g_sampler_index): one that changed nothing
+// another call could see. So, while g_texsel_gen stands, asking again with the
+// same bytes would walk the same branches to the same slots -- every input to
+// those branches that is not in the 24 bytes moves the generation when it
+// changes:
+//   EndFrame         g_frame_index (ProbeDue, last_used) and g_mirror_gen
+//   OnResolve        g_resolve_written, g_resolve_gen
+//   OnGpuCacheInvalidate  an entry marked dirty
+//   EvictTextures    entries leave g_texture_index
+//   AdoptFrameTargets / ResizeFrameTargetLocked  a new or no mirror, g_resolve_gen cleared
+//   EnsureOffscreen  g_control_texture_only
+//   Shutdown         every cache emptied
+//   TexSelLookup     any lookup that was not plain (upload, re-upload, new
+//                    mirror slot or sampler, heap full, unhandled format)
+// Within one generation the skipped calls' side effects are already done: the
+// plain hit that was remembered stamped last_used and ran the frame's probe in
+// this same frame (the generation moves at every EndFrame), and the mirror
+// counters are kept going below.
+struct TexSel {
+    uint8_t raw[24] = {};
+    uint32_t slot = 0;
+    uint32_t sampler = 0;
+    uint64_t gen = 0;            // g_texsel_gen it was answered in; 0 = never
+    bool mirror = false;         // served by a mirror slot (counts g_mirror_hits)
+    bool mirror_stale = false;   // ... a generation late (counts g_mirror_stale)
+};
+TexSel g_texsel[8];
+
+// One lookup the old way -- EnsureTexture's body, then EnsureSampler only for a
+// resolved slot, exactly as the sampler loop always asked -- and what it did to
+// the mirror counters, so a remembered answer can be compared field by field.
+struct TexAnswer {
+    uint32_t slot = UINT32_MAX;
+    uint32_t sampler = 0;
+    bool plain = false;
+    bool mirror = false;
+    bool mirror_stale = false;
+};
+TexAnswer AskTextureOld(const DecodedTexture& t, const uint8_t* base) {
+    const uint32_t hits = g_mirror_hits, stale = g_mirror_stale;
+    TexAnswer a;
+    a.slot = EnsureTextureFor(t, base, a.plain);
+    a.mirror = g_mirror_hits != hits;
+    a.mirror_stale = g_mirror_stale != stale;
+    if (a.slot != UINT32_MAX) {
+        bool found = false;
+        a.sampler = EnsureSampler(t, &found);
+        a.plain = a.plain && found;
+    }
+    return a;
+}
+
+// DT_PLUME_VERIFY=1: a remembered answer is asked again the old way, from the
+// old read of the fetch constant, and compared -- the bytes, both slots, that
+// the old lookup was plain, and its mirror counting. The draw always gets the
+// OLD answer, so verify mode never draws a wrong texture.
+uint32_t VerifyTexSel(uint32_t s_i, const uint8_t* base, const TexSel& e, uint32_t& smp) {
+    static bool logged_first = false;
+    ++g_texsel_verify;
+    const uint8_t* rp = g_device_ea != 0
+        ? dt_guest_mem::Resolve(base, g_device_ea + 1152u + s_i * 24u, 24) : nullptr;
+    const bool bytes_same = rp != nullptr && std::memcmp(rp, e.raw, 24) == 0;
+    const DecodedTexture t = ReadTextureFetchConstant(s_i, base);
+    const TexAnswer a = AskTextureOld(t, base);
+    smp = a.sampler;
+    if (bytes_same && a.plain && a.slot == e.slot && a.sampler == e.sampler &&
+        a.mirror == e.mirror && a.mirror_stale == e.mirror_stale) {
+        return a.slot;
+    }
+    ++g_texsel_verify_bad;
+    TexSelBump();
+    if (!logged_first) {
+        logged_first = true;
+        std::string raw, old_raw;
+        for (uint32_t i = 0; i < 24; ++i) {
+            raw += fmt::format("{:02X}", e.raw[i]);
+            if (rp != nullptr) old_raw += fmt::format("{:02X}", rp[i]);
+        }
+        REXLOG_ERROR("plume: texture lookup verify MISMATCH -- sampler {} frame {} generation {} "
+                     "(remembered in {}): remembered bytes {} vs old read {}; remembered texture "
+                     "slot {} sampler {} mirror {}{} vs old texture slot {} sampler {} mirror {}{} "
+                     "plain {}; texture {:08X} {}x{} format {} swizzle {:03X}",
+                     s_i, g_frame_index, g_texsel_gen, e.gen, raw,
+                     rp != nullptr ? old_raw : std::string("(unreadable)"), e.slot, e.sampler,
+                     e.mirror, e.mirror_stale ? " (late)" : "", a.slot, a.sampler, a.mirror,
+                     a.mirror_stale ? " (late)" : "", a.plain, t.base_address, t.width, t.height,
+                     t.format, t.swizzle);
+    }
+    return a.slot;
+}
+
+// The texture heap slot for sampler `s_i` (UINT32_MAX: unresolved) and, through
+// `smp`, its sampler heap slot -- remembered when it can be, asked otherwise.
+// `fc_host` is TexFetchHost's pointer, or nullptr (then always asked).
+uint32_t TexSelLookup(uint32_t s_i, const uint8_t* base, const uint8_t* fc_host, uint32_t& smp) {
+    smp = 0;
+    if (g_texsel_old || fc_host == nullptr) {
+        ++g_texsel_slow;
+        DecodedTexture t;
+        const uint32_t slot = EnsureTexture(s_i, base, t);
+        if (slot != UINT32_MAX) smp = EnsureSampler(t);
+        return slot;
+    }
+    const uint8_t* raw = fc_host + s_i * 24u;
+    TexSel& e = g_texsel[s_i];
+    if (e.gen == g_texsel_gen && std::memcmp(e.raw, raw, 24) == 0) {
+        ++g_texsel_fast;
+        if (g_vtx_verify) return VerifyTexSel(s_i, base, e, smp);
+        if (e.mirror) {
+            ++g_mirror_hits;
+            if (e.mirror_stale) ++g_mirror_stale;
+        }
+        smp = e.sampler;
+        return e.slot;
+    }
+    ++g_texsel_slow;
+    // The bytes are taken once and both decoded and remembered from that copy,
+    // so the answer kept is the answer for exactly the bytes kept.
+    uint8_t snap[24];
+    std::memcpy(snap, raw, 24);
+    const TexAnswer a = AskTextureOld(DecodeTextureFetchBytes(snap), base);
+    if (a.plain) {
+        std::memcpy(e.raw, snap, 24);
+        e.slot = a.slot;
+        e.sampler = a.sampler;
+        e.mirror = a.mirror;
+        e.mirror_stale = a.mirror_stale;
+        e.gen = g_texsel_gen;
+    } else {
+        TexSelBump();
+    }
+    smp = a.sampler;
+    return a.slot;
+}
+
 void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t vertex_count,
                    const uint8_t* base) {
-    ScopedMs timer(g_ms_record);
+    static uint32_t record_n = 0;   // the render thread's draws; see SampledMs
+    SampledMs timer(g_ms_record, record_n);
     if (c.pipeline_state != PipelineState::kBuilt || c.pipeline == nullptr) {
         ++g_draws_nopipe;
         return;
@@ -5536,9 +6315,120 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     if (!is_direct && (ib == nullptr || index_count == 0)) return;
 
     // One vertex buffer per input slot, each with that slot's own stride.
-    std::vector<std::unique_ptr<plume::RenderBuffer>> vbs;
-    std::vector<plume::RenderVertexBufferView> views;
+    // Reused across draws (render thread only, and nothing below re-enters
+    // DrawIntoFrame), so a draw no longer allocates it.
+    static std::vector<plume::RenderVertexBufferView> s_views;
+    std::vector<plume::RenderVertexBufferView>& views = s_views;
+    views.clear();
     uint32_t first_src_ea = 0;
+    uint32_t draw_vertices = vertex_count;
+
+    // Which path builds the vertex bytes. The one-pass copy (VtxSlotPlan) for
+    // every draw except those that need the bytes in a vector before upload,
+    // or that the table cannot reproduce exactly. See g_vtx_old above.
+    uint32_t old_reason = kVtxOldReasons;   // kVtxOldReasons = the new path
+    if (g_vtx_old) {
+        old_reason = kVtxOldForced;
+    } else if (c.topology == 6 && vertex_count == 4) {
+        old_reason = kVtxOldWideStrip;
+    } else if (MeshDumpActive()) {
+        old_reason = kVtxOldMeshDump;
+    } else if (c.recorded_draws <= 2) {
+        old_reason = kVtxOldLogging;
+    } else {
+        if (c.vtx_plans_gen != c.layout_gen || c.vtx_plans.size() != c.slots.size()) {
+            c.vtx_plans.resize(c.slots.size());
+            for (uint32_t sl = 0; sl < c.slots.size(); ++sl) {
+                VtxSlotPlan& plan = c.vtx_plans[sl];
+                BuildVtxPlan(c.attributes, c.slot_consts[sl], c.slots[sl].stride, plan);
+                // Once per plan: the plan against the old attribute loop on
+                // synthetic bytes. A plan that disagrees is refused for good
+                // (until the layout changes), and the combination draws old.
+                if (plan.usable) {
+                    ++g_vtx_plans_checked;
+                    uint32_t how = 0, first = 0;
+                    if (!CheckVtxPlan(c.attributes, plan, &how, &first)) {
+                        plan.usable = false;
+                        ++g_vtx_plans_failed;
+                        REXLOG_WARN("plume: vertex plan REFUSED by its check -- combo {} slot {} "
+                                    "(fetch const {}) stride {}, copy path {}, first differing "
+                                    "byte {}; this slot draws the old way; attributes {}",
+                                    uint32_t(&c - g_combos), sl, c.slot_consts[sl],
+                                    c.slots[sl].stride, how, first,
+                                    VtxAttributesText(c.attributes));
+                    }
+                }
+            }
+            c.vtx_plans_gen = c.layout_gen;
+        }
+        for (uint32_t sl = 0; sl < c.slots.size(); ++sl) {
+            const VtxSlotPlan& p = c.vtx_plans[sl];
+            if (!p.usable || p.stride != c.slots[sl].stride ||
+                p.fetch_const != c.slot_consts[sl]) {
+                old_reason = kVtxOldPlan;
+                break;
+            }
+        }
+    }
+
+    if (old_reason == kVtxOldReasons) {
+        // ── The one-pass path ──
+        // Every slot's source range first, exactly as BuildSlotBytes finds it,
+        // so an unreadable slot skips the draw before anything is taken from
+        // the arena -- the same order the old path has.
+        const uint32_t nslots = uint32_t(c.slots.size());
+        static std::vector<const uint8_t*> s_src;
+        static std::vector<uint32_t> s_len;
+        s_src.resize(nslots);
+        s_len.resize(nslots);
+        {
+            ProfMs prof(g_ms_p_vtx);
+            for (uint32_t sl = 0; sl < nslots; ++sl) {
+                uint32_t src_ea = 0;
+                if (!ResolveSlotSource(c.slot_consts[sl], c.slots[sl].stride, start_vertex,
+                                       vertex_count, base, s_src[sl], s_len[sl], src_ea)) {
+                    if (!c.warned_unreadable) {
+                        c.warned_unreadable = true;
+                        REXLOG_WARN("plume: draws skipped -- slot {} (fetch const {}, stride {}) "
+                                    "has no readable vertex data", sl, c.slot_consts[sl],
+                                    c.slots[sl].stride);
+                    }
+                    ++g_frame_skipped;
+                    return;
+                }
+                if (sl == 0) first_src_ea = src_ea;
+            }
+        }
+        ++g_vtx_new_draws;
+        bool verify_bad = false;
+        for (uint32_t sl = 0; sl < nslots; ++sl) {
+            Step("createBuffer(vertex)");
+            UploadSpan vb;
+            {
+                ProfMs prof_vbuf(g_ms_p_vbuf);
+                vb = TakeUpload(s_len[sl], 16, plume::RenderBufferFlag::VERTEX);
+            }
+            if (!vb) return;
+            uint32_t how = 0;
+            {
+                ProfMs prof(g_ms_p_vtx);
+                how = CopyThroughPlan(c.vtx_plans[sl], s_src[sl], vertex_count, vb.cpu);
+            }
+            ++(how == 0 ? g_vtx_slots_identity : how == 1 ? g_vtx_slots_groups : g_vtx_slots_bytes);
+            if (how == 1 && c.vtx_plans[sl].mixed) ++g_vtx_slots_mixed;
+            views.emplace_back(vb.buffer->at(vb.offset), s_len[sl]);
+            if (g_vtx_verify) {
+                VerifyVtxSlot(c, sl, start_vertex, vertex_count, base, vb.cpu, s_len[sl],
+                              verify_bad);
+            }
+        }
+        if (g_vtx_verify) {
+            ++g_vtx_verify_draws;
+            if (verify_bad) ++g_vtx_verify_mismatch;
+        }
+    } else {
+    ++g_vtx_old_draws[old_reason];
+    // ── The old path, unchanged (only re-indented into this branch) ──
     std::vector<std::vector<uint8_t>> slot_bytes(c.slots.size());
     for (uint32_t sl = 0; sl < c.slots.size(); ++sl) {
         std::vector<uint8_t>& bytes = slot_bytes[sl];
@@ -5609,7 +6499,6 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     }
     // A wide screen's menus: more tiles and wider panels, as more vertices of
     // this same draw (FillWideSides, above).
-    uint32_t draw_vertices = vertex_count;
     if (c.topology == 6 && vertex_count == 4) {
         draw_vertices = FillWideSides(c, slot_bytes, base);
     }
@@ -5625,6 +6514,7 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
         std::memcpy(vb.cpu, bytes.data(), bytes.size());
         views.emplace_back(vb.buffer->at(vb.offset), uint32_t(bytes.size()));
     }
+    }   // end of the old path
     if (views.empty()) return;
 
     ++c.recorded_draws;
@@ -5699,9 +6589,10 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     uint32_t unresolved = 0;
     {
     ProfMs prof_tex(g_ms_p_tex);
+    const uint8_t* fc_host = g_texsel_old ? nullptr : TexFetchHost(base);
     for (uint32_t s_i = 0; s_i < 8; ++s_i) {
-        DecodedTexture t;
-        const uint32_t slot = EnsureTexture(s_i, base, t);
+        uint32_t smp = 0;
+        const uint32_t slot = TexSelLookup(s_i, base, fc_host, smp);
         if (slot == UINT32_MAX) {
             // ⚠ Leaving the index at 0 is not "no texture" -- 0 is the control
             // CHECKER, and a shader that adds its sampler instead of modulating
@@ -5715,7 +6606,7 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
             continue;
         }
         shared[s_i / 4][s_i % 4] = slot;
-        shared[12 + s_i / 4][s_i % 4] = EnsureSampler(t);
+        shared[12 + s_i / 4][s_i % 4] = smp;
     }
     }
     // Once per combination: this runs on every draw and the answer is a
@@ -5895,6 +6786,9 @@ void EndFrame(bool present) {
     // Textures a dialog asked for during the last overlay pass (icons).
     FlushOverlayUploads();
     ++g_frame_index;
+    // A new frame: the probe is due again for every cache entry (ProbeDue), and
+    // last_used stamps must be renewed. Remembered lookups never cross a frame.
+    TexSelBump();
     // The mesh dump's file covers exactly the draws of the frame that just
     // closed, so it closes with the frame -- and the BMP it asked for is
     // written from this same EndFrame's readback, below.
@@ -5940,6 +6834,12 @@ void EndFrame(bool present) {
         g_mirror_hits = g_mirror_stale = 0;
         g_presents = g_presents_closed = g_swaps = 0;
     }
+    if (g_vtx_verify && !g_vtx_old) {
+        if ((g_frame_index % 600u) == 0) VtxVerifyReport("running");
+    } else if ((g_frame_index % 3000u) == 0) {
+        static uint32_t vtx_report_n = 0;
+        if (KeepRepeatingLine(vtx_report_n)) VtxVerifyReport("running");
+    }
 
     // `report` is what makes the frame come back to the CPU: a copyTextureRegion
     // into g_readback, and a map() after the fence. It is now DIAGNOSTIC ONLY.
@@ -5975,8 +6875,23 @@ void EndFrame(bool present) {
     const bool seq_now = seq_written < seq_dump.count &&
         std::chrono::duration<double>(std::chrono::steady_clock::now() - seq_t0).count() >= seq_dump.at;
 
+    // DT_PLUME_DUMP=<frame>: the one frame to write out as a BMP (below). It asks
+    // for its own readback since 2026-12-18; it used to work only because the
+    // frame it named happened to be a periodic report frame, and those are now
+    // opt-in (DT_PLUME_CENSUS).
+    static const int64_t dump_frame = [] {
+        const char* want = std::getenv("DT_PLUME_DUMP");
+        return want != nullptr ? int64_t(uint32_t(std::atoi(want))) : int64_t(-1);
+    }();
+    const bool dump_now = dump_frame >= 0 && g_frame_index == uint32_t(dump_frame);
+    // The periodic census: the first kReportedFrames frames always (start-up
+    // evidence that the renderer draws), every kReportInterval frames after that
+    // only with DT_PLUME_CENSUS=1.
+    const bool periodic = g_frame_index <= kReportedFrames ||
+        (g_census && (g_frame_index % kReportInterval) == 0);
+
     const bool report = (g_capture_resolve && g_guest_writeback) || g_meshdump_want_bmp || seq_now ||
-        g_frame_index <= kReportedFrames || (g_frame_index % kReportInterval) == 0;
+        dump_now || periodic;
 
     // (The swapchain retry used to live here. It is in the guest Swap hook
     // instead -- see RetrySwapchain. Retrying from EndFrame only works while the
@@ -6019,6 +6934,7 @@ void EndFrame(bool present) {
                                                   plume::RenderTextureLayout::SHADER_READ);
         g_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
         ++g_mirror_gen;
+        TexSelBump();   // the mirror's freshness test reads g_mirror_gen
     }
 
     if (backbuffer != nullptr) {
@@ -6050,8 +6966,9 @@ void EndFrame(bool present) {
 
     // A `report` frame has to have THIS frame's pixels on the CPU below, so it
     // waits on this frame's fence -- there is no deferring a readback. Those are
-    // diagnostic frames only now (periodic, first few, BMP dump), so the cost is
-    // paid a few times a run rather than sixty times a second.
+    // diagnostic frames only now (first few, BMP dumps, and the periodic census
+    // with DT_PLUME_CENSUS=1), so the cost is paid a few times a run rather than
+    // sixty times a second.
     const bool must_wait_now = !g_ring || report;
     if (must_wait_now) {
         {
@@ -6153,10 +7070,9 @@ void EndFrame(bool present) {
     // BMP because it needs no library: bottom-up rows of the BGRA we already
     // have, which is exactly what the 32-bit format stores.
     {
-        static const char* want = std::getenv("DT_PLUME_DUMP");
         char mesh_bmp[512] = {};
         const char* path = nullptr;
-        if (want != nullptr && g_frame_index == uint32_t(std::atoi(want))) {
+        if (dump_now) {
             path = "plume_frame.bmp";
         } else if (seq_now) {
             std::snprintf(mesh_bmp, sizeof(mesh_bmp), "%s/seq_%03u_f%06u.bmp", seq_dump.dir.c_str(),
@@ -6194,10 +7110,9 @@ void EndFrame(bool present) {
     }
     // The pixel census and the FRAME log below are diagnostics: skip them on
     // frames that only reached this path because the resolve wanted the pixels
-    // (g_capture_resolve is true on essentially EVERY frame now), or a 921600-
-    // sample scan plus a log line runs 60 times a second for nobody.
-    const bool periodic = g_frame_index <= kReportedFrames ||
-        (g_frame_index % kReportInterval) == 0;
+    // (g_capture_resolve is true on essentially EVERY frame now) or for a BMP,
+    // or a 921600-sample scan plus a log line runs 60 times a second for nobody.
+    // `periodic` is worked out above, next to `report`.
     if (!periodic) {
         g_readback->unmap();
         return;
@@ -6210,8 +7125,9 @@ void EndFrame(bool present) {
     // this is an equality test and not a float-rounding guess. The stored order
     // is B, G, R, A -- kRenderTargetFormat is B8G8R8A8_UNORM.
     //
-    // One sample per CONSOLE pixel, whatever the target's size: this runs on the
-    // render thread every kReportInterval frames for as long as the game does,
+    // One sample per CONSOLE pixel, whatever the target's size: with
+    // DT_PLUME_CENSUS=1 this runs on the render thread every kReportInterval
+    // frames for as long as the game does,
     // and at 3840x2160 a scan of every pixel is nine times the work for a count
     // that answers the same question. `step` is the internal resolution scale.
     const uint32_t step = std::max(1u, g_frame_h / kBaseFrameH);   // by height: a widened frame is not a multiple of 1280 across
@@ -6733,6 +7649,7 @@ void BuildPipelinesLocked(const char* reason) {
         if (!usable) { c.pipeline_state = PipelineState::kFailed; ++failed; continue; }
         c.slots = slots;
         c.slot_consts = slot_consts;
+        ++c.layout_gen;
 
         plume::RenderGraphicsPipelineDesc desc;
         desc.pipelineLayout = g_pipeline_layout.get();
@@ -6822,7 +7739,17 @@ void BuildPipelinesLocked(const char* reason) {
                     i, vs->second.entry->name, ps->second.entry->name,
                     TopologyName(c.topology), slots.size(), desc_str);
     }
-    if (built || waiting || failed) {
+    // The counts are totals, so a periodic pass with nothing new repeats the
+    // last line word for word every 600 frames all run long: such a line is
+    // thinned (KeepRepeatingLine). Any change in the counts always prints.
+    static uint32_t quiet_periodic = 0;
+    static uint32_t last_counts[4] = {~0u, ~0u, ~0u, ~0u};
+    const uint32_t counts[4] = {built, waiting, failed, g_combo_count};
+    const bool unchanged = std::equal(counts, counts + 4, last_counts);
+    std::copy(counts, counts + 4, last_counts);
+    if ((built || waiting || failed) &&
+        (!unchanged || std::strcmp(reason, "periodic") != 0 ||
+         KeepRepeatingLine(quiet_periodic))) {
         REXLOG_WARN("plume: pipelines ({}) -- built {} / waiting on layout {} / failed {} "
                     "(of {} observed combinations)",
                     reason, built, waiting, failed, g_combo_count);
@@ -6951,7 +7878,16 @@ void DeriveVertexLayouts(const char* reason, GuestResolve resolve, void* ctx) {
             }
         }
     }
-    if (derived || pending) {
+    // As in BuildPipelinesLocked: a periodic line identical to the last one
+    // (the counts are totals) is thinned; any change always prints.
+    static uint32_t quiet_periodic = 0;
+    static uint32_t last_derived = ~0u, last_pending = ~0u;
+    const bool unchanged = derived == last_derived && pending == last_pending;
+    last_derived = derived;
+    last_pending = pending;
+    if ((derived || pending) &&
+        (!unchanged || std::strcmp(reason, "periodic") != 0 ||
+         KeepRepeatingLine(quiet_periodic))) {
         REXLOG_WARN("plume: vertex layouts ({}) -- derived {} / pending {} "
                     "(pending = shader not bound yet, so not patched yet)",
                     reason, derived, pending);
@@ -7234,6 +8170,9 @@ void OnResolve(uint32_t dest_texture_ea, const uint8_t* base) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
+    // g_resolve_written and g_resolve_gen are written below, and EnsureTexture
+    // reads both: no remembered texture lookup outlives a resolve.
+    TexSelBump();
 
     // Submit whatever this frame has recorded, capturing the pixels. A resolve
     // with nothing recorded still writes the LAST captured frame: the guest is
@@ -7677,6 +8616,7 @@ void OnGpuCacheInvalidate(uint32_t base_addr, uint32_t size) {
         if (c.dirty || c.source_bytes == 0) continue;
         if (hi <= c.phys || lo >= c.phys + c.source_bytes) continue;
         c.dirty = true;
+        TexSelBump();   // the next bind of this entry re-uploads: nothing may skip it
         ++g_gpucache_dirtied;
         if (rec != nullptr) ++rec->hits;
         if (g_gpucache_dirtied <= 8) {
@@ -7868,6 +8808,11 @@ void SetOverlayPreDraw(std::function<void()> fn) {
 
 void Shutdown() {
     std::lock_guard<std::mutex> lock(g_mutex);
+    // Reached only when a launch fails: a normal close leaves through the SDK's
+    // _Exit (ReXApp::OnClosing), so the running lines in EndFrame carry the
+    // totals, not this one.
+    if (g_init_ok) VtxVerifyReport("at shutdown");
+    TexSelBump();   // the caches below are emptied
     // A frame left open holds a recording command list and the GPU may still be
     // reading last frame's uploads. Drain before anything is destroyed.
     if (g_queue != nullptr && g_fence != nullptr) {
