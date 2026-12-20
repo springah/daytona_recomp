@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 46 changes (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 47 changes (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, the app's own
@@ -44,7 +44,8 @@ can set a setting's default; and `8147e210`, keyboard binds with several
 keys, a stick ramp and scripted keys for tests. The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture);
-v1.2.15 was built at the current pin (`4518dae6`); v1.2.14 at `f9935938`, two changes before it.
+the current pin is `12540c60`. v1.2.15 was built at `4518dae6`, one change before it; v1.2.14 at
+`f9935938`, two changes before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

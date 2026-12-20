@@ -1361,6 +1361,7 @@ REX_HOOK_RAW(LaunchTitle) {
     // 'XLNI_DASH_ARCADE'). The recompiled standalone title can't relaunch, so we
     // exit cleanly. (Ignoring it and continuing → heap corruption; see notes.)
     REXLOG_INFO("Daytona requested title launch/exit path='{}'; closing PC port", launch_path);
+    rex::FlushLogging();  // the log file is written on a background thread: drain it (2026-12-21)
     std::fflush(nullptr);
     std::_Exit(0);
 }

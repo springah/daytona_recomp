@@ -6,6 +6,25 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **The log file is written on a background thread.** Every line of the log was written and flushed to
+  disk on the thread that logged it, which for the renderer's lines is the game's main thread, in the
+  middle of drawing. On a mechanical or busy disk one such write can take tens or hundreds of
+  milliseconds: a brief freeze. A player reported exactly that, cured by moving the game (and so its
+  log) from a hard disk to an SSD, and his logs show the stalls where lines were being logged. The
+  logging thread now only queues the line; one writer thread puts lines in the file in the same order,
+  with the time they were logged. With a slow disk imitated (each write made to take 20 ms): 10 of 14
+  race windows ran long before, by up to 1.1 seconds; none now, and the log is complete.
+- **Nothing is lost at the end.** The queue is emptied before the game exits; a line at error level is on
+  disk before the call that logged it returns, with everything before it; an unhandled crash and an
+  abort (a failed assert, an uncaught exception) empty it first. `log_async = false` (as
+  `REX_LOG_ASYNC=false` in the environment) brings the old behaviour back.
+- **SDK.** One change (the log writer): the pin moves from `4518dae6` to `12540c60`.
+- **Not checked.** Whether this is the whole cause of that player's freezes (his test of the idea is
+  awaited); a real mechanical disk (a delay stood in for it); the crash and abort paths were read, not
+  forced.
+
 ## v1.2.15 — 2026-12-20
 
 Windows and Steam Deck / Linux (the macOS version is on hold).

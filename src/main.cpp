@@ -1545,8 +1545,10 @@ bool OverlayHidesCvar(std::string_view name) {
     // wheel_force_feedback_reverse is retired (ignored; see LoadDaytonaIni).
     // wheel_dry_run is DT_WHEEL_PROBE's: ticked by hand with no wheel it makes player 1 a
     // wheel nobody is holding, and the car cannot be driven.
+    // log_test_*: the SDK's switches for testing its background log writer.
     return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse" ||
-           name == "wheel_dry_run";
+           name == "wheel_dry_run" || name == "log_test_write_delay_ms" ||
+           name == "log_test_error_after_lines";
 }
 
 // Still there with "Show advanced settings" on. The window rows repeat the
@@ -1555,6 +1557,7 @@ bool OverlayHidesCvar(std::string_view name) {
 bool OverlayCvarIsAdvanced(std::string_view name) {
     static constexpr std::string_view kAdvanced[] = {
         "audio_maxqframes", "audio_pace_callbacks", "ffmpeg_verbose", "input_backend", "guide_button",
+        "log_async",
         "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
         "window_width",     "window_height",     "fullscreen",    "overlay_scale",
         "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
@@ -3093,6 +3096,7 @@ public:
             }
             const int code = dt_prepare::Run(rex::to_path(REXCVAR_GET(game)), data_root);
             if (code == 0) WriteDefaultIni(data_root / "daytona.ini");
+            rex::FlushLogging();  // drain the background log file writer
             std::fflush(stdout);
             std::fflush(stderr);
             std::_Exit(code);
@@ -3109,6 +3113,7 @@ public:
     // changed). Never returns.
     [[noreturn]] static void UpdateByMessageBoxes() {
         recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder());
+        rex::FlushLogging();  // drain the background log file writer
         std::fflush(stdout);
         std::fflush(stderr);
         std::_Exit(0);
