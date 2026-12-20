@@ -7,8 +7,8 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.15 (SDK v0.9.3.1 + 46 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.15 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode, or added to Steam as a non-Steam game and played in Game Mode) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.2.16 (SDK v0.9.3.1 + 47 changes, D3D12, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.2.16 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; run on a Steam Deck in desktop mode, or added to Steam as a non-Steam game and played in Game Mode) |
 | macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
@@ -44,8 +44,7 @@ can set a setting's default; and `8147e210`, keyboard binds with several
 keys, a stick ramp and scripted keys for tests. The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture);
-the current pin is `12540c60`. v1.2.15 was built at `4518dae6`, one change before it; v1.2.14 at
-`f9935938`, two changes before that.
+v1.2.16 was built at the current pin (`12540c60`); v1.2.15 at `4518dae6`, one change before it.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

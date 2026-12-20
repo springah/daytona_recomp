@@ -6,7 +6,9 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.2.16 — 2026-12-21
+
+Windows and Steam Deck / Linux (the macOS version is on hold).
 
 - **The log file is written on a background thread.** Every line of the log was written and flushed to
   disk on the thread that logged it, which for the renderer's lines is the game's main thread, in the

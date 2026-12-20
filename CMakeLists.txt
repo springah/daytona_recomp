@@ -108,7 +108,9 @@ cmake_minimum_required(VERSION 3.25)
 # the heaviest stretch of track), vblank ticks go out at their own time, the
 # timer thread sleeps on Windows, audio requests are evenly paced on Linux, and
 # fixes from a review of v1.2.13 / v1.2.14 (saving daytona.ini, the pause notice).
-project(daytona VERSION 1.2.15 LANGUAGES C CXX)
+# 1.2.16: the log file is written on a background thread (a write to a slow
+# disk froze the game for a moment when it came from the game's main thread).
+project(daytona VERSION 1.2.16 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
