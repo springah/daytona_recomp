@@ -42,4 +42,20 @@ echo "[regen] using $REXGLUE"
 
 echo "[regen] codegen daytona (single module)"
 "$REXGLUE" codegen daytona_manifest.toml
+
+# generated/rexglue.cmake is the SDK's CMake helper. `rexglue codegen` rewrites
+# it only when the manifest's sdk_version is older than the CLI's (a migration),
+# and daytona_manifest.toml has named the current version since v1.1.11, so a
+# fresh clone was left without the file and CMake stopped at "generated/
+# rexglue.cmake not found". Take it from the CLI's own project template in that
+# case: `rexglue init` into a scratch folder, keep the one file.
+if [ ! -f generated/rexglue.cmake ]; then
+  echo "[regen] generated/rexglue.cmake missing: taking it from the SDK's project template"
+  rm -rf out/regen_init
+  mkdir -p out/regen_init
+  "$REXGLUE" init --project-name daytona --xex-path "$PWD/assets/default.xex" \
+    --game-root "$PWD/assets" --project-root out/regen_init > /dev/null
+  cp out/regen_init/generated/rexglue.cmake generated/rexglue.cmake
+  rm -rf out/regen_init
+fi
 echo "[regen] done -> generated/"
