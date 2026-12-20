@@ -6,7 +6,7 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.2.15 — 2026-12-20
 
 Windows and Steam Deck / Linux (the macOS version is on hold).
 
@@ -65,8 +65,8 @@ or run on a Mac.
 - **Not checked.** A window resize, a track other than the autopilot's, and the frame-rate setting
   changed while playing were not run with the new texture and vertex code (covered by the self-check and
   a code review only). The save fallback was tested with a file held open by a test program, not with a
-  real virus scanner or OneDrive. Bluetooth audio itself was not tried (a forced large buffer stood in for it), and nobody has listened to
-  the paced sound yet: it was recorded and counted. macOS (on hold).
+  real virus scanner or OneDrive. Bluetooth audio itself was not tried (a forced large buffer stood in
+  for it). The build was played on a Steam Deck by hand before release, sound included. macOS (on hold).
 
 ## v1.2.14 — 2026-12-18
 

@@ -103,7 +103,12 @@ cmake_minimum_required(VERSION 3.25)
 # time), a race pauses behind the settings, a thread that is stuck is stopped
 # and said, the timer thread no longer spins on Linux, and rarer bugs from the
 # review (the updater and pre-releases, what an interrupted set-up left behind).
-project(daytona VERSION 1.2.14 LANGUAGES C CXX)
+# 1.2.15: smoother and lighter. Vertex data is copied once per draw and texture
+# lookups are remembered within a frame (a Steam Deck holds its pace through
+# the heaviest stretch of track), vblank ticks go out at their own time, the
+# timer thread sleeps on Windows, audio requests are evenly paced on Linux, and
+# fixes from a review of v1.2.13 / v1.2.14 (saving daytona.ini, the pause notice).
+project(daytona VERSION 1.2.15 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
