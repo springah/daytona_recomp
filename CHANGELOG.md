@@ -6,6 +6,16 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **Building from a fresh clone works again.** Since v1.1.11 a fresh clone stopped at the configure step
+  with "generated/rexglue.cmake not found -- Run: scripts/regen.sh", just after that script had run: the
+  SDK's tool writes the file only when the manifest names an older SDK version than its own, and the
+  manifest has named the current one since then. `scripts/regen.sh` (and so `build.ps1`) now takes the
+  file from the tool's own project template when it is missing. A tree that already had the file was
+  not affected, and neither were the released downloads. Checked in a fresh clone up to the file being
+  there and matching the one a working tree builds with; a full build of the fresh clone was not run.
+
 ## v1.2.16 — 2026-12-21
 
 Windows and Steam Deck / Linux (the macOS version is on hold).
