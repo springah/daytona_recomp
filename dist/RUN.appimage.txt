@@ -17,6 +17,8 @@ THE FILE AND ITS FOLDER
       daytona-data/daytona.ini   settings
       daytona-data/saves/        records, unlocked achievements, saved settings
       daytona-data/logs/         a log of every run (the newest 20 are kept)
+  The log is written by a background thread, so a slow disk does not stall
+  the game; REX_LOG_ASYNC=false in the environment writes it the old way.
   Keep the AppImage and that folder together, on the internal drive or an SD
   card. A new version is a new AppImage in the same place; the folder stays.
 
@@ -144,6 +146,11 @@ SOUND
   "SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024 %command%"). The log
   (daytona-data/logs) has a line beginning "Audio:" each time a piece of
   silence had to be played because no sound was ready.
+
+  The audio system is also asked for sound at evenly spaced moments (about
+  every 5 ms), so a larger buffer set by the system or by Bluetooth audio
+  does not bring the gaps back. REX_AUDIO_PACE_CALLBACKS=false in the
+  environment turns that off.
 
 OTHER SWITCHES
   --update               open the set-up window and ask GitHub whether a newer

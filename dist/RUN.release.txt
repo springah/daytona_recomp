@@ -221,7 +221,9 @@ SETTINGS AND LOGS
   Logs are written to logs/daytona_NNN.log next to the executable. If the
   game fails to start, that file is the first thing to look at, and the most
   useful thing to attach to a bug report. Every run writes a new one and the
-  game keeps the newest 20; older ones are deleted at the next start.
+  game keeps the newest 20; older ones are deleted at the next start. The log
+  is written by a background thread, so a slow disk does not stall the game;
+  REX_LOG_ASYNC=false in the environment writes it the old way.
 
 UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   Start "daytona.exe --update" (a shortcut with --update at the end of its
@@ -259,9 +261,10 @@ STATUS - THIS IS A BETA
     An unlock shows a notice at the bottom right and is kept in an
     achievements folder beside your saves. Earning them in play has had
     little testing: tell me if one does not arrive.
-  * Steam Deck: boot is slower than the Windows build on the same content,
-    and everything past the title screen has had little testing on that
-    hardware.
+  * Steam Deck: every release is run on an OLED Deck through Steam in Gaming
+    Mode before it goes out (a scripted race: pacing, sound, processor time)
+    and played by hand; tracks and modes beyond that have had less testing
+    on that hardware.
   Worth reporting, with as much detail as you can: anything that freezes or
   stops updating while the window stays open; anything that looks wrong on
   screen (missing geometry, wrong colours, flicker, HUD over the wrong thing);
