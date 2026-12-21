@@ -797,7 +797,10 @@ REX_HOOK_RAW(sub_82233C80) {
     // been recorded into one command list, and this is where it is submitted,
     // presented and freed. A no-op unless DT_PLUME is set.
     dt_aspect::OnGuestSwap(base);   // first: the renderer sizes its frame from the shape
-    dt_plume::OnFrameEnd();
+    // r3 is the device; its display gamma ramp is at +15280 (D3DDevice_SetGammaRamp,
+    // sub_8221F6C8, copies the corrected ramp there; D3D_InitializePresentationParameters
+    // sets an identity ramp through it, which the correction turns into a curve).
+    dt_plume::OnFrameEnd(dt_guest_mem::Resolve(base, ctx.r3.u32 + 15280u, 1536u));
     // Fold the domain-hook census (input, signin, session, storage) into the
     // same WARN cadence, so an unattended run records WHY it is parked.
     {

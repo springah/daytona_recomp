@@ -215,7 +215,9 @@ SETTINGS AND LOGS
   anisotropic_filtering under [Graphics] is how textures seen at a slant
   are filtered: app (what the game asks for, the default), off, or 2, 4, 8
   or 16, which keeps the road and the ground sharper into the distance.
-  It is read when the game starts.
+  It is read when the game starts. gamma_ramp = on under [Graphics] shows
+  the picture as the console sends it to a TV (its display gamma ramp, with
+  darker middle tones); off, the default, shows it as the game draws it.
 
   The Debug page of the F4 settings is for reports: it has the log
   switches ("Wheel log", "Stick log"), shows which file this run's log is,

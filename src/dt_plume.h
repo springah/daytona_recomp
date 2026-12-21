@@ -170,6 +170,11 @@ uint32_t InternalResolutionScale();
 // levels. Call before the first frame; read when the first sampler is made, so
 // a later change takes effect at the next start.
 void SetAnisotropicFiltering(int level);
+// [Graphics] gamma_ramp: the console's display gamma ramp in the copy into the
+// window (darker middle tones, as the console sends the picture to a TV and as
+// the emulated renderer shows it). Off by default. Call before the first frame;
+// a later change takes effect at the next start.
+void SetGammaRamp(bool on);
 // The frame target as it is right now (0x0 before the first frame).
 void FrameTargetSize(uint32_t* width, uint32_t* height);
 
@@ -285,7 +290,11 @@ void OnGpuCacheInvalidate(uint32_t base_addr, uint32_t size);
 //
 // A frame in which the game drew nothing never opened a list, so this is a
 // no-op rather than a present of a stale picture.
-void OnFrameEnd();
+//
+// `gamma_ramp` is the display gamma ramp the device holds (CDevice+15280,
+// 1536 bytes: red, green and blue, 256 big-endian 16-bit entries each, top ten
+// bits used), or nullptr. It goes into the copy into the window.
+void OnFrameEnd(const uint8_t* gamma_ramp);
 
 // Log what resolved and what did not.
 void Dump(const char* reason);

@@ -617,6 +617,10 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# or 2, 4, 8, 16 for every texture. Higher keeps the road and distant ground\n"
         << "# sharper. Read when the game starts.\n"
         << "anisotropic_filtering = app\n"
+        << "# on = the picture as the console sends it to a TV (its display gamma ramp:\n"
+        << "# darker middle tones, as the emulated renderer shows it); off = as the game\n"
+        << "# draws it. Read when the game starts.\n"
+        << "gamma_ramp = off\n"
         << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
         << "upscaler = bilinear\n"
         << "cas_sharpness = 0.0\n"
@@ -1051,6 +1055,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         g_ini_at_start.text_size = SettingsTextSizeName(v);
     }
     g_ini_picked = g_ini_at_start;
+    if (auto value = ini_bool("graphics.gamma_ramp")) dt_plume::SetGammaRamp(*value);
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
         // The native renderer takes it directly, as 2..16 (the emulated one's

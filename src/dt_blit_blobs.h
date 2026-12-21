@@ -22,4 +22,10 @@ extern const size_t kBlitVsSpirv_size;
 extern const unsigned char kBlitPsSpirv[];
 extern const size_t kBlitPsSpirv_size;
 
+// main_ps_ramp: the copy through the display gamma ramp, DXIL and SPIR-V.
+extern const unsigned char kBlitPsRamp[];
+extern const size_t kBlitPsRamp_size;
+extern const unsigned char kBlitPsRampSpirv[];
+extern const size_t kBlitPsRampSpirv_size;
+
 }  // namespace dt_blit_blobs

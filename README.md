@@ -51,7 +51,7 @@ it: the game's own pause menu is there when you close them.
 | Section | What is in it |
 |---------|---------------|
 | `[Display]` | Window size, `fullscreen` (also F11, which is remembered), `monitor`, `vsync`, `refresh_rate` (`60`, `display` or a number: pictures per second, the game's speed stays the same), and `settings_text_size` (`normal`, `large` or `larger`: the text of the F4 settings) |
-| `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K, or `window` for the window's own size, following it) and `aspect_ratio` (`16:9`, `16:10`, `21:9`, `32:9`, or `auto` for the window's shape, following it), and `anisotropic_filtering` (`app`, what the game asks for; `off`; or `2`, `4`, `8`, `16` for sharper road and ground at a distance; read at start) |
+| `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K, or `window` for the window's own size, following it) and `aspect_ratio` (`16:9`, `16:10`, `21:9`, `32:9`, or `auto` for the window's shape, following it), and `anisotropic_filtering` (`app`, what the game asks for; `off`; or `2`, `4`, `8`, `16` for sharper road and ground at a distance; read at start), and `gamma_ramp` (`off`, the default, the picture as the game draws it; `on`, as the console sends it to a TV, with darker middle tones; read at start) |
 | `[Controller]` | The stick as steering: `stick_dead_zone` (percent, 9 is the game's own), `stick_response` (`game`, `quick`, `direct`, `gentle`) and `stick_speed` |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, centring spring, centre dead zone, light steering, and which axis and button is which |
 

@@ -1118,6 +1118,15 @@ void SetAnisotropicFiltering(int level) {
     g_aniso_request.store(level);
 }
 
+// [Graphics] gamma_ramp: whether the copy into the window goes through the
+// console's display gamma ramp (PrepareGammaRamp). Off by default. Read at the
+// first present, so a change takes effect at the next start.
+static std::atomic<bool> g_gamma_ramp_request{false};
+
+void SetGammaRamp(bool on) {
+    g_gamma_ramp_request.store(on);
+}
+
 void FrameTargetSize(uint32_t* width, uint32_t* height) {
     if (width != nullptr) *width = g_frame_w_shown.load();
     if (height != nullptr) *height = g_frame_h_shown.load();
@@ -2660,6 +2669,18 @@ std::unique_ptr<plume::RenderShader> g_blit_ps_shader;
 std::unique_ptr<plume::RenderDescriptorSet> g_blit_tex_set;
 std::unique_ptr<plume::RenderDescriptorSet> g_blit_smp_set;
 std::unique_ptr<plume::RenderSampler> g_blit_sampler;
+// The copy through the display gamma ramp (main_ps_ramp, see PrepareGammaRamp):
+// its pipeline, and the ramp as a 256x1 texture with its own one-slot set.
+std::unique_ptr<plume::RenderShader> g_blit_ps_ramp_shader;
+std::unique_ptr<plume::RenderPipeline> g_blit_ramp_pipeline;
+std::unique_ptr<plume::RenderTexture> g_ramp_texture;
+std::unique_ptr<plume::RenderDescriptorSet> g_ramp_set;
+// The ramp as the device held it at the last Swap (copied under g_mutex by
+// OnFrameEnd), and whether it differs from what the texture holds.
+uint8_t g_ramp_guest[1536] = {};
+bool g_ramp_guest_valid = false;
+uint64_t g_ramp_uploaded_hash = 0;
+bool g_ramp_ready = false;   // the texture holds a ramp that changes something
 // One per swapchain image. Rebuilt whenever the swapchain is.
 std::vector<std::unique_ptr<plume::RenderFramebuffer>> g_blit_fbs;
 
@@ -3926,6 +3947,7 @@ bool BuildBlit() {
     smp.addSampler(0);
     smp.end();
     lb.addDescriptorSet(smp);     // space1: how to filter it
+    lb.addDescriptorSet(tex);     // space2: the display gamma ramp (main_ps_ramp only)
     lb.end();
     g_blit_layout = lb.create(g_device.get());
 
@@ -3964,6 +3986,24 @@ bool BuildBlit() {
     if (g_blit_pipeline == nullptr) {
         REXLOG_WARN("plume: blit pipeline creation failed");
         return false;
+    }
+    // The same copy through the display gamma ramp. Optional: without it the
+    // picture goes out as before (no ramp), so a failure here is a log line.
+    {
+        const void* ramp_blob = spirv ? static_cast<const void*>(dt_blit_blobs::kBlitPsRampSpirv)
+                                      : static_cast<const void*>(dt_blit_blobs::kBlitPsRamp);
+        const size_t ramp_size = spirv ? dt_blit_blobs::kBlitPsRampSpirv_size
+                                       : dt_blit_blobs::kBlitPsRamp_size;
+        g_blit_ps_ramp_shader = g_device->createShader(ramp_blob, ramp_size, "main_ps_ramp",
+                                                       g_shader_format);
+        if (g_blit_ps_ramp_shader != nullptr) {
+            pd.pixelShader = g_blit_ps_ramp_shader.get();
+            g_blit_ramp_pipeline = g_device->createGraphicsPipeline(pd);
+        }
+        if (g_blit_ramp_pipeline == nullptr) {
+            REXLOG_WARN("plume: the gamma ramp copy could not be made; the picture goes out "
+                        "without the display gamma ramp");
+        }
     }
     REXLOG_WARN("plume: present blit ready -- the frame is DRAWN into the backbuffer, so the "
                 "window may be any size");
@@ -4156,6 +4196,104 @@ void FlushOverlayUploads() {
                                              return UploadOverlayTexture(*tex);
                                          }),
                           g_imgui_pending.end());
+}
+
+// The display gamma ramp. D3DDevice_SetGammaRamp (sub_8221F6C8) runs the ramp
+// it is given through GammaRampCorrected (sub_822365A0) -- for each entry, the
+// display's curve from VdGetCurrentDisplayGamma (the SDK answers 2, TV /
+// BT.709) applied to the sRGB value -- and keeps the result in the device at
+// +15280: red, green and blue, 256 big-endian 16-bit entries each, of which the
+// display hardware uses the top ten. Daytona never sets a ramp of its own; the
+// one it has is the identity that D3D_InitializePresentationParameters sets,
+// which after the correction is a curve (128 goes out as about 115). The
+// console applies it as the picture leaves for the screen, and so does the
+// SDK's emulated renderer (apply_gamma_table at the present); it is in no
+// picture the game draws, so here it goes into the copy into the window.
+//
+// Called where a texture upload is allowed: EndFrame next to FlushOverlayUploads,
+// and PresentTarget before its acquire -- NEVER from the overlay pass (an upload
+// there is what stopped the picture on a Steam Deck, 2026-12-17). The texture
+// is made and filled here, on g_upload_cmd, and waited for.
+// Off unless [Graphics] gamma_ramp = on (SetGammaRamp) or DT_PLUME_GAMMA=1;
+// DT_PLUME_NO_GAMMA=1 leaves the ramp out.
+void PrepareGammaRamp() {
+    // [Graphics] gamma_ramp = on, or DT_PLUME_GAMMA=1 for one run; DT_PLUME_NO_GAMMA=1
+    // turns it off whatever the others say.
+    static const bool off = [] {
+        const auto set = [](const char* name) {
+            const char* p = std::getenv(name);
+            return p != nullptr && std::atoi(p) != 0;
+        };
+        const bool on = !set("DT_PLUME_NO_GAMMA") && (set("DT_PLUME_GAMMA") || g_gamma_ramp_request.load());
+        REXLOG_WARN("plume: display gamma ramp {}", on ? "on" : "off ([Graphics] gamma_ramp)");
+        return !on;
+    }();
+    if (off || !g_ramp_guest_valid || g_blit_ramp_pipeline == nullptr || g_device == nullptr ||
+        g_queue == nullptr || g_upload_cmd == nullptr || g_upload_fence == nullptr) {
+        return;
+    }
+    // FNV-1a over the 1536 bytes: the ramp changes at most a few times a run.
+    uint64_t hash = 1469598103934665603ull;
+    for (uint8_t b : g_ramp_guest) hash = (hash ^ b) * 1099511628211ull;
+    if (hash == g_ramp_uploaded_hash && g_ramp_texture != nullptr) return;
+    g_ramp_uploaded_hash = hash;
+    g_ramp_ready = false;
+
+    float texels[256][4];
+    bool changes_something = false;
+    for (uint32_t i = 0; i < 256; ++i) {
+        for (uint32_t c = 0; c < 3; ++c) {
+            const uint8_t* e = g_ramp_guest + c * 512 + i * 2;
+            const uint32_t ten = ((uint32_t(e[0]) << 8) | e[1]) >> 6;
+            texels[i][c] = float(ten) / 1023.0f;
+            // More than a level and a half (of 255) away from the identity somewhere.
+            const int32_t d = int32_t(ten * 255u) - int32_t(i * 1023u);   // in 1/1023 levels
+            if (d > 1534 || d < -1534) changes_something = true;
+        }
+        texels[i][3] = 1.0f;
+    }
+    // A ramp of zeros is a device that has not been given one yet.
+    if (!changes_something || texels[255][0] + texels[255][1] + texels[255][2] < 0.5f) return;
+
+    const plume::RenderFormat format = plume::RenderFormat::R32G32B32A32_FLOAT;
+    if (g_ramp_texture == nullptr) {
+        g_ramp_texture = g_device->createTexture(plume::RenderTextureDesc::Texture2D(256, 1, 1, format));
+        plume::RenderDescriptorSetBuilder tb;
+        tb.begin();
+        tb.addTexture(0);
+        tb.end();
+        g_ramp_set = tb.create(g_device.get());
+        if (g_ramp_texture == nullptr || g_ramp_set == nullptr) {
+            g_ramp_texture.reset();
+            g_ramp_set.reset();
+            return;
+        }
+        g_ramp_set->setTexture(0, g_ramp_texture.get(), plume::RenderTextureLayout::SHADER_READ);
+    }
+    // 256 texels of 16 bytes: one 4096-byte row, already 256-aligned.
+    auto staging = g_device->createBuffer(plume::RenderBufferDesc::UploadBuffer(sizeof(texels)));
+    if (staging == nullptr) return;
+    void* dst = staging->map();
+    if (dst == nullptr) return;
+    std::memcpy(dst, texels, sizeof(texels));
+    staging->unmap();
+    g_upload_cmd->begin();
+    const plume::RenderTextureBarrier to_dst(g_ramp_texture.get(), plume::RenderTextureLayout::COPY_DEST);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
+    g_upload_cmd->copyTextureRegion(
+        plume::RenderTextureCopyLocation::Subresource(g_ramp_texture.get()),
+        plume::RenderTextureCopyLocation::PlacedFootprint(staging.get(), format, 256, 1, 1, 256));
+    const plume::RenderTextureBarrier to_read(g_ramp_texture.get(), plume::RenderTextureLayout::SHADER_READ);
+    g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
+    g_upload_cmd->end();
+    const plume::RenderCommandList* lists[] = {g_upload_cmd.get()};
+    g_queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, g_upload_fence.get());
+    g_queue->waitForCommandFence(g_upload_fence.get());
+
+    REXLOG_WARN("plume: display gamma ramp: 64 shows as {:.0f}, 128 as {:.0f}, 192 as {:.0f} "
+                "(DT_PLUME_NO_GAMMA=1 leaves it out)",
+                texels[64][0] * 255.0f, texels[128][0] * 255.0f, texels[192][0] * 255.0f);
+    g_ramp_ready = true;
 }
 
 // The detached-mode renderer for the SDK's ImGui. Owned by ReXApp (returned
@@ -4563,10 +4701,14 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     cmd->setFramebuffer(g_blit_fbs[swap_index].get());
     // The letterbox bars, every present: the window can change shape between two.
     cmd->clearColor(0, plume::RenderColor(0.0f, 0.0f, 0.0f, 1.0f));
-    cmd->setPipeline(g_blit_pipeline.get());
+    // Through the display gamma ramp when there is one (PrepareGammaRamp, which
+    // ran before the acquire: nothing is made or uploaded here).
+    const bool ramp = g_ramp_ready && g_blit_ramp_pipeline != nullptr && g_ramp_set != nullptr;
+    cmd->setPipeline(ramp ? g_blit_ramp_pipeline.get() : g_blit_pipeline.get());
     cmd->setGraphicsPipelineLayout(g_blit_layout.get());
     cmd->setGraphicsDescriptorSet(g_blit_tex_set.get(), 0);
     cmd->setGraphicsDescriptorSet(g_blit_smp_set.get(), 1);
+    if (ramp) cmd->setGraphicsDescriptorSet(g_ramp_set.get(), 2);
     // Vulkan's NDC Y points the other way from D3D12's, so the same frame
     // comes out vertically mirrored (measured on a Deck: (c)SEGA at the top).
     // A negative-height viewport (core since Vulkan 1.1) flips it back at the
@@ -6848,6 +6990,9 @@ void EndFrame(bool present) {
     }
     // Textures a dialog asked for during the last overlay pass (icons).
     FlushOverlayUploads();
+    // The display gamma ramp, if the game's device holds a new one (before the
+    // acquire below, outside the overlay pass).
+    PrepareGammaRamp();
     ++g_frame_index;
     // A new frame: the probe is due again for every cache entry (ProbeDue), and
     // last_used stamps must be renewed. Remembered lookups never cross a frame.
@@ -7353,6 +7498,9 @@ void PresentTarget() {
     // fullscreened window used to freeze, and since essentially every present
     // comes through here, this is the one that mattered.
     if (!EnsureSwapchainSized()) return;
+    // A new display gamma ramp, before the acquire and before g_upload_cmd is
+    // begun for the present (PrepareGammaRamp uses it and waits).
+    PrepareGammaRamp();
     uint32_t swap_index = 0;
     if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return;
     plume::RenderTexture* backbuffer = g_swapchain->getTexture(swap_index);
@@ -8692,10 +8840,17 @@ void OnGpuCacheInvalidate(uint32_t base_addr, uint32_t size) {
 
 // D3DDevice_Swap: the guest says the picture is finished. This is the ONE
 // place a frame goes on the screen.
-void OnFrameEnd() {
+void OnFrameEnd(const uint8_t* gamma_ramp) {
     if (!Enabled() || !g_init_ok) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     ++g_swaps;
+    // The device's display gamma ramp, as it stands at this Swap (1536 bytes,
+    // see PrepareGammaRamp). Copied, not kept as a pointer: the upload runs
+    // inside EndFrame / PresentTarget below, on this thread, from the copy.
+    if (gamma_ramp != nullptr) {
+        std::memcpy(g_ramp_guest, gamma_ramp, sizeof(g_ramp_guest));
+        g_ramp_guest_valid = true;
+    }
     if (g_frame_open) {
         EndFrame(true);
     } else if (g_swap_present) {
@@ -8950,6 +9105,11 @@ void Shutdown() {
     g_blit_layout.reset();
     g_blit_vs_shader.reset();
     g_blit_ps_shader.reset();
+    g_blit_ramp_pipeline.reset();
+    g_blit_ps_ramp_shader.reset();
+    g_ramp_set.reset();
+    g_ramp_texture.reset();
+    g_ramp_ready = false;
     // The swapchain must go before the queue that created it, and the window
     // before neither -- but after the swapchain that holds its HWND.
     g_swapchain.reset();
