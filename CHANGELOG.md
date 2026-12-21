@@ -8,6 +8,22 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **`[Graphics] anisotropic_filtering` now reaches the native renderer.** The key was already in
+  `daytona.ini`, but only the emulated renderer read it. Values, the same as in the Sega Rally port: `app`
+  (the default: what the game asks for, which is none, so the picture is as before), `off`, or `2` to `16`
+  for every linear-filtered texture the game made with mip levels. Read when the game starts. At 8 and 16
+  the distant part of a race picture has 9 % and 11 % less fine detail, which shows as less sparkle; the
+  near road and the sky do not change. The effect is small, because this renderer still draws from the
+  full-size texture, without mip levels. Frame time did not move. Checked on Windows and in the Linux
+  build (software Vulkan); not yet run on a Steam Deck.
+- **`[Graphics] gamma_ramp`: the console's display gamma ramp, off by default.** The console applies a
+  gamma ramp as the picture leaves for the screen. This game installs the system's own, and the port
+  reports a TV, so the ramp is the TV curve: 64 shows as 48, 128 as 115, 192 as 185, black and white
+  unchanged. The emulated renderer applies it and the native one never did, which is why the native
+  picture has always been the brighter of the two. `gamma_ramp = on` applies it (flat colours on the title
+  screen then agree with the emulated renderer to 0.16 levels on average, against 5.99 without); `off`,
+  the default, is the picture every release has had, pixel for pixel. The settings screen is not darkened
+  by it. Checked on Windows and in the Linux build (software Vulkan); not yet run on a Steam Deck.
 - **Building from a fresh clone works again.** Since v1.1.11 a fresh clone stopped at the configure step
   with "generated/rexglue.cmake not found -- Run: scripts/regen.sh", just after that script had run: the
   SDK's tool writes the file only when the manifest names an older SDK version than its own, and the
