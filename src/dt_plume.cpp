@@ -1109,6 +1109,15 @@ uint32_t InternalResolutionScale() {
     return g_internal_scale_request.load();
 }
 
+// [Graphics] anisotropic_filtering for the native renderer: -1 what the game
+// asks for, 0 none, else 2 to 16 (see EnsureSampler). Read when the first
+// sampler is made, so a change takes effect at the next start.
+static std::atomic<int> g_aniso_request{-1};
+
+void SetAnisotropicFiltering(int level) {
+    g_aniso_request.store(level);
+}
+
 void FrameTargetSize(uint32_t* width, uint32_t* height) {
     if (width != nullptr) *width = g_frame_w_shown.load();
     if (height != nullptr) *height = g_frame_h_shown.load();
@@ -2019,6 +2028,13 @@ struct DecodedTexture {
     uint32_t min_filter = 1;   // dword_3 +21
     uint32_t clamp_x = 0;      // dword_0 +10, ClampMode
     uint32_t clamp_y = 0;      // dword_0 +13
+    // For the anisotropic filtering setting (EnsureSampler). This renderer
+    // uploads level 0 only; these say whether the GAME's texture has levels
+    // and how it asked for them to be filtered.
+    uint32_t mip_filter = 0;     // dword_3 +23, TextureFilter: 0 point, 1 linear, 2 base map
+    uint32_t aniso_filter = 0;   // dword_3 +25, AnisoFilter: 0 off, 1..5 = 1:1..16:1, 7 fetch const
+    uint32_t mip_min_level = 0;  // dword_4 +2
+    uint32_t mip_max_level = 0;  // dword_4 +6
     // TEX_FORMAT_COMP / GPUSIGN, dword_0 +2/+4/+6/+8, one TextureSign per DATA
     // component (before the swizzle). 0 unsigned, 1 signed, 2 unsigned-biased,
     // 3 GAMMA -- and kGamma means the hardware LINEARISES the byte on fetch. A
@@ -2094,7 +2110,11 @@ DecodedTexture DecodeTextureFetchBytes(const uint8_t* p) {
     out.min_filter = (d[3] >> 21) & 0x3;                // dword_3 +21
     out.clamp_x = (d[0] >> 10) & 0x7;                   // dword_0 +10
     out.clamp_y = (d[0] >> 13) & 0x7;                   // dword_0 +13
-    for (uint32_t i = 0; i < 4; ++i)                    // dword_0 +2/+4/+6/+8
+    out.mip_filter = (d[3] >> 23) & 0x3;                // dword_3 +23
+    out.aniso_filter = (d[3] >> 25) & 0x7;              // dword_3 +25
+    out.mip_min_level = (d[4] >> 2) & 0xF;              // dword_4 +2
+    out.mip_max_level = (d[4] >> 6) & 0xF;              // dword_4 +6
+    for (uint32_t i = 0; i < 4; ++i)                   // dword_0 +2/+4/+6/+8
         out.sign[i] = (d[0] >> (2 + i * 2)) & 0x3;      // TextureSign, 3 == kGamma
     out.num_format = d[3] & 0x1;                        // dword_3 +0
     // type 2 == kTexture; anything else is not a texture binding.
@@ -3119,7 +3139,34 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     // treat anything that is not kPoint as linear.
     const uint32_t mag_point = (t.mag_filter == 0) ? 1u : 0u;
     const uint32_t min_point = (t.min_filter == 0) ? 1u : 0u;
-    const uint32_t key = mag_point | (min_point << 1) | (t.clamp_x << 2) | (t.clamp_y << 5);
+    // Anisotropic filtering: 0 none, else the most it may take (2..16).
+    // [Graphics] anisotropic_filtering (DT_PLUME_ANISO overrides it, for one
+    // run): -1 (app) what the game asks for in the fetch constant; 0 (off) none;
+    // else that much for every linear-filtered texture the GAME made with mip
+    // levels (and does not sample as base map only) -- the twin of rally_recomp's
+    // setting, and the same test as the emulated renderer's anisotropic_override.
+    // This renderer uploads level 0 only, so here it is more taps along the
+    // slant on that level. Read when the first sampler is made: the samplers are
+    // kept for the run, so a change takes effect at the next start.
+    static const int level = [] {
+        const char* p = std::getenv("DT_PLUME_ANISO");
+        const int v = p != nullptr ? std::atoi(p) : g_aniso_request.load();
+        REXLOG_WARN("plume: anisotropic filtering: {}{}",
+                    v < 0 ? std::string("app (what the game asks for)")
+                          : v <= 1 ? std::string("off") : std::to_string(std::min(v, 16)) + ":1",
+                    p != nullptr ? " (DT_PLUME_ANISO)" : "");
+        return v;
+    }();
+    const bool linear = !mag_point && !min_point;
+    const bool game_mips = t.mip_max_level > t.mip_min_level && t.mip_filter != 2;
+    uint32_t aniso = 0;
+    if (level < 0) {
+        // The game's own request: AnisoFilter 2..5 = 2:1..16:1 (1 is 1:1, none).
+        if (linear && t.aniso_filter >= 2 && t.aniso_filter <= 5) aniso = 1u << (t.aniso_filter - 1);
+    } else if (level > 1 && linear && game_mips) {
+        aniso = uint32_t(std::min(level, 16));
+    }
+    const uint32_t key = mag_point | (min_point << 1) | (t.clamp_x << 2) | (t.clamp_y << 5) | (aniso << 8);
     auto it = g_sampler_index.find(key);
     if (it != g_sampler_index.end()) {
         if (found != nullptr) *found = true;
@@ -3136,6 +3183,10 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     desc.addressU = AddressModeFromClamp(t.clamp_x);
     desc.addressV = AddressModeFromClamp(t.clamp_y);
     desc.addressW = desc.addressU;
+    if (aniso != 0) {
+        desc.anisotropyEnabled = true;
+        desc.maxAnisotropy = aniso;
+    }
     auto sampler = g_device->createSampler(desc);
     if (sampler == nullptr) return 0;
 
@@ -3143,9 +3194,21 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     g_sampler_set->setSampler(slot, sampler.get());
     g_samplers.push_back(std::move(sampler));
     g_sampler_index[key] = slot;
-    REXLOG_WARN("plume: sampler state mag {} min {} clampU {} clampV {} -> heap slot {}",
+    REXLOG_WARN("plume: sampler state mag {} min {} clampU {} clampV {} aniso {} -> heap slot {}",
                 mag_point ? "POINT" : "linear", min_point ? "POINT" : "linear",
-                t.clamp_x, t.clamp_y, slot);
+                t.clamp_x, t.clamp_y, aniso, slot);
+    // DT_PLUME_LOG_SAMPLERS=1: what the game's fetch constant asked for, for the
+    // texture that first needed this sampler.
+    static const bool log_samplers = [] {
+        const char* p = std::getenv("DT_PLUME_LOG_SAMPLERS");
+        return p != nullptr && std::atoi(p) != 0;
+    }();
+    if (log_samplers) {
+        REXLOG_WARN("plume: sampler {}: texture {:08X} {}x{} format {}; game asks mag {} min {} "
+                    "mip {} aniso {} levels {}..{}; made: aniso {}",
+                    slot, t.base_address, t.width, t.height, t.format, t.mag_filter, t.min_filter,
+                    t.mip_filter, t.aniso_filter, t.mip_min_level, t.mip_max_level, aniso);
+    }
     return slot;
 }
 

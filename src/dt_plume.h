@@ -165,6 +165,11 @@ void ForceDisable();
 // stepped down.
 void SetInternalResolutionScale(uint32_t scale);
 uint32_t InternalResolutionScale();
+// [Graphics] anisotropic_filtering: -1 what the game asks for (app), 0 none
+// (off), else 2 to 16 for every linear-filtered texture the game made with mip
+// levels. Call before the first frame; read when the first sampler is made, so
+// a later change takes effect at the next start.
+void SetAnisotropicFiltering(int level);
 // The frame target as it is right now (0x0 before the first frame).
 void FrameTargetSize(uint32_t* width, uint32_t* height);
 

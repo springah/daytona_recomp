@@ -212,6 +212,10 @@ SETTINGS AND LOGS
   higher setting adds pictures in between, with the scene and the sky moved
   part of the way from one step to the next. The HUD still moves 60 times a
   second. "Frame rate" in the F4 settings changes it while the game runs.
+  anisotropic_filtering under [Graphics] is how textures seen at a slant
+  are filtered: app (what the game asks for, the default), off, or 2, 4, 8
+  or 16, which keeps the road and the ground sharper into the distance.
+  It is read when the game starts.
 
   The Debug page of the F4 settings is for reports: it has the log
   switches ("Wheel log", "Stick log"), shows which file this run's log is,

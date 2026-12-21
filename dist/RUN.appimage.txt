@@ -135,6 +135,9 @@ SETTINGS
   lap, position, radar and map at the edges of a wide picture (centre, the
   default, keeps them in the middle); refresh_rate under [Display] is pictures
   per second (60, display, or a number) with the game's speed unchanged.
+  anisotropic_filtering under [Graphics] is how textures seen at a slant are
+  filtered: app (what the game asks for, the default), off, or 2, 4, 8 or 16
+  for a sharper road into the distance; read when the game starts.
 
 SOUND
   The game asks the audio system for a small buffer (512 samples, about

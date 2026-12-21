@@ -613,7 +613,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# right edge; the timer, the rev counter and the speed stay in the middle,\n"
         << "# and so do the menus. Can also be changed in the F4 settings, at once.\n"
         << "hud_position = centre\n"
-        << "# Emulated renderer only (--gpu_plugin=xenos). off, app, 1, 2, 4, 8, 16\n"
+        << "# How textures seen at a slant are filtered: app (what the game asks for), off,\n"
+        << "# or 2, 4, 8, 16 for every texture. Higher keeps the road and distant ground\n"
+        << "# sharper. Read when the game starts.\n"
         << "anisotropic_filtering = app\n"
         << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
         << "upscaler = bilinear\n"
@@ -1051,6 +1053,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     g_ini_picked = g_ini_at_start;
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
+        // The native renderer takes it directly, as 2..16 (the emulated one's
+        // cvar counts 1 = 1:1 .. 5 = 16:1; 1:1 is none).
+        dt_plume::SetAnisotropicFiltering(level <= 1 ? level : 1 << (level - 1));
         SetGpuPluginCvar("anisotropic_filtering", it->second, "anisotropic_override",
                          std::to_string(level), level == -1);
     }
@@ -3474,7 +3479,10 @@ protected:
                 // the scale (it says what it made of it when it creates its frame
                 // target) and vsync ([Display] vsync also goes to dt_plume::SetVsync
                 // in LoadDaytonaIni; until 2026-12-18 this said it did nothing).
-                if (setting.cvar == "resolution_scale" || setting.cvar == "vsync") continue;
+                if (setting.cvar == "resolution_scale" || setting.cvar == "vsync" ||
+                    setting.cvar == "anisotropic_override") {
+                    continue;
+                }
                 REXLOG_WARN("daytona.ini: {} has no effect on the native renderer (it belongs "
                             "to the Xenos GPU plugin, --gpu_plugin=xenos only)", setting.text);
             }
