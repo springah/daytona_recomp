@@ -213,6 +213,8 @@ set(DAYTONA_SOURCES
     src/dt_d3d9_hooks.cpp
     # DT_NOAUDIO: silent-but-functional audio for unattended runs.
     src/dt_null_audio.cpp
+    # [Audio] custom_music: the player's own songs from the music folder (WAV/MP3 -> ADX).
+    src/dt_music.cpp
     src/dt_shader_dump.cpp
     # Guarded guest-memory reads: a wrong reverse-engineered offset must log,
     # not segfault.
@@ -321,6 +323,15 @@ if(DAYTONA_STATIC_RUNTIME)
     # link drops every object file nothing references, so take all of them. (The
     # SDK's rexglue_configure_target does the same for the GPU plugins.)
     target_link_libraries(daytona PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,rexruntime>")
+endif()
+
+# Custom music reads MP3 through the FFmpeg the SDK builds for the game's own sound (its
+# libavcodec has the MP3 decoder and parser). Only in the one-exe build for now: with the
+# shared runtime (Linux) a second copy would be linked into the executable beside the one in
+# librexruntime, which is not tried yet; there the music folder reads .adx and .wav.
+if(DAYTONA_STATIC_RUNTIME AND TARGET libavcodec)
+    target_link_libraries(daytona PRIVATE libavcodec libavutil)
+    target_compile_definitions(daytona PRIVATE DT_MUSIC_MP3=1)
 endif()
 
 # Same idea for the run-paths the linker records in the shared libraries. The

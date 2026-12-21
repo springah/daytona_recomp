@@ -2,10 +2,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <thread>
 
 #include <rex/audio/sdl/sdl_audio_driver.h>
 #include <rex/logging.h>
+#include <rex/system/xmemory.h>
 
 namespace dt_null_audio {
 namespace {
@@ -24,6 +28,7 @@ class NullAudioDriver : public rex::audio::AudioDriver {
   ~NullAudioDriver() override { Shutdown(); }
 
   bool Initialize() {
+    OpenDump();
     running_.store(true, std::memory_order_release);
     // Pre-release once so the guest's first Wait does not stall before the pump
     // thread has scheduled.
@@ -41,15 +46,44 @@ class NullAudioDriver : public rex::audio::AudioDriver {
     if (!running_.exchange(false, std::memory_order_acq_rel)) return;
     // Release once more so a pump blocked on nothing still exits promptly.
     if (pump_.joinable()) pump_.join();
+    CloseDump();
   }
 
-  // Discard the samples. TranslatePhysical(samples_ptr) would give the buffer if
-  // anything ever wants to capture audio for an unattended comparison.
-  void SubmitFrame(uint32_t /*samples_ptr*/) override {
+  // Discard the samples, unless DT_AUDIO_DUMP=<file> (a test switch, with
+  // DT_NOAUDIO=1): then the front left and right channels of every frame go to
+  // that file as raw 32-bit float stereo at 48 kHz, so an unattended run can
+  // check what the game played without a recording of the PC's sound.
+  void SubmitFrame(uint32_t samples_ptr) override {
     ++frames_;
+    if (dump_ == nullptr) return;
+    // Six channels one after the other, 256 big-endian floats each.
+    const auto* in = memory_->TranslateVirtual<const uint8_t*>(samples_ptr);
+    float out[2 * 256];
+    for (int c = 0; c < 2; ++c) {
+      for (int i = 0; i < 256; ++i) {
+        const uint8_t* b = in + (c * 256 + i) * 4;
+        const uint32_t host = (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
+        std::memcpy(&out[i * 2 + c], &host, 4);
+      }
+    }
+    std::fwrite(out, sizeof(out), 1, dump_);
+  }
+
+  void OpenDump() {
+    const char* path = std::getenv("DT_AUDIO_DUMP");
+    if (path == nullptr || *path == '\0') return;
+    dump_ = std::fopen(path, "wb");
+    REXLOG_WARN("DT_AUDIO_DUMP: the game's front left/right sound goes to {} (raw float stereo, 48 kHz){}", path,
+                dump_ ? "" : " -- could NOT be opened");
+  }
+
+  void CloseDump() {
+    if (dump_ != nullptr) std::fclose(dump_);
+    dump_ = nullptr;
   }
 
  private:
+  std::FILE* dump_ = nullptr;
   rex::thread::Semaphore* semaphore_ = nullptr;
   std::atomic<bool> running_{false};
   std::thread pump_;

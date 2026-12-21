@@ -8,6 +8,23 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Your own music: songs in a `music` folder play in place of the game's.** The folder goes beside
+  `daytona.ini` (inside `daytona-data` on the Steam Deck / Linux). A song named `beginner`, `advanced`,
+  `expert`, `extra`, `course_select`, `name_entry`, `game_over`, `attract`, `online_lobby`, or
+  `beginner_goal` / `beginner_replay` and so on replaces that song in both the arcade and the arranged music;
+  a song named as one of the game's own 67 files replaces just that file. `.wav` and ready-made `.adx` are
+  read everywhere, `.mp3` on Windows only. The port converts a song to the game's own format (CRI ADX) on the
+  first start after it is added or changed, keeps it in `cache/music`, cuts it at ten minutes, levels it to the
+  loudness of the game's songs, and makes a race song loop from its start to its end (or over the loop stored
+  in the WAV). A ready-made `.adx` is used only if it is the plain kind the game's own are, with as many
+  channels. The game's files are never changed: the game is pointed at the song when it opens its own file,
+  and goes back to its own file if the song is gone. `[Audio] custom_music = false` (also in the F4 settings,
+  from the next start) turns it off; with no `music` folder nothing changes. The log says what replaced what
+  and why a file was not used. Checked on Windows and in the Linux build (software Vulkan): test tones were
+  found in the game's own sound output at the course select and in a beginner race (on Windows the race song
+  was also heard to loop at its end); files that are damaged, encrypted, too short or of the wrong shape are
+  refused with a log line. Only those two songs were heard in the game; other songs, real music and the Steam
+  Deck itself were not tried.
 - **`[Graphics] anisotropic_filtering` now reaches the native renderer.** The key was already in
   `daytona.ini`, but only the emulated renderer read it. Values, the same as in the Sega Rally port: `app`
   (the default: what the game asks for, which is none, so the picture is as before), `off`, or `2` to `16`

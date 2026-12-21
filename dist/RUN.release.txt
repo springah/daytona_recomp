@@ -162,6 +162,28 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   whether a wall pushes it away from the wall or toward it, and how strong
   it is. enabled = false switches all of it off.
 
+YOUR OWN MUSIC
+  Make a folder named music next to daytona.ini (next to daytona.exe) and put
+  songs in it, named after what they replace: beginner, advanced, expert,
+  extra (the race songs), course_select, name_entry, game_over, attract,
+  online_lobby, and beginner_goal, beginner_replay and the same for the
+  other courses. Such a name replaces that song in both the arcade and the
+  arranged music. A file named as one of the game's own (for example
+  d1a_bgm04_int.wav, as in the game's media\rom\sound\adx) replaces just that
+  file and wins over the friendly name.
+
+  .wav, .mp3 and ready-made .adx files are read. The first start after a song
+  is added or changed converts it (about a second for a four-minute song) and
+  keeps the result in cache\music; songs longer than ten minutes are cut
+  there. Songs are levelled to the game's own loudness. A race song loops
+  from its start to its end, or over the loop stored in the WAV if it has
+  one. A ready-made .adx is used as it is if it is the plain kind the game's
+  own songs are, with as many channels (a mono .adx for a stereo song is
+  refused; a mono .wav is converted to stereo). The log says what replaced
+  what, and why a file was not used. Your game files are never changed.
+  custom_music = false under [Audio] in daytona.ini (or "Your own music" in
+  the F4 settings, from the next start) plays the game's own music.
+
 SETTINGS AND LOGS
   Press F4 (or Start+Select together on a pad) for the in-game settings
   overlay: rebind controls, change display settings, and "Save to config"

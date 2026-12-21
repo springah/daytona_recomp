@@ -6,6 +6,7 @@
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
 #include "dt_d3d9_trace.h"
+#include "dt_music.h"
 #include "dt_null_audio.h"
 #include "dt_overlay_font.h"
 #include "dt_plume.h"
@@ -698,6 +699,14 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true writes the wheel's raw axes and buttons to the log as they change.\n"
         << "log = false\n"
         << "\n"
+        << "[Audio]\n"
+        << "# Your own songs in place of the game's: put them in a folder named music\n"
+        << "# beside this file, named beginner, advanced, expert, extra, course_select,\n"
+        << "# name_entry, ... (.wav or .adx; .mp3 too on Windows), or as the game's own\n"
+        << "# files are named. false = the game's own music, whatever is in the folder.\n"
+        << "# Read when the game starts.\n"
+        << "custom_music = true\n"
+        << "\n"
         << "[Storage]\n"
         << "cache_path = cache\n"
         << "# Leave empty to use the platform save folder.\n"
@@ -1137,6 +1146,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         }
     }
 
+    // [Audio]: the music folder's songs (dt_music.cpp).
+    if (auto value = ini_bool("audio.custom_music")) SetCvarBool("custom_music", *value);
+
     if (auto value = ini_bool("diagnostics.debug_overlay")) settings.debug_overlay = *value;
     if (auto value = ini_bool("diagnostics.stick_log")) SetCvarBool("stick_log", *value);
     ini_word("diagnostics.log_level", "log_level", true);
@@ -1193,6 +1205,7 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "buttons", "wheel_buttons", nullptr},
     {"wheel", "device", "wheel_device", nullptr},
     {"wheel", "log", "wheel_log", nullptr},
+    {"audio", "custom_music", "custom_music", nullptr},
     {"diagnostics", "log_level", "log_level", nullptr},
     {"diagnostics", "stick_log", "stick_log", nullptr},
     {"diagnostics", "log_max_files", "log_max_files", nullptr},
@@ -1556,9 +1569,11 @@ bool OverlayHidesCvar(std::string_view name) {
     // wheel_dry_run is DT_WHEEL_PROBE's: ticked by hand with no wheel it makes player 1 a
     // wheel nobody is holding, and the car cannot be driven.
     // log_test_*: the SDK's switches for testing its background log writer.
+    // physical_alloc_slack: the SDK's room after physical allocations, for another title (Sega
+    // Rally); this game does not need it, so it stays at 0 (off).
     return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse" ||
            name == "wheel_dry_run" || name == "log_test_write_delay_ms" ||
-           name == "log_test_error_after_lines";
+           name == "log_test_error_after_lines" || name == "physical_alloc_slack";
 }
 
 // Still there with "Show advanced settings" on. The window rows repeat the
@@ -1578,6 +1593,7 @@ bool OverlayCvarIsAdvanced(std::string_view name) {
 
 std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "audio_mute") return "Mute audio";
+    if (name == "custom_music") return "Your own music (music folder; at the next start)";
     if (name == "mnk_mode") return "Keyboard as a controller";
     if (name == "mnk_stick_ramp_ms") return "Steering key ramp (ms)";
     if (name == "stick_dead_zone") return "Stick dead zone (%)";
@@ -3207,6 +3223,9 @@ protected:
         SetKeyboardDefaults();
         SetNewFileDefaults();
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
+        // The player's own songs: a music folder beside daytona.ini, converted ones kept in the
+        // cache (dt_music.cpp; put in place in OnPostSetup, before the game starts).
+        dt_music::SetFolders(base_dir / "music", paths.cache_root / "music");
         // DT_WHEEL_PROBE: the SDK's wheel with no device behind it (dt_wheel_probe.cpp).
         if (dt_wheel_probe::Enabled()) {
             SetCvarBool("wheel_dry_run", true);
@@ -3718,6 +3737,9 @@ protected:
 
     void OnPostSetup() override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPostSetup);
+        // The music folder's songs in place of the game's own: the game's files are mounted
+        // by now and the game has not started, so nothing has opened them yet.
+        if (rex::Runtime* rt = runtime()) dt_music::Apply(rt->file_system());
         // The settings dialog draws with the overlay font (see "The overlay's
         // font"); the fonts themselves are added when a drawer is created.
         rex::ui::SetSettingsOverlayFontPicker(&PickSettingsFont);

@@ -54,6 +54,26 @@ it: the game's own pause menu is there when you close them.
 | `[Graphics]` | `internal_resolution_scale` (2 = 1440p, 3 = 4K, or `window` for the window's own size, following it) and `aspect_ratio` (`16:9`, `16:10`, `21:9`, `32:9`, or `auto` for the window's shape, following it), and `anisotropic_filtering` (`app`, what the game asks for; `off`; or `2`, `4`, `8`, `16` for sharper road and ground at a distance; read at start), and `gamma_ramp` (`off`, the default, the picture as the game draws it; `on`, as the console sends it to a TV, with darker middle tones; read at start) |
 | `[Controller]` | The stick as steering: `stick_dead_zone` (percent, 9 is the game's own), `stick_response` (`game`, `quick`, `direct`, `gentle`) and `stick_speed` |
 | `[Wheel]` | Steering wheel and force feedback: on or off, rotation, strength, centring spring, centre dead zone, light steering, and which axis and button is which |
+| `[Audio]` | `custom_music` (`true`, the default: songs in the `music` folder play in place of the game's; `false`: the game's own music, whatever is in the folder; read at start) |
+
+### Your own music
+
+Make a folder named `music` beside `daytona.ini` (on the Steam Deck / Linux, inside
+`daytona-data`) and put songs in it, named after what they replace: `beginner`,
+`advanced`, `expert`, `extra` (the race songs), `course_select`, `name_entry`,
+`game_over`, `attract`, `online_lobby`, and `beginner_goal` / `beginner_replay` and the
+same for the other courses. Such a name replaces the song in both the arcade and the
+arranged music. A game file's own name (`d1a_bgm04_int.wav`, as in the game's
+`media/rom/sound/adx`) replaces just that file, and wins over a friendly name.
+
+`.wav` and ready-made `.adx` files work everywhere, `.mp3` on Windows only. A song is
+converted to the game's format on the first start after it is added or changed (about a
+second for a four-minute song; kept in `cache/music`), cut at ten minutes, and levelled
+to the game's own loudness. A race song loops from its start to its end, or over the
+loop stored in the WAV (`smpl` chunk) if it has one. A ready-made `.adx` is used as it
+is if it is the plain kind the game's own songs are, with the same number of channels.
+The log lists what replaced what, and why a file was not used. The game's own files
+are never changed.
 
 The **Debug** page of the F4 settings is for bug reports: the wheel and stick
 log switches, which file this run's log is, and "Mark the log".
