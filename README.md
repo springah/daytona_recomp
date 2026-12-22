@@ -39,7 +39,7 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - Native renderer (D3D12 / Vulkan), no GPU emulation
 - Any window size, fullscreen, and rendering above 720p, up to 4K
 - Ultrawide: a wider picture, not a stretched one
-- More than 60 pictures a second, with the game still running at its proper speed
+- High frame rates: 90, 100, 120 or 144 fps to match your display, with the game at its normal speed
 - Picture without tearing (`vsync`)
 - Settings inside the game, usable with a controller alone
 - Steering wheels with force feedback; nobody here has a wheel, so reports are
