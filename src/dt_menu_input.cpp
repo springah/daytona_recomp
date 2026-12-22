@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -149,6 +150,7 @@ pmenu::RawInput InputReader::Read(rex::input::InputSystem* input) {
         uint16_t buttons = static_cast<uint16_t>(state.gamepad.buttons);
         int x = static_cast<int16_t>(state.gamepad.thumb_lx);
         int y = static_cast<int16_t>(state.gamepad.thumb_ly);
+        if (user == rex::input::kWheelUserIndex) buttons = WithoutWheelAnswers(input, buttons);
         if (user == keyboard_user && (buttons != 0 || x != 0 || y != 0)) {
             // The keyboard's share of it goes: every button (and stick direction) with one of its keys held, seen
             // before the pads were read or since.
@@ -174,6 +176,27 @@ pmenu::RawInput InputReader::Read(rex::input::InputSystem* input) {
 
     RunScript(in);
     return in;
+}
+
+// The state and the wheel are read one after the other, so a press or a release may fall between the two: what was held
+// at the last Read counts as well, and the answer itself may only show at the Read after the row took it (wheel_ends_).
+uint16_t InputReader::WithoutWheelAnswers(rex::input::InputSystem* input, uint16_t buttons) {
+    const bool fresh = wheel_answers_ || wheel_ends_;
+    wheel_ends_ = false;
+    if (!fresh && wheel_hidden_ == 0) return buttons;
+    // rex::input::kWheelButtonNames, the first fourteen: a b x y start back lb rb ls rs up down left right.
+    constexpr uint16_t kBits[] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0010, 0x0020, 0x0100,
+                                  0x0200, 0x0040, 0x0080, 0x0001, 0x0002, 0x0004, 0x0008};
+    uint16_t now = 0;
+    rex::input::WheelSetupInfo wheel;
+    if (input->GetWheelSetupInfo(rex::input::kWheelUserIndex, &wheel)) {
+        for (size_t i = 0; i < std::size(kBits); ++i) {
+            if ((wheel.names_held >> i & 1u) != 0) now |= kBits[i];
+        }
+    }
+    const uint16_t hide = fresh ? uint16_t(wheel_hidden_ | now) : wheel_hidden_;
+    wheel_hidden_ = fresh ? now : uint16_t(wheel_hidden_ & now);
+    return uint16_t(buttons & ~hide);
 }
 
 // ── DT_MENU_SCRIPT ───────────────────────────────────────────────────────────

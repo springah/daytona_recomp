@@ -12,8 +12,7 @@ per-platform build and packaging notes.
   Sound, Controls, Achievements, Updates, Debug, Quit) and a few rows a page. A change applies at once and is written
   to `daytona.ini` when the menu closes, only the changed keys; "Undo changes" puts back what the menu opened with,
   and a row with a star takes effect at the next start. The game runs on behind it (a race goes to its own pause
-  screen, as before) and gets no input from pads, keyboard, mouse or wheel while it is open. Not in it yet: the
-  steering wheel.
+  screen, as before) and gets no input from pads, keyboard, mouse or wheel while it is open.
   `[Display] settings_menu = old` brings back the old settings, unchanged. The menu's key is F4 only (`bind_settings`
   counts for the old settings alone), and Return+Tab on the keyboard no longer stands for Start+Back there. The menu
   is the `ports_menu` library, shared with other ports. Test switch: `DT_MENU_SCRIPT` (see BUILDING.md). Its pages:
@@ -22,6 +21,13 @@ per-platform build and packaging notes.
     is refused, except that Accelerate and Brake may share theirs with Menu up and Menu down. The seven keys the game
     never reads stay lines of `daytona.ini` only. A key row does not take mouse buttons, nor Escape, which cancels
     ("Default keys" brings it back to Pause); both can still be typed into the file.
+  - **Controls > Steering wheel**: the eight wheel settings, and two pages behind them. "Pedals and buttons": which
+    axis is the steering, the accelerator and the brake, set by turning or pressing it, each with what it reads now;
+    and "Wheel buttons", the twenty-two buttons, set by pressing them. X or Delete puts an axis back to auto and
+    leaves a button row without a button. "Test the forces": Centring spring, Push left, Push right and Stop, with
+    what the wheel answered; a test ends when the page is left. The pages read the wheel itself, the game does not
+    see it meanwhile. While a row waits for a button, the wheel's own B is an answer like any other. `[Wheel]` in
+    `daytona.ini` keeps its keys and their format; `device` stays a line of the file only.
   - **Achievements**: the list, without the icons. F7 opens the menu on it and closes it again, and so does the
     game's own Achievements entry.
   - **Updates**: "Check now" asks GitHub for the newest release. A newer one can be installed from there on Windows

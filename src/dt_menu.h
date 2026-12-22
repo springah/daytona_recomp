@@ -9,6 +9,7 @@
 //
 //   dt_menu_settings.*       every setting: label, values, ini key, how it applies
 //   dt_menu_keys.*           the rows of the Keyboard keys page, and the keys' names
+//   dt_menu_wheel.*          the Steering wheel pages
 //   dt_menu_achievements.*   the Achievements page
 //   dt_menu_updates.*        the Updates page
 //   dt_menu_input.*          what is held on the keyboard, the mouse and the pads

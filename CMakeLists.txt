@@ -216,6 +216,7 @@ set(DAYTONA_SOURCES
     src/dt_menu_keys.cpp
     src/dt_menu_settings.cpp
     src/dt_menu_updates.cpp
+    src/dt_menu_wheel.cpp
     src/dt_ini_edit.cpp
     src/daytona_debug.cpp
     # spike/d3d9-hook-trace phase 0: pass-through D3D9 call tracer (generated).

@@ -35,10 +35,12 @@
 #include <rex/system/kernel_state.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace dt_wheel_probe {
@@ -141,6 +143,25 @@ REX_HOOK_RAW(sub_821B3168) {
             shift = 1;
             debounce = kShiftDebounceFrames;
         }
+    }
+
+    // dev: DT_FREEZE_LOG=1 (dt_freeze.cpp: what the game was given of the pads) has the wheel too, on change.
+    static const bool log_given = [] {
+        const char* v = std::getenv("DT_FREEZE_LOG");
+        return v != nullptr && std::atoi(v) != 0;
+    }();
+    if (log_given) {
+        const auto percent = [](float f) { return static_cast<int>(std::lround(f * 100.0f)); };
+        const std::array<int, 5> now = {percent(steering), percent(state.accelerator), percent(state.brake),
+                                        state.shift_up ? 1 : state.shift_down ? -1 : 0, state.gear};
+        static std::array<int, 5> last = {-999, 0, 0, 0, 0};
+        static uint32_t lines = 0;
+        if (now != last && ++lines <= 400) {
+            REXLOG_WARN("freeze log: the game was given the wheel at steering {} % accelerator {} % brake {} % "
+                        "shift {} gear {}",
+                        now[0], now[1], now[2], now[3], now[4]);
+        }
+        last = now;
     }
 
     const bool first = base[rec + 0] == 0;

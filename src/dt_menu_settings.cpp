@@ -1,7 +1,6 @@
 // Daytona USA -- the settings of the new in-game menu (dt_menu_settings.h).
 //
-// One table (Specs): a setting as the menu library describes it, plus where its present value comes from. Later pages
-// (the steering wheel) add their settings here in the same way.
+// One table (Specs): a setting as the menu library describes it, plus where its present value comes from.
 
 #include "dt_menu_settings.h"
 
@@ -229,6 +228,74 @@ std::vector<Spec> KeySpecs() {
     return all;
 }
 
+// The two that are marked for the next start, because that is what switching them on can need: see FollowWheelSwitches.
+struct WheelSwitch {
+    const char* setting;
+    const char* cvar;
+};
+constexpr WheelSwitch kWheelSwitches[] = {
+    {"wheel_enabled", "wheel"},
+    {"wheel_force_feedback", "wheel_force_feedback"},
+};
+
+// The rows of the Steering wheel page, then the four that are set by turning or pressing (dt_menu_wheel.cpp). Those are
+// text in the SDK's own format ("auto", "2-", "1DD2:100C/1+", "a:0 b:1"), kept as it was typed until it is changed.
+std::vector<Spec> WheelSpecs() {
+    std::vector<Spec> all;
+    all.push_back(OfCvar(Toggle(Base("wheel_enabled", "Use a steering wheel",
+                                     "Gives a wheel to player 1. Off works at once; on may need the next start, or the "
+                                     "wheel plugged in again.",
+                                     "Wheel", "enabled"),
+                                "true", When::NextStart),
+                         "wheel"));
+    all.push_back(OfCvar(Slide(Base("wheel_rotation", "Wheel rotation",
+                                    "Degrees the wheel turns from one end to the other. The same number as in the "
+                                    "wheel's own software.",
+                                    "Wheel", "rotation"),
+                               90, 1440, 10, " degrees", "270"),
+                         "wheel_rotation"));
+    all.push_back(OfCvar(Toggle(Base("wheel_force_feedback", "Force feedback",
+                                     "The game's forces on the wheel. Off works at once; on may need the next start.",
+                                     "Wheel", "force_feedback"),
+                                "true", When::NextStart),
+                         "wheel_force_feedback"));
+    all.push_back(OfCvar(Slide(Base("wheel_strength", "Strength",
+                                    "Every force, in percent of what the game asks for.", "Wheel",
+                                    "force_feedback_strength"),
+                               0, 400, 10, " %", "100"),
+                         "wheel_force_feedback_strength"));
+    all.push_back(OfCvar(Slide(Base("wheel_centring", "Centring spring",
+                                    "The pull back to the middle, on top of Strength. Collisions keep their push.",
+                                    "Wheel", "force_feedback_centring"),
+                               0, 200, 10, " %", "100"),
+                         "wheel_force_feedback_centring"));
+    all.push_back(OfCvar(Slide(Base("wheel_dead_zone", "Centre dead zone",
+                                    "The part around the middle where the centring spring does not pull.", "Wheel",
+                                    "force_feedback_dead_zone"),
+                               0, 25, 1, " %", "0"),
+                         "wheel_force_feedback_dead_zone"));
+    all.push_back(OfCvar(Toggle(Base("wheel_light_steering", "Light steering",
+                                     "The lighter steering the game asks for while driving. Off may calm a strong wheel "
+                                     "that swings from side to side.",
+                                     "Wheel", "force_feedback_light_steering"),
+                                "true"),
+                         "wheel_force_feedback_light_steering"));
+    all.push_back(OfCvar(Toggle(Base("wheel_flip_push", "Reverse collision push",
+                                     "For a wheel that pushes toward the wall instead of away from it.", "Wheel",
+                                     "force_feedback_flip_push"),
+                                "false"),
+                         "wheel_force_feedback_flip_push"));
+    for (const auto& [cvar, key] : {std::pair{"wheel_steering_axis", "steering_axis"},
+                                    std::pair{"wheel_accelerator_axis", "accelerator_axis"},
+                                    std::pair{"wheel_brake_axis", "brake_axis"},
+                                    std::pair{"wheel_buttons", "buttons"}}) {
+        Setting s = Pick(Base(cvar, key, "", "Wheel", key), {{"auto", "Auto"}}, "auto");
+        s.keep_unlisted = true;
+        all.push_back(OfCvar(std::move(s), cvar));
+    }
+    return all;
+}
+
 std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
     std::vector<Spec> all;
@@ -287,6 +354,7 @@ std::vector<Spec> Specs(const SettingsHost& host) {
     add(SoundSpecs());
     add(ControlsSpecs());
     add(KeySpecs());
+    add(WheelSpecs());
     add(DebugSpecs(host));
     return all;
 }
@@ -355,6 +423,13 @@ private:
 
 void AddSettings(pmenu::Model& model, const SettingsHost& host) {
     for (Spec& spec : Specs(host)) model.add(std::move(spec.setting));
+}
+
+void FollowWheelSwitches(const pmenu::Model& model) {
+    for (const WheelSwitch& s : kWheelSwitches) {
+        const std::string& value = model.get(s.setting);
+        if (Cvar(s.cvar) != value) rex::cvar::SetFlagByName(s.cvar, value);
+    }
 }
 
 std::unique_ptr<pmenu::Store> MakeStore(const SettingsHost& host) { return std::make_unique<IniStore>(host); }

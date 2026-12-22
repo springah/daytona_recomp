@@ -45,6 +45,11 @@ struct SettingsHost {
 // Every setting of the menu, into the model (before Model::load).
 void AddSettings(pmenu::Model& model, const SettingsHost& host);
 
+// "Use a steering wheel" and "Force feedback" carry the star, and the library applies nothing for such a setting. But
+// switching them off works at once, and so does on again for a wheel that is still open: every frame of the open menu
+// the SDK's settings get the rows' values.
+void FollowWheelSwitches(const pmenu::Model& model);
+
 // Where the model loads from (the settings in force) and saves to (daytona.ini, the changed keys only).
 std::unique_ptr<pmenu::Store> MakeStore(const SettingsHost& host);
 

@@ -34,6 +34,14 @@ public:
     // change the window, and a key just given to Achievements would go on to open them, by its own repeats.)
     void SetWaitingForKey(bool waiting) { waiting_.store(waiting, std::memory_order_release); }
 
+    // A row waits for a button of the steering wheel, whose buttons are player 1's pad buttons too: until this is false
+    // again, and the button let go, the menu does not see them there. (The one pressed may be the wheel's B.)
+    // On the thread that reads.
+    void SetWheelAnswers(bool on) {
+        wheel_ends_ |= wheel_answers_ && !on;
+        wheel_answers_ = on;
+    }
+
     // DT_MENU_SCRIPT was given (see dt_menu_input.cpp), and who gets its clicks (the overlay's drawer).
     bool Scripted() const { return !script_.empty(); }
     void SetScriptMouseTarget(rex::ui::WindowInputListener* target) { mouse_target_ = target; }
@@ -69,6 +77,10 @@ private:
     bool kept_[kKeys] = {};                   // pressed while it was set, still held (UI thread)
     std::atomic<uint32_t> mouse_{0};          // one bit a button
     bool held_[kKeys] = {};                   // what the last Read saw
+    uint16_t WithoutWheelAnswers(rex::input::InputSystem* input, uint16_t buttons);
+    bool wheel_answers_ = false;              // SetWheelAnswers
+    bool wheel_ends_ = false;                 // it has just become false: one more Read as if it had not
+    uint16_t wheel_hidden_ = 0;               // the wheel's buttons kept from the menu, as pad buttons
     std::vector<Step> script_;
     rex::ui::WindowInputListener* mouse_target_ = nullptr;
 };

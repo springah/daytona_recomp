@@ -6,6 +6,7 @@
 #include "dt_menu_input.h"
 #include "dt_menu_keys.h"
 #include "dt_menu_updates.h"
+#include "dt_menu_wheel.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -97,6 +98,9 @@ void GameMenu::BuildPages() {
             rows.push_back(Row::setting(id));
         }
         rows.push_back(Row::open_page("Keyboard keys", [this] { return KeysPage(); }));
+        rows.push_back(Row::open_page("Steering wheel", [this] {
+            return MakeWheelPage(*menu_, {host_.input, [this](bool on) { input_->SetWheelAnswers(on); }});
+        }));
         return rows;
     });
     menu_->add_page(kAchievementsEntry, MakeAchievementsPage(host_.achievements));
@@ -206,6 +210,7 @@ void GameMenu::Frame() {
     }
     if (game_asked) g_game_asked.store(false, std::memory_order_release);   // the claim above has taken over
 
+    if (menu_->is_open() || was_open_) FollowWheelSwitches(model_);
     if (menu_->is_open() != was_open_) {
         was_open_ = menu_->is_open();
         // The game's own request has told the game already that a system screen is up; the SDK does that.

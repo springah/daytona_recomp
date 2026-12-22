@@ -214,6 +214,18 @@ the achievements key and `DT_ACH_TOAST_TEST=60` shows the unlock notice; for the
 Updates page `RECOMP_UPDATE_TEST_URL=http://127.0.0.1:<port>` stands in for GitHub
 (`src/update/self_update.h`).
 
+For the Steering wheel pages the SDK has joysticks that are not there
+(`rex/input/sdl/sdl_fake_joysticks.h`), on the same clock:
+
+```sh
+REX_FAKE_JOYSTICKS="Fake Wheel|346E:0004|wheel|3|14|0,32767,32767;Fake Pedals|1DD2:100C|other|3|2|-32768,-32768,0"
+REX_FAKE_JOYSTICK_SCRIPT="20:1:a1=32767/0.4 21:1:a1=-32768/0.3 25:0:b4=1 25.3:0:b4=0"
+```
+
+is a pedal of the second device pressed and let go, then a button of the first.
+They have no force feedback; the force tests run with `DT_WHEEL_PROBE=1`, which
+only logs them. `DT_FREEZE_LOG=1` also logs what the game was given of the wheel.
+
 ## Repository layout
 
 ```text
