@@ -3227,7 +3227,6 @@ public:
         dt_plume::SetOverlayPreDraw(nullptr);
         dt_plume::SetImGuiDrawer(nullptr);
         g_pad_claim_drawer.store(nullptr);
-        settings_menu_.reset();   // before the drawer its dialog is on
         rex::ui::UnregisterBind("bind_settings");
         rex::ui::UnregisterBind("bind_achievements");
         // The game's Achievements entry calls back into `this` (OnPostSetup); a
@@ -3235,6 +3234,7 @@ public:
         if (rex::Runtime* rt = runtime()) {
             if (rex::system::KernelState* kernel = rt->kernel_state()) kernel->set_show_achievements_ui({});
         }
+        settings_menu_.reset();   // after that callback, before the drawer its dialog is on
         // A list still open owns itself; nothing draws it any more, so it goes
         // here, before the drawer it is registered with (a member).
         delete achievements_list_;
@@ -3954,10 +3954,14 @@ protected:
                 // had a stand-in for the call from August 2026. Here the same
                 // SDK dialogs are put on this port's overlay. The game asks on
                 // its own thread; the list is made by the pre-draw hook, like
-                // every dialog of this overlay (UpdateAchievementsUi).
+                // every dialog of this overlay (UpdateAchievementsUi). With the
+                // new settings menu the list is a page of that instead.
                 if (rex::system::KernelState* kernel = rt->kernel_state()) {
                     kernel->set_show_achievements_ui(
                         [this](uint32_t, std::function<void()> on_closed) {
+                            if (settings_menu_) {
+                                return settings_menu_->ShowAchievementsForGame(std::move(on_closed));
+                            }
                             std::lock_guard<std::mutex> lock(achievements_mutex_);
                             if (achievements_asked_ || g_achievements_open.load()) {
                                 return false;   // already up: the SDK reports it closed
@@ -4619,6 +4623,10 @@ protected:
         }
 
         const bool key = (achievements_key_requests_.exchange(0) & 1) != 0;
+        if (settings_menu_) {   // the list is one of its pages; it runs right after this
+            if (key) settings_menu_->ToggleAchievements();
+            return;
+        }
         if (achievements_list_ != nullptr) {
             // F7 again: the list closes itself after this picture and tells
             // the game, as when B is pressed.
@@ -4632,8 +4640,6 @@ protected:
         }
         if (!asked && !key) return;
 
-        // One screen at a time: the new settings menu goes (and saves) when the list comes.
-        if (settings_menu_) settings_menu_->Close();
         g_achievements_open.store(true, std::memory_order_release);
         // Opened by the key: the game is told a system screen is up, as the SDK
         // tells it itself when the list was the game's own request.
@@ -4734,9 +4740,17 @@ protected:
         }
         host.quit = [this](const char* source) { RequestQuit(source); };
         host.screen_up = [this](bool up) { NoteOverlayScreen(up); };
-        host.other_screen = [this] { return achievements_list_ != nullptr; };
-        host.close_other_screen = [this] {
-            if (achievements_list_ != nullptr) achievements_list_->Dismiss();
+        host.achievements = [this]() -> rex::system::AchievementManager* {
+            rex::Runtime* rt = runtime();
+            rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
+            return kernel != nullptr ? &kernel->achievements() : nullptr;
+        };
+        host.later = [this](std::function<void()> fn) { app_context().CallInUIThreadDeferred(std::move(fn)); };
+        host.updater = UpdaterConfig();
+        host.quit_and_update = [this] {
+            if (!daytona::launcher::RestartOnUpdatePage()) return false;
+            RequestQuit("the menu: quit and update");
+            return true;
         };
         host.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
         host.logs_dir = g_shown_logs_dir;

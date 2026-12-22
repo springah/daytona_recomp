@@ -30,6 +30,10 @@ public:
     // What is held now. The returned key_down refers to this object.
     pmenu::RawInput Read(rex::input::InputSystem* input);
 
+    // A key row waits for its key: a key pressed now is the answer and nobody else's until it is let go. (F11 would also
+    // change the window, and a key just given to Achievements would go on to open them, by its own repeats.)
+    void SetWaitingForKey(bool waiting) { waiting_.store(waiting, std::memory_order_release); }
+
     // DT_MENU_SCRIPT was given (see dt_menu_input.cpp), and who gets its clicks (the overlay's drawer).
     bool Scripted() const { return !script_.empty(); }
     void SetScriptMouseTarget(rex::ui::WindowInputListener* target) { mouse_target_ = target; }
@@ -61,6 +65,8 @@ private:
     std::atomic<bool> down_[kKeys] = {};      // held
     std::atomic<bool> pressed_[kKeys] = {};   // went down since the last Read
     std::atomic<bool> news_{false};
+    std::atomic<bool> waiting_{false};        // SetWaitingForKey
+    bool kept_[kKeys] = {};                   // pressed while it was set, still held (UI thread)
     std::atomic<uint32_t> mouse_{0};          // one bit a button
     bool held_[kKeys] = {};                   // what the last Read saw
     std::vector<Step> script_;

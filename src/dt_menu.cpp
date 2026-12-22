@@ -2,8 +2,10 @@
 
 #include "dt_menu.h"
 
+#include "dt_menu_achievements.h"
 #include "dt_menu_input.h"
-#include "update/self_update.h"
+#include "dt_menu_keys.h"
+#include "dt_menu_updates.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -24,10 +26,14 @@ namespace dt_menu {
 namespace {
 
 std::atomic<bool> g_input_claimed{false};
+// The game asked for its achievements and the menu has not opened yet: the press that chose the entry is still held.
+std::atomic<bool> g_game_asked{false};
 
 }  // namespace
 
-bool InputClaimed() { return g_input_claimed.load(std::memory_order_acquire); }
+bool InputClaimed() {
+    return g_game_asked.load(std::memory_order_acquire) || g_input_claimed.load(std::memory_order_acquire);
+}
 
 // The menu as a dialog of the overlay's drawer. It asks for no ImGui navigation: the menu has its own.
 class MenuDialog final : public rex::ui::ImGuiDialog {
@@ -54,6 +60,8 @@ GameMenu::GameMenu(Host host) : host_(std::move(host)) {
     pmenu::Hooks hooks;   // no set_paused: the game runs on behind the menu
     hooks.quit = [this] { host_.quit("Start+Back held"); };
     hooks.log = [](const std::string& line) { REXLOG_WARN("menu: {}", line); };
+    hooks.closed = [this] { OnClosed(); };
+    hooks.key_name = KeyName;
     menu_ = std::make_unique<pmenu::Menu>(model_, store_.get(), std::move(hooks));
     menu_->footer_text = "v" + host_.version;
     BuildPages();
@@ -66,6 +74,7 @@ GameMenu::GameMenu(Host host) : host_(std::move(host)) {
 
 GameMenu::~GameMenu() {
     g_input_claimed.store(false, std::memory_order_release);
+    g_game_asked.store(false, std::memory_order_release);
 }
 
 // ── The pages ────────────────────────────────────────────────────────────────
@@ -82,9 +91,40 @@ void GameMenu::BuildPages() {
     settings_page("Display", {"fullscreen", "window_size", "monitor", "vsync", "frame_rate", "internal_resolution",
                               "aspect_ratio", "hud_position"});
     settings_page("Sound", {"mute", "custom_music"});
-    settings_page("Controls", {"stick_dead_zone", "stick_response", "stick_speed", "key_ramp"});
+    menu_->add_category("Controls", [this] {
+        std::vector<Row> rows;
+        for (const char* id : {"stick_dead_zone", "stick_response", "stick_speed", "key_ramp"}) {
+            rows.push_back(Row::setting(id));
+        }
+        rows.push_back(Row::open_page("Keyboard keys", [this] { return KeysPage(); }));
+        return rows;
+    });
+    menu_->add_page(kAchievementsEntry, MakeAchievementsPage(host_.achievements));
+    menu_->add_page("Updates", MakeUpdatesPage(*menu_, host_.updater, [this] {
+        SaveNow();   // before the new program reads the file
+        return host_.quit_and_update && host_.quit_and_update();
+    }));
     menu_->add_category("Debug", [this] { return DebugRows(); });
     menu_->add_action("Quit", [this] { host_.quit("the menu"); }, "Quit Daytona USA?");
+}
+
+std::unique_ptr<pmenu::Page> GameMenu::KeysPage() {
+    using pmenu::Row;
+    return std::make_unique<pmenu::RowsPage>("Keyboard keys", [this] {
+        std::vector<Row> rows;
+        for (const KeyRow& key : KeyRows()) {
+            if (model_.find(key.setting) != nullptr) rows.push_back(Row::setting(key.setting));
+        }
+        rows.push_back(Row::action("All keys", "Default keys", [this] {
+            std::vector<std::string> ids;
+            for (const KeyRow& key : KeyRows()) ids.push_back(key.setting);
+            menu_->status(model_.reset_some(ids) != 0 ? "The keys are back to their defaults."
+                                                      : "The keys are at their defaults already.",
+                          false);
+        }));
+        rows.back().help = "\"Undo changes\" puts them back until the menu is closed.";
+        return rows;
+    });
 }
 
 std::vector<pmenu::Row> GameMenu::DebugRows() {
@@ -144,6 +184,12 @@ void GameMenu::Frame() {
     }
 
     if (open_requested_.exchange(false)) menu_->open();
+    const bool game_asked = g_game_asked.load(std::memory_order_acquire);
+    if (game_asked) {
+        for_game_ = true;
+        menu_->open_at(kAchievementsEntry);
+        REXLOG_WARN("menu: opened on the achievements for the game");
+    }
 
     // While it is closed the pads are only read for the shortcut, twenty times a second: far below a deliberate press
     // of two buttons, and it keeps the reads (each takes the input drivers' locks) few. A key wakes it at once.
@@ -156,13 +202,15 @@ void GameMenu::Frame() {
         last_read_ = now;
         const bool owns = menu_->update_input(input_->Read(host_.input ? host_.input() : nullptr), dt);
         g_input_claimed.store(owns, std::memory_order_release);
+        input_->SetWaitingForKey(menu_->capturing());
     }
+    if (game_asked) g_game_asked.store(false, std::memory_order_release);   // the claim above has taken over
 
     if (menu_->is_open() != was_open_) {
         was_open_ = menu_->is_open();
-        // One screen at a time: the achievements list goes when the menu opens over it.
-        if (was_open_ && host_.other_screen && host_.other_screen()) host_.close_other_screen();
-        host_.screen_up(was_open_);
+        // The game's own request has told the game already that a system screen is up; the SDK does that.
+        if (was_open_ ? !for_game_ : told_screen_up_) host_.screen_up(was_open_);
+        told_screen_up_ = was_open_ && !for_game_;
     }
     if (input_->Scripted()) {   // where the cursor is, for a run nobody watches
         const std::string focus = menu_->is_open() ? menu_->focus_description() : std::string("(closed)");
@@ -178,12 +226,35 @@ void GameMenu::Frame() {
     if (!wanted && dialog_ != nullptr) dialog_.reset();
 }
 
-void GameMenu::Close() {
+void GameMenu::ToggleAchievements() {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (!menu_->is_open()) return;
-    menu_->close();
-    was_open_ = false;
-    host_.screen_up(false);
+    if (!menu_->capturing()) menu_->toggle_at(kAchievementsEntry);
+}
+
+bool GameMenu::ShowAchievementsForGame(std::function<void()> on_closed) {
+    std::lock_guard<std::mutex> lock(game_request_mutex_);
+    if (game_waits_) return false;
+    game_waits_ = true;
+    tell_game_ = std::move(on_closed);
+    g_game_asked.store(true, std::memory_order_release);
+    REXLOG_WARN("menu: the game asked for the achievements");
+    return true;
+}
+
+// From inside Menu::close. (A request that came after this visit's last look at it opens the menu again.)
+void GameMenu::OnClosed() {
+    if (!for_game_) return;
+    for_game_ = false;
+    std::function<void()> tell;
+    {
+        std::lock_guard<std::mutex> lock(game_request_mutex_);
+        tell = std::move(tell_game_);
+        tell_game_ = nullptr;
+        game_waits_ = false;
+    }
+    REXLOG_WARN("menu: closed; the game is told");
+    // It broadcasts to the game, which takes the kernel's global lock: not from here, under the renderer's mutex.
+    if (tell) host_.later(std::move(tell));
 }
 
 void GameMenu::SaveNow() {

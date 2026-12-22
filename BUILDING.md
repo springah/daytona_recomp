@@ -208,7 +208,11 @@ to any window; the log says what each did and where the cursor went (`menu:` and
 and the game both read (add `DT_FREEZE_LOG=1` to log what reached the game),
 `DT_KEY_TEST="40:F4"` taps a key the way the window delivers it, and
 `DT_OVERLAY_OPEN=1` opens the menu at the start. The seconds count from about the
-game's first picture.
+game's first picture. A key row that waits takes a `DT_MENU_SCRIPT` or a
+`DT_KEY_TEST` key, not a `MNK_KEY_SCRIPT` one. `DT_ACH_KEY_SCRIPT="60 74"` presses
+the achievements key and `DT_ACH_TOAST_TEST=60` shows the unlock notice; for the
+Updates page `RECOMP_UPDATE_TEST_URL=http://127.0.0.1:<port>` stands in for GitHub
+(`src/update/self_update.h`).
 
 ## Repository layout
 

@@ -42,7 +42,7 @@ bool RestartOnUpdatePage() {
   command += L" --update";
   // Test switches belong to the run they were set for: a scripted pad or a quit timer must not drive the
   // Updates page of the new program.
-  for (const wchar_t* name : {L"REX_PAD_SCRIPT", L"DT_QUIT_AFTER", L"DT_OVERLAY_OPEN"}) {
+  for (const wchar_t* name : {L"REX_PAD_SCRIPT", L"DT_QUIT_AFTER", L"DT_OVERLAY_OPEN", L"DT_MENU_SCRIPT"}) {
     SetEnvironmentVariableW(name, nullptr);
   }
   STARTUPINFOW startup = {};

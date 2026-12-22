@@ -1,13 +1,14 @@
 // Daytona USA -- the settings of the new in-game menu (dt_menu_settings.h).
 //
 // One table (Specs): a setting as the menu library describes it, plus where its present value comes from. Later pages
-// (keyboard keys, the steering wheel) add their settings here in the same way.
+// (the steering wheel) add their settings here in the same way.
 
 #include "dt_menu_settings.h"
 
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
 #include "dt_ini_edit.h"
+#include "dt_menu_keys.h"
 #include "dt_plume.h"
 
 #include <rex/cvar.h>
@@ -86,8 +87,9 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
     std::vector<Spec> all;
 
     {
-        Setting s = Toggle(Base("fullscreen", "Fullscreen", "Fullscreen or a window. F11 does the same.", "Display",
-                                "fullscreen"),
+        Setting s = Toggle(Base("fullscreen", "Fullscreen",
+                                "Fullscreen or a window. There is a key for it too: see Keyboard keys under Controls.",
+                                "Display", "fullscreen"),
                            "false");
         s.apply = [set = host.set_fullscreen](const std::string& v) {
             rex::cvar::SetFlagByName("fullscreen", v);
@@ -211,6 +213,22 @@ std::vector<Spec> ControlsSpecs() {
     return all;
 }
 
+// The keys keep the SDK's own names and format ("Left, A"), so the value in force, the file's text and what the row
+// shows are the same words. The default is the one the setting has in this run (SetKeyboardDefaults in main.cpp).
+std::vector<Spec> KeySpecs() {
+    std::vector<Spec> all;
+    for (const KeyRow& row : KeyRows()) {
+        const rex::cvar::FlagEntry* const flag = rex::cvar::GetFlagInfo(row.setting);
+        if (flag == nullptr) continue;
+        Setting s = Base(row.setting, row.label, row.help, "", row.setting);
+        s.kind = Kind::KeyBind;
+        s.fallback = flag->default_value;
+        s.key_scope = row.scope;
+        all.push_back(OfCvar(std::move(s), row.setting));
+    }
+    return all;
+}
+
 std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
     std::vector<Spec> all;
@@ -268,6 +286,7 @@ std::vector<Spec> Specs(const SettingsHost& host) {
     add(DisplaySpecs(host));
     add(SoundSpecs());
     add(ControlsSpecs());
+    add(KeySpecs());
     add(DebugSpecs(host));
     return all;
 }

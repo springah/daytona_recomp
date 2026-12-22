@@ -7,13 +7,17 @@
 // closed until what was held then has been let go (InputClaimed). In a race the game is told a system screen is up and
 // goes to its own pause screen, as with the old settings (Host::screen_up).
 //
-//   dt_menu_settings.*   every setting: label, values, ini key, how it applies
-//   dt_menu_input.*      what is held on the keyboard, the mouse and the pads
-//   dt_menu.cpp          the pages, and the menu's life on the overlay
+//   dt_menu_settings.*       every setting: label, values, ini key, how it applies
+//   dt_menu_keys.*           the rows of the Keyboard keys page, and the keys' names
+//   dt_menu_achievements.*   the Achievements page
+//   dt_menu_updates.*        the Updates page
+//   dt_menu_input.*          what is held on the keyboard, the mouse and the pads
+//   dt_menu.cpp              the other pages, and the menu's life on the overlay
 
 #pragma once
 
 #include "dt_menu_settings.h"
+#include "update/self_update.h"
 
 #include <atomic>
 #include <chrono>
@@ -34,6 +38,9 @@ class Window;
 namespace rex::input {
 class InputSystem;
 }
+namespace rex::system {
+class AchievementManager;
+}
 
 namespace dt_menu {
 
@@ -48,9 +55,10 @@ struct Host {
     std::vector<ImFont*> fonts;                          // baked in the drawer's atlas, smallest first
     std::function<void(const char* source)> quit;
     std::function<void(bool up)> screen_up;              // the menu opened / closed (on the thread that presents)
-    // Another screen of the port's own is up (the achievements list): the menu's shortcut puts it away first.
-    std::function<bool()> other_screen;
-    std::function<void()> close_other_screen;
+    std::function<rex::system::AchievementManager*()> achievements;   // null while no game runs
+    std::function<void(std::function<void()>)> later;    // runs it on the UI thread, not from inside this call
+    recomp::update::Config updater;
+    std::function<bool()> quit_and_update;               // see MakeUpdatesPage (dt_menu_updates.h)
     std::string version;
     std::filesystem::path logs_dir;                      // empty: not known
     std::string log_name;                                // this run's log
@@ -71,10 +79,15 @@ public:
     // on the overlay while there is something to draw. Makes no ImGui call of its own.
     void Frame();
 
-    // Closes it (saving), before another screen of the port's own opens. The thread of Frame.
-    void Close();
     // Opens it at the next Frame, as its key would (DT_OVERLAY_OPEN).
     void RequestOpen() { open_requested_ = true; }
+
+    // The achievements key: opens the menu on the Achievements page, or closes it there. Before Frame, on its thread.
+    void ToggleAchievements();
+    // The game's own Achievements entry: opens that page at the next Frame; the game gets no input from this moment.
+    // `on_closed` runs on the UI thread once the menu has closed, whichever page it was on by then: the game waits for
+    // it. False when a request is still open (it is not kept then). Any thread.
+    bool ShowAchievementsForGame(std::function<void()> on_closed);
 
     // The game is about to end with the menu open: what was changed is written now. UI thread.
     void SaveNow();
@@ -90,8 +103,10 @@ private:
     friend class MenuDialog;
     void Draw(float width, float height, double time);   // inside the drawer's ImGui frame
     void BuildPages();
+    std::unique_ptr<pmenu::Page> KeysPage();
     std::vector<pmenu::Row> DebugRows();
     std::unique_ptr<pmenu::Page> ResetPage();
+    void OnClosed();
     ImFont* PickFont(float display_height);
 
     Host host_;
@@ -104,6 +119,11 @@ private:
     std::chrono::steady_clock::time_point last_read_{};
     bool was_open_ = false;
     std::atomic<bool> open_requested_{false};
+    bool told_screen_up_ = false;          // Host::screen_up(true) was called for this visit
+    bool for_game_ = false;                // this visit answers the game's request
+    std::mutex game_request_mutex_;
+    bool game_waits_ = false;              // under game_request_mutex_, both
+    std::function<void()> tell_game_;
     std::string fullscreen_from_menu_;
     std::string focus_logged_;
     int font_logged_ = 0;

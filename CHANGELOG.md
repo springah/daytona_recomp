@@ -9,15 +9,23 @@ per-platform build and packaging notes.
 ## Unreleased
 
 - **A new settings menu behind F4, Start+Back or both stick clicks, in progress.** A list on the left (Display,
-  Sound, Controls, Debug, Quit) and a few rows a page. A change applies at once and is written to `daytona.ini` when
-  the menu closes, only the changed keys; "Undo changes" puts back what the menu opened with, and a row with a star
-  takes effect at the next start. The game runs on behind it (a race goes to its own pause screen, as before) and
-  gets no input from pads, keyboard, mouse or wheel while it is open. Not in it yet: the keyboard keys, the steering
-  wheel, the achievements list (F7 has it, as before) and the update check. `[Display] settings_menu = old` brings
-  back the old settings, unchanged. Opening the menu closes the F7 list, and F7 closes the menu. The menu's key is F4
-  only (`bind_settings` counts for the old settings alone), and Return+Tab on the keyboard no longer stands for
-  Start+Back there. The menu is the `ports_menu` library, shared with other ports. Test switch: `DT_MENU_SCRIPT`
-  (see BUILDING.md).
+  Sound, Controls, Achievements, Updates, Debug, Quit) and a few rows a page. A change applies at once and is written
+  to `daytona.ini` when the menu closes, only the changed keys; "Undo changes" puts back what the menu opened with,
+  and a row with a star takes effect at the next start. The game runs on behind it (a race goes to its own pause
+  screen, as before) and gets no input from pads, keyboard, mouse or wheel while it is open. Not in it yet: the
+  steering wheel.
+  `[Display] settings_menu = old` brings back the old settings, unchanged. The menu's key is F4 only (`bind_settings`
+  counts for the old settings alone), and Return+Tab on the keyboard no longer stands for Start+Back there. The menu
+  is the `ports_menu` library, shared with other ports. Test switch: `DT_MENU_SCRIPT` (see BUILDING.md). Its pages:
+  - **Controls > Keyboard keys**: the twenty keys, named for what they do in the game ("Accelerate", "Camera 1"), and
+    "Default keys". A press takes effect at once; X or Delete leaves a row without a key. A key that another row has
+    is refused, except that Accelerate and Brake may share theirs with Menu up and Menu down. The seven keys the game
+    never reads stay lines of `daytona.ini` only. A key row does not take mouse buttons, nor Escape, which cancels
+    ("Default keys" brings it back to Pause); both can still be typed into the file.
+  - **Achievements**: the list, without the icons. F7 opens the menu on it and closes it again, and so does the
+    game's own Achievements entry.
+  - **Updates**: "Check now" asks GitHub for the newest release. A newer one can be installed from there on Windows
+    ("Quit and update", which asks first); on Linux the page has its address and opens it.
 - **An option to hold the game still while the F4 settings or the F7 achievements list is open, anywhere:
   `[Display] menu_pauses_game`, off by default.** Off (the default), nothing changes from v1.2.16: only a
   race pauses (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the attract
