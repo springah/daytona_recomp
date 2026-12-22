@@ -136,6 +136,11 @@ cmake --preset win-amd64-release      # or linux-amd64-release
 cmake --build out/build/win-amd64-release --target daytona
 ```
 
+The in-game settings menu is the `ports_menu` library, a source folder of its own
+that is expected in `thirdparty/ports_menu`; with it elsewhere, add
+`-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. It uses the Dear ImGui the
+SDK builds.
+
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
 against a live SDK checkout instead. On Windows the result is one file,
@@ -188,6 +193,23 @@ For unattended test runs there are switches in the environment, all listed in
 to a race and drives, and `DT_WHEEL_PROBE=1` runs the wheel and force-feedback
 code with no wheel plugged in and logs what the game sends.
 
+The in-game settings menu (`src/dt_menu*.cpp`) has one of its own:
+
+```sh
+DT_MENU_SCRIPT="40:F4 42:Down 43:Pad.A 44:Pad.L3+R3 45:Pad.Start+Back:3500 50:Click.640x360"
+```
+
+presses, at those seconds and for 150 ms or the given number of milliseconds, a
+key (the names the `keybind_*` settings use), pad buttons (`Up Down Left Right
+Start Back L3 R3 LB RB A B X Y`, joined with `+`), or the left mouse button at a
+point of the window. Only the menu gets them, never the game, and nothing is sent
+to any window; the log says what each did and where the cursor went (`menu:` and
+`menu script:` lines). `REX_PAD_SCRIPT` and `MNK_KEY_SCRIPT` press what the menu
+and the game both read (add `DT_FREEZE_LOG=1` to log what reached the game),
+`DT_KEY_TEST="40:F4"` taps a key the way the window delivers it, and
+`DT_OVERLAY_OPEN=1` opens the menu at the start. The seconds count from about the
+game's first picture.
+
 ## Repository layout
 
 ```text
@@ -198,6 +220,7 @@ daytona_functions.toml  function-entry seeds + analysis tuning
 src/                    host sources (main.cpp, stubs.cpp, dt_plume.cpp native renderer,
                         dt_d3d9_hooks.cpp hook layer, gpu_plume/ ring-drain GPU plugin,
                         dt_aspect.cpp ultrawide, dt_wheel.cpp steering wheel,
+                        dt_menu*.cpp in-game settings menu (on the ports_menu library),
                         dt_autopilot.cpp / dt_wheel_probe.cpp test switches)
 ppc/                    local PPC detail headers (PPC_INCLUDE_DETAIL)
 shaders/                native-renderer shader sources

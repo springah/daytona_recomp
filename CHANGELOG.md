@@ -8,6 +8,16 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **A new settings menu behind F4, Start+Back or both stick clicks, in progress.** A list on the left (Display,
+  Sound, Controls, Debug, Quit) and a few rows a page. A change applies at once and is written to `daytona.ini` when
+  the menu closes, only the changed keys; "Undo changes" puts back what the menu opened with, and a row with a star
+  takes effect at the next start. The game runs on behind it (a race goes to its own pause screen, as before) and
+  gets no input from pads, keyboard, mouse or wheel while it is open. Not in it yet: the keyboard keys, the steering
+  wheel, the achievements list (F7 has it, as before) and the update check. `[Display] settings_menu = old` brings
+  back the old settings, unchanged. Opening the menu closes the F7 list, and F7 closes the menu. The menu's key is F4
+  only (`bind_settings` counts for the old settings alone), and Return+Tab on the keyboard no longer stands for
+  Start+Back there. The menu is the `ports_menu` library, shared with other ports. Test switch: `DT_MENU_SCRIPT`
+  (see BUILDING.md).
 - **An option to hold the game still while the F4 settings or the F7 achievements list is open, anywhere:
   `[Display] menu_pauses_game`, off by default.** Off (the default), nothing changes from v1.2.16: only a
   race pauses (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the attract

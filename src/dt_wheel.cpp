@@ -24,6 +24,7 @@
 #include "daytona_init.h"
 #include "dt_frame_probe.h"
 #include "dt_guest_mem.h"
+#include "dt_menu.h"
 #include "dt_stick.h"
 
 #include <rex/hook.h>
@@ -104,6 +105,12 @@ REX_HOOK_RAW(sub_821B3168) {
         return;
     }
     dt_wheel_probe::Drive(base, pad, state);
+    if (dt_menu::InputClaimed()) {
+        // The new settings menu has the input: the wheel is straight and nothing is pressed. (Its buttons are
+        // hidden with the pads'. An H-pattern lever keeps its place: it is where it is, not a press.)
+        state.steering = state.accelerator = state.brake = 0.0f;
+        state.shift_up = state.shift_down = false;
+    }
 
     // Steering, as the game's reader scales it: `steering` spans the wheel's
     // whole rotation; when that is more than the lock the game wants, the lock

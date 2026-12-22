@@ -6,6 +6,8 @@
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
+#include "dt_ini_edit.h"
+#include "dt_menu.h"
 #include "dt_d3d9_trace.h"
 #include "dt_music.h"
 #include "dt_music_import.h"
@@ -326,8 +328,7 @@ RootSource g_root_source = RootSource::kDefault;
 // place with no check, so a full disk or a kill in the middle left an empty file (every setting
 // gone), and a folder that cannot be written lost the settings without a word. False with the
 // reason in `why`; the file that was there is untouched then.
-bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::string>& lines, bool crlf,
-                     std::string* why) {
+bool ReplaceTextFile(const std::filesystem::path& path, const std::string& text, std::string* why) {
     const auto fail = [why](std::string text) {
         if (why != nullptr) *why = std::move(text);
         return false;
@@ -350,7 +351,7 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::s
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return fail("its folder cannot be written");
-        for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
+        out << text;
         out.flush();
         if (!out) {
             out.close();
@@ -377,7 +378,7 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::s
     {
         std::ofstream out(target, std::ios::binary | std::ios::trunc);
         if (out) {
-            for (const std::string& line : lines) out << line << (crlf ? "\r\n" : "\n");
+            out << text;
             out.flush();
         }
         if (!out) {
@@ -391,6 +392,17 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::s
     REXLOG_WARN("{}: the new file could not take its place ({}); rewritten in place instead",
                 rex::path_to_utf8(target), reason);
     return true;
+}
+
+// The same, for a file held as lines.
+bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::string>& lines, bool crlf,
+                     std::string* why) {
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line;
+        text += crlf ? "\r\n" : "\n";
+    }
+    return ReplaceTextFile(path, text, why);
 }
 
 // Sets (or adds) one key of a [Section] of the ini and keeps every other line as it was. An empty
@@ -497,17 +509,14 @@ std::string g_ini_retired_reverse;
 // has picked since. SaveDaytonaIni writes the picked values back; both take
 // effect at the next start. (The scale has a cvar, resolution_scale, in a build
 // that links the emulated renderer in; the overlay row uses it when it exists.)
-struct NativeIniSettings {
-    std::string aspect = "16:9";
-    int scale = 1;
-    std::string rate = "60";   // [Display] refresh_rate: "60", "display" or a number (dt_fps_blend.h)
-    std::string hud = "centre";   // [Graphics] hud_position: "centre" or "edges" (dt_aspect.h)
-    // [Display] settings_text_size: "normal", "large" or "larger" (see "The overlay's font").
-    // Takes effect at once, like the HUD position.
-    std::string text_size = "normal";
-};
+// The struct is in dt_menu_settings.h: the new settings menu edits the same values.
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
+
+// [Display] settings_menu: `new` (the default) is the menu of dt_menu.h, `old` the SDK's settings dialog that the
+// releases up to v1.2.16 had. Read once, at start. Only under the native renderer: with --gpu_plugin=xenos the SDK
+// owns the overlay and shows its own dialog.
+bool g_new_settings_menu = true;
 
 // A Steam Deck: Steam sets SteamDeck=1 for what it starts there.
 bool OnSteamDeck() {
@@ -596,6 +605,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
         << "startup_hint = true\n"
+        << "# The settings screen F4 (or Start+Back on a pad) opens: new, or old for the\n"
+        << "# one of the versions up to 1.2.16. Read when the game starts.\n"
+        << "settings_menu = new\n"
         << "# false = the game runs on behind the F4 settings and the F7 achievements\n"
         << "# list (a race still pauses). true holds the game still while one of them\n"
         << "# is up, anywhere: no game time passes, the sound stops where it was and\n"
@@ -1009,6 +1021,11 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto value = ini_bool("display.fullscreen")) SetCvarBool("fullscreen", *value);
     if (auto value = ini_bool("display.startup_hint")) SetCvarBool("show_startup_hints", *value);
     if (auto value = ini_bool("display.menu_pauses_game")) SetCvarBool("menu_pauses_game", *value);
+    if (const std::string* text = ini_value("display.settings_menu")) {
+        const std::string which = Lower(Trim(*text));
+        if (which == "old" || which == "new") g_new_settings_menu = which == "new";
+        else NoteBadIniValue("display.settings_menu", *text, "new or old");
+    }
     if (auto value = ini_int("display.monitor")) SetCvarInt("monitor", ClampInt(*value, 0, 16));
     if (auto value = ini_bool("display.vsync")) {
         SetGpuPluginCvar("vsync", *value ? "true" : "false", "vsync", *value ? "true" : "false", *value);
@@ -1079,9 +1096,14 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         g_ini_at_start.text_size = SettingsTextSizeName(v);
     }
     g_ini_picked = g_ini_at_start;
-    if (auto value = ini_bool("graphics.gamma_ramp")) dt_plume::SetGammaRamp(*value);
+    if (auto value = ini_bool("graphics.gamma_ramp")) {
+        dt_plume::SetGammaRamp(*value);
+        g_ini_at_start.gamma_ramp = g_ini_picked.gamma_ramp = *value;
+    }
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
+        g_ini_at_start.anisotropic = g_ini_picked.anisotropic =
+            level < 0 ? std::string("app") : level == 0 ? std::string("off") : std::to_string(1 << (level - 1));
         // The native renderer takes it directly, as 2..16 (the emulated one's
         // cvar counts 1 = 1:1 .. 5 = 16:1; 1:1 is none).
         dt_plume::SetAnisotropicFiltering(level <= 1 ? level : 1 << (level - 1));
@@ -1264,7 +1286,7 @@ std::optional<std::string> IniValueFromCvars(const IniBinding& b) {
     return value;
 }
 
-constexpr const char* kFlatMarker = "# Changed in the in-game settings overlay (read at startup)";
+using dt_ini::kFlatMarker;
 
 // Every setting's value when the game started (TakeCvarBaseline, at the end of
 // start-up): what the file, the command line and the environment made of it.
@@ -1919,20 +1941,26 @@ private:
 // anything else that is not the settings dialog still use it.
 constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f};
 ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
+// Two sizes above the ladder, for the new settings menu's larger text in a 4K window; everything else picks from the
+// ladder. Only made when that menu is in use.
+constexpr float kMenuFontSizes[] = {62.0f, 76.0f};
+ImFont* g_menu_fonts[std::size(kMenuFontSizes)] = {};
 
 void AddOverlayFonts(ImFontAtlas* atlas) {
     static const ImWchar kRanges[] = {0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C,
                                       0x201D, 0x2022, 0x2022, 0x2026, 0x2026, 0};
-    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) {
+    const auto add = [atlas](float size) {
         ImFontConfig config;
         config.OversampleH = 2;
         config.OversampleV = 1;
-        std::snprintf(config.Name, sizeof(config.Name), "Roboto Medium %.0fpx (overlay)",
-                      kOverlayFontSizes[i]);
-        g_overlay_fonts[i] = atlas->AddFontFromMemoryCompressedTTF(
-            dt_overlay_font_compressed_data, int(dt_overlay_font_compressed_size),
-            kOverlayFontSizes[i], &config, kRanges);
-    }
+        std::snprintf(config.Name, sizeof(config.Name), "Roboto Medium %.0fpx (overlay)", size);
+        return atlas->AddFontFromMemoryCompressedTTF(dt_overlay_font_compressed_data,
+                                                     int(dt_overlay_font_compressed_size), size, &config,
+                                                     kRanges);
+    };
+    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) g_overlay_fonts[i] = add(kOverlayFontSizes[i]);
+    if (!g_new_settings_menu || !g_native_renderer) return;
+    for (size_t i = 0; i < std::size(kMenuFontSizes); ++i) g_menu_fonts[i] = add(kMenuFontSizes[i]);
 }
 
 // 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33; 17 at 720
@@ -3199,6 +3227,7 @@ public:
         dt_plume::SetOverlayPreDraw(nullptr);
         dt_plume::SetImGuiDrawer(nullptr);
         g_pad_claim_drawer.store(nullptr);
+        settings_menu_.reset();   // before the drawer its dialog is on
         rex::ui::UnregisterBind("bind_settings");
         rex::ui::UnregisterBind("bind_achievements");
         // The game's Achievements entry calls back into `this` (OnPostSetup); a
@@ -3683,8 +3712,15 @@ protected:
     void RequestQuit(const char* source) {
         REXLOG_WARN("Quit requested ({})", source);
         app_context().CallInUIThread([this] {
+            if (settings_menu_) settings_menu_->SaveNow();   // quit from the open menu
             if (rex::ui::Window* w = window()) w->RequestClose();
         });
+    }
+
+    // The window's close button or Alt+F4, with the new settings menu open: its changes are kept, as when it closes.
+    bool OnWindowCloseRequested() override {
+        if (settings_menu_) settings_menu_->SaveNow();
+        return true;
     }
 
     // The Start+Select chord: open/close the settings overlay, and quit when
@@ -3893,9 +3929,12 @@ protected:
                     input->SetGamepadsClaimedCallback([] {
                         const rex::ui::ImGuiDrawer* drawer = g_pad_claim_drawer.load();
                         return (drawer != nullptr && drawer->HasGamepadNavigation()) ||
-                               dt_freeze::InputClaimed();
+                               dt_freeze::InputClaimed() || dt_menu::InputClaimed();
                     });
-                    input->SetKeyboardClaimedCallback([] { return dt_freeze::InputClaimed(); });
+                    // (The new settings menu has every device for as long as it is open,
+                    // held game or not; the old one leaves the keyboard to the game.)
+                    input->SetKeyboardClaimedCallback(
+                        [] { return dt_freeze::InputClaimed() || dt_menu::InputClaimed(); });
                     // The Achievements list takes every device, keyboard and
                     // wheel included (see g_achievements_open).
                     input->SetActiveCallback([] {
@@ -3940,6 +3979,7 @@ protected:
             ReserveSettingsChord();
             chord_polled_ = true;
             dt_stick::RefreshSettings();   // what daytona.ini said, before the game's first frame
+            if (g_new_settings_menu) MakeSettingsMenu();
             dt_plume::SetOverlayPreDraw([this] {
                 dt_stick::RefreshSettings();     // a change on the settings screen, at once
                 wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
@@ -3958,8 +3998,17 @@ protected:
                     now != fullscreen_saved_ && window() != nullptr &&
                     ParseBool(now) == std::optional<bool>(window()->IsFullscreen())) {
                     fullscreen_saved_ = std::move(now);
-                    SaveDaytonaIniKey(overlay_config_path_, "display", "fullscreen",
-                                      fullscreen_saved_);
+                    // (A change made in the new settings menu is written when that closes.)
+                    if (!settings_menu_ || !settings_menu_->ChangedFullscreen(fullscreen_saved_)) {
+                        SaveDaytonaIniKey(overlay_config_path_, "display", "fullscreen",
+                                          fullscreen_saved_);
+                    }
+                }
+                // The new settings menu reads its own key and pad shortcuts, opens and
+                // closes. Nothing below is for it: that is the old dialog's.
+                if (settings_menu_) {
+                    settings_menu_->Frame();
+                    return;
                 }
                 // Before the toggle count is read below, so a chord press
                 // opens the dialog on this same present.
@@ -4016,17 +4065,21 @@ protected:
                 }
                 UpdateFreeze();   // on this same present
             });
-            rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
-                const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
-                REXLOG_WARN("overlay: settings bind fired ({} pending for the next present)",
-                            pending);
-            });
+            // (The new menu's key is F4 in every game that has it, and is not changed.)
+            if (!settings_menu_) {
+                rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
+                    const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
+                    REXLOG_WARN("overlay: settings bind fired ({} pending for the next present)",
+                                pending);
+                });
+            }
             // DT_OVERLAY_OPEN=1: open the settings dialog at boot. Unattended
             // drills verify the overlay from a screenshot without injecting a
             // keypress -- focus-stealing is exactly what modern Windows (and
             // this project's own input-injection rules) refuse.
             if (const char* open = std::getenv("DT_OVERLAY_OPEN"); open && open[0] == '1') {
-                overlay_toggle_requests_.fetch_add(1);
+                if (settings_menu_) settings_menu_->RequestOpen();
+                else overlay_toggle_requests_.fetch_add(1);
             }
         }
 
@@ -4081,7 +4134,13 @@ protected:
                     app_context().CallInUIThread([this, name = name] {
                         rex::ui::KeyEvent e(window(), rex::ui::ParseVirtualKey(name), 1, false, false,
                                             false, false, false);
-                        // Through the listener interface, as the window calls it.
+                        // Through the listener interface, as the window calls it: the
+                        // new settings menu is in front of the binds and keeps its key.
+                        if (settings_menu_) settings_menu_->TapKey(e);
+                        if (e.is_handled()) {
+                            REXLOG_WARN("DT_KEY_TEST: {} was tapped; the settings menu took it", name);
+                            return;
+                        }
                         static_cast<rex::ui::WindowInputListener*>(this)->OnKeyDown(e);
                         REXLOG_WARN("DT_KEY_TEST: a key-down for {} was handed to the key binds ({})",
                                     name, e.is_handled() ? "a bind ran" : "no bind took it");
@@ -4333,17 +4392,17 @@ protected:
             return;
         }
         std::string text;
-        const auto add = [&text](const char* bind, const char* also, const char* what) {
+        const auto add = [&text](const char* bind, const char* also, const char* what, const char* fixed = "") {
             const std::string key = rex::cvar::GetFlagInfo(bind) != nullptr
                                         ? rex::cvar::GetFlagByName(bind)
-                                        : std::string();
+                                        : std::string(fixed);
             std::string keys = key;
             if (also != nullptr) keys += keys.empty() ? also : std::string(" or ") + also;
             if (keys.empty()) return;
             if (!text.empty()) text += "  |  ";
             text += keys + " - " + what;
         };
-        add("bind_settings", "Start+Select", "Settings");
+        add("bind_settings", "Start+Select", "Settings", settings_menu_ ? "F4" : "");
         add("bind_fullscreen", nullptr, "Fullscreen");
         add("bind_achievements", nullptr, "Achievements");
         if (!trouble.empty()) text += (text.empty() ? "" : "\n") + trouble;
@@ -4573,6 +4632,8 @@ protected:
         }
         if (!asked && !key) return;
 
+        // One screen at a time: the new settings menu goes (and saves) when the list comes.
+        if (settings_menu_) settings_menu_->Close();
         g_achievements_open.store(true, std::memory_order_release);
         // Opened by the key: the game is told a system screen is up, as the SDK
         // tells it itself when the list was the game's own request.
@@ -4643,6 +4704,44 @@ protected:
         overlay_imgui_ = std::make_unique<rex::ui::ImGuiDrawer>(window(), 64, &AddOverlayFonts);
         overlay_imgui_->SetImmediateDrawer(overlay_immediate_.get());
         dt_plume::SetImGuiDrawer(overlay_imgui_.get());
+    }
+
+    // The new settings menu (dt_menu.h) on that stack. From OnPostSetup, once every setting has its value.
+    void MakeSettingsMenu() {
+        dt_menu::Host host;
+        host.settings.ini_path = overlay_config_path_;
+        host.settings.replace_file = [](const std::filesystem::path& path, const std::string& text,
+                                        std::string* why) { return ReplaceTextFile(path, text, why); };
+        host.settings.picked = &g_ini_picked;
+        host.settings.fresh = NewFileNativeSettings();
+        host.settings.steam_deck = OnSteamDeck();
+        if (SDL_DisplayID* displays = SDL_GetDisplays(&host.settings.monitors)) SDL_free(displays);
+        host.settings.set_fullscreen = [this](bool on) {
+            // Not from inside a present: resizing the surface there crashes the driver.
+            app_context().CallInUIThreadDeferred([this, on] {
+                if (rex::ui::Window* w = window()) w->SetFullscreen(on);
+            });
+        };
+        host.window = window();
+        host.drawer = overlay_imgui_.get();
+        host.input = [this]() -> rex::input::InputSystem* {
+            rex::Runtime* rt = runtime();
+            return rt != nullptr ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
+        };
+        for (ImFont* font : g_overlay_fonts) host.fonts.push_back(font);
+        for (ImFont* font : g_menu_fonts) {
+            if (font != nullptr) host.fonts.push_back(font);
+        }
+        host.quit = [this](const char* source) { RequestQuit(source); };
+        host.screen_up = [this](bool up) { NoteOverlayScreen(up); };
+        host.other_screen = [this] { return achievements_list_ != nullptr; };
+        host.close_other_screen = [this] {
+            if (achievements_list_ != nullptr) achievements_list_->Dismiss();
+        };
+        host.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+        host.logs_dir = g_shown_logs_dir;
+        host.log_name = g_shown_log_name;
+        settings_menu_ = std::make_unique<dt_menu::GameMenu>(std::move(host));
     }
 
     // ── The set-up window's frames under the native renderer ───────────────
@@ -4751,7 +4850,8 @@ private:
     // member, so destroyed after all of these).
     std::unique_ptr<rex::ui::ImmediateDrawer> overlay_immediate_;
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
-    std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
+    std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;   // [Display] settings_menu = old
+    std::unique_ptr<dt_menu::GameMenu> settings_menu_;            // ... = new; one of the two at most
     std::atomic<int> overlay_toggle_requests_{0};
     // Achievements (UpdateAchievementsUi). The list owns itself while it is up
     // and is only touched from the pre-draw hook; what the game asked for is

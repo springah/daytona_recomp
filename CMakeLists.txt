@@ -209,6 +209,11 @@ set(DAYTONA_SOURCES
     src/dt_fps_blend.cpp
     # [Display] menu_pauses_game: the game held still while F4 or F7 is up.
     src/dt_freeze.cpp
+    # [Display] settings_menu = new: the in-game settings menu (the ports_menu library, below) on this port's overlay.
+    src/dt_menu.cpp
+    src/dt_menu_input.cpp
+    src/dt_menu_settings.cpp
+    src/dt_ini_edit.cpp
     src/daytona_debug.cpp
     # spike/d3d9-hook-trace phase 0: pass-through D3D9 call tracer (generated).
     src/dt_d3d9_trace.cpp
@@ -256,6 +261,22 @@ add_subdirectory(thirdparty/plume EXCLUDE_FROM_ALL)
 # encoder cannot drift.
 add_library(smolv STATIC thirdparty/smol-v/source/smolv.cpp)
 target_include_directories(smolv PUBLIC thirdparty/smol-v/source)
+
+# ports_menu -- the in-game settings menu shared by the recomp ports (Dear ImGui only, names no game). It takes the
+# include folders of the ImGui the SDK builds and links none of its own: the one in rexruntime is the only one.
+set(DAYTONA_PORTS_MENU_DIR "${CMAKE_SOURCE_DIR}/thirdparty/ports_menu" CACHE PATH "Path to the ports_menu source tree")
+if(NOT EXISTS "${DAYTONA_PORTS_MENU_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "The ports_menu library is not in ${DAYTONA_PORTS_MENU_DIR}.\n"
+        "  Configure with -DDAYTONA_PORTS_MENU_DIR=<its source folder> (see BUILDING.md step 4)")
+endif()
+set(PMENU_IMGUI_TARGET imgui CACHE STRING "The SDK's Dear ImGui" FORCE)
+set(PMENU_BUILD_TESTHOST OFF CACHE BOOL "" FORCE)
+add_subdirectory("${DAYTONA_PORTS_MENU_DIR}" "${CMAKE_BINARY_DIR}/ports_menu" EXCLUDE_FROM_ALL)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    # As for the other sources (see the path maps above), for a copy outside this tree.
+    target_compile_options(ports_menu PRIVATE "-ffile-prefix-map=${DAYTONA_PORTS_MENU_DIR}=./ports_menu")
+endif()
 
 # Embed the application icon + VERSIONINFO resource (visible in Explorer /
 # taskbar) via a Windows resource script generated with the absolute .ico path
@@ -374,7 +395,7 @@ endif()
 
 # plume. Linked but inert unless DT_PLUME is set in the environment -- see
 # src/dt_plume.cpp.
-target_link_libraries(daytona PRIVATE plume smolv)
+target_link_libraries(daytona PRIVATE plume smolv ports_menu)
 
 # src/update/self_update.cpp includes "update/self_update.h"; on Windows it uses WinHTTP for the download, BCrypt for
 # its SHA-256 and the shell to open a page.
