@@ -107,11 +107,16 @@ REX_HOOK_RAW(sub_821B3168) {
         return;
     }
     dt_wheel_probe::Drive(base, pad, state);
-    if (dt_menu::InputClaimed()) {
+    // A paddle that was pulled in the settings menu, or is still held from before, is no gear change in the game: the
+    // two count again once both have been seen let go. (The menu never sees the paddles, so it cannot wait for them.)
+    static bool paddles_hidden = false;
+    const bool claimed = dt_menu::InputClaimed();
+    paddles_hidden = claimed || (paddles_hidden && (state.shift_up || state.shift_down));
+    if (paddles_hidden) state.shift_up = state.shift_down = false;
+    if (claimed) {
         // The new settings menu has the input: the wheel is straight and nothing is pressed. (Its buttons are
         // hidden with the pads'. An H-pattern lever keeps its place: it is where it is, not a press.)
         state.steering = state.accelerator = state.brake = 0.0f;
-        state.shift_up = state.shift_down = false;
     }
 
     // Steering, as the game's reader scales it: `steering` spans the wheel's

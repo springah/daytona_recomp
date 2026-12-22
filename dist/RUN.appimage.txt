@@ -66,68 +66,81 @@ CONTROLS
       pause             Enter, or Esc
       menus             arrows or WASD to move, Space or Enter to choose,
                         Backspace to go back
-  Every key can be changed in the settings overlay (SETTINGS).
-  The stick's steering can be tuned on the first page of the F4 settings, or
-  under [Controller] in daytona.ini: Stick dead zone (9 % is the game's own),
-  Stick steering response (game, quick, direct or gentle) and Stick steering
-  speed. They take effect at once. Tilt steering: the game cannot read the
-  Deck's gyro itself (Steam gives it a pad without one), but Steam's own
-  controller settings for the game can turn the gyro into left-stick
-  movement, and the settings above then apply to it.
+  Every key can be changed in the settings: F4 > Controls > Keyboard keys.
+  The stick's steering can be tuned on the same Controls page, or under
+  [Controller] in daytona.ini: Stick dead zone (9 % is the game's own),
+  Stick response (Game, Quick, Direct or Gentle) and Stick speed. They take
+  effect at once. Tilt steering: the game cannot read the Deck's gyro itself
+  (Steam gives it a pad without one), but Steam's own controller settings for
+  the game can turn the gyro into left-stick movement, and the settings above
+  then apply to it.
 
   A steering wheel plugged in before the game starts becomes player 1's by
-  itself. If a pedal or a button does nothing, set it up by pressing it: F4 >
-  Input > Steering wheel, Assign, then press the pedal all the way down and
-  let go (or press the button); a pedal held down as you press Assign is not
-  taken. The bars there show what the game reads. Pedals that share one axis
+  itself. Its page is F4 > Controls > Steering wheel. If a pedal or a button
+  does nothing, set it up by pressing it: "Pedals and buttons" there, choose
+  the row, then press the pedal all the way down and let go ("Wheel buttons"
+  has the buttons); a pedal held down as you choose the row is not taken. The
+  line under each row shows what the game reads. Pedals that share one axis
   ("Combined") cannot be read on auto, and the page says so: set them to
-  "Separate" in the wheel's software, or Assign each pedal. Pedals on a USB
-  cable of their own are found the same way. Save to config keeps it. On a
-  Thrustmaster, auto takes axis 2 as the accelerator and axis 1 as the brake,
-  and a T300RS gets its own button order. If the forces are too weak in a
-  race, raise Force feedback strength (it goes to 400 %).
-  The same page has force feedback tests: Centring spring (3 seconds), Push
-  left and Push right (1 second each, the rim should turn that way) and Stop.
-  If a wall pushes the wheel toward it, set force_feedback_flip_push = true
-  under [Wheel] in daytona.ini (the old force_feedback_reverse is ignored).
-  Above the tests: Force feedback strength (every force), Centring spring
-  strength (the spring alone, 0 = none), Centre dead zone (where the spring
-  does not pull) and Light steering while driving (switch it off if the
-  wheel swings from side to side by itself). They apply at once; Save to
-  config keeps them.
+  "Separate" in the wheel's software, or set each pedal. Pedals on a USB
+  cable of their own are found the same way. On a Thrustmaster, auto takes
+  axis 2 as the accelerator and axis 1 as the brake, and a T300RS gets its
+  own button order.
+  If the forces are too weak in a race, raise Strength (it goes to 400 %).
+  Also there: Centring spring (the spring alone, 0 = none), Centre dead zone
+  (where the spring does not pull), Light steering (switch it off if the
+  wheel swings from side to side by itself) and Reverse collision push (for
+  a wheel that pushes toward the wall; force_feedback_flip_push under [Wheel]
+  in daytona.ini, the old force_feedback_reverse is ignored). They act at
+  once. "Test the forces" plays the Centring spring (3 seconds), Push left
+  and Push right (1 second each, the rim should turn that way).
 
 SETTINGS
-  Press F4 (or Start+Select together on a pad) for the in-game settings
-  overlay: rebind controls, change display settings, and "Save to config"
-  writes daytona.ini for you and says "Saved", or "NOT saved" and why (a
-  switch given for one start is not written; "Reset all to defaults" gives
-  the settings of a new install; a line of daytona.ini that the game cannot
-  read is named in the log). The overlay also has a "Quit game" button; on a
-  pad, hold Start+Select for 3 seconds to quit. The Main Menu's Achievements
-  entry (or F7) lists the game's achievements with the ones you have
-  unlocked; B closes it. In a race, opening the settings or that list
-  pauses the game, and the game's own pause menu is there when you close
-  them; elsewhere the game runs on behind them. menu_pauses_game = true
-  under [Display] (or "Pause the game behind this menu" in the overlay)
-  holds the game still wherever it is while one of them is open: no game
-  time passes, the sound stops where it was and carries on from there, and
-  nothing you press reaches the game. A line
-  at the top names these keys for ten seconds after the start
-  (startup_hint = false under [Display] turns it off). Below
-  the "Quit game" button, "Check for updates"
-  asks GitHub once whether a newer release exists (only when you press it;
-  the game keeps running). When there is one, it shows the release page's
-  address and "Open release page" opens it in your browser (none comes up in
-  Game Mode: use the address); nothing is downloaded, a new version is a new
-  AppImage that you put in this one's place. Only full releases are named:
-  never a pre-release or a version with a suffix such as -rc1.
+  Press Start+Select (Start+Back) together or both stick clicks together on a
+  pad, or F4, for the settings; the same closes them. On the left is a list:
+  Display, Sound, Controls, Achievements, Updates, Debug and Quit; a few rows
+  for each are on the right. D-pad or stick moves, A chooses, B goes back,
+  LB / RB change the page; the arrow keys, Enter and Esc or the mouse do as
+  well.
 
-  Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
-  settings_text_size under [Display]) makes it bigger at once. On a Steam
-  Deck a window larger than the screen (an older install's 1920x1080) gets
-  bigger text by itself, because the Deck shows that window shrunk.
+  A change acts at once, or at the next start where the row has a star. It is
+  written to daytona.ini when the menu closes, and only what you changed;
+  "Undo changes" puts back what the menu opened with. If the file cannot be
+  written, a notice says why as the menu closes (when you quit with the menu
+  open, only the log does). "Reset all settings" on the Debug page asks
+  first, then gives the settings of a new install. A line of daytona.ini that
+  the game cannot read is named in the log.
 
-  Or edit daytona-data/daytona.ini by hand, then restart; each key has a
+  Quit is at the bottom of the list and asks first; on a pad, Start+Select
+  held for 3 seconds quits from anywhere. Achievements lists the game's
+  achievements with the ones you have unlocked; the Main Menu's Achievements
+  entry and F7 open it too. A line at the top names the keys for ten seconds
+  after the start (startup_hint = false under [Display] turns it off).
+
+  The game runs on behind the menu, and nothing you press reaches it until
+  the menu is closed (only the lever of an H-pattern shifter keeps its
+  place). In a race it goes to its own pause menu, which is there
+  when you close the settings.
+
+  "Check now" on the Updates page asks GitHub once whether a newer release
+  exists (only when you press it; the game keeps running). When there is one,
+  the page shows the release page's address, and in Desktop Mode "Open
+  release page" opens it in your browser; nothing is downloaded, a new
+  version is a new AppImage that you put in this one's place. Only full
+  releases are named: never a pre-release or a version with a suffix such as
+  -rc1.
+
+  Text too small? "Menu text size" on the Debug page (Normal, Large, Larger;
+  settings_text_size under [Display]) makes it bigger at once.
+
+  This menu is new. So far only scripted runs have tried it: on Windows, and
+  on Linux in WSL on software Vulkan only, never on a Steam Deck or on real
+  graphics hardware there. Not by hand, not with a real wheel.
+  settings_menu = old under [Display] in daytona.ini brings back the settings
+  screen of the versions up to 1.2.16, for this one release: there "Save to
+  config" writes the file.
+
+  Or edit daytona-data/daytona.ini by hand, then restart; most keys have a
   comment. internal_resolution_scale under [Graphics] draws the game above
   720p (2, 3, ... or "window" for the window's own size, which follows the
   window); aspect_ratio is the picture's shape (16:9 as on the console, 16:10
@@ -167,8 +180,8 @@ YOUR OWN MUSIC
   stereo song is refused; a mono .wav is converted to stereo). The log says
   what replaced what, and why a file was not used. Your game files are
   never changed. custom_music = false under [Audio] in daytona.ini (or "Your
-  own music" in the F4 settings, from the next start) plays the game's own
-  music.
+  own music" on the Sound page of the F4 settings, from the next start) plays
+  the game's own music.
 
   Own the Dreamcast or Saturn version? Its music can be taken from an image
   of your disc (.chd, .cue + .bin, or .gdi). From a terminal (Konsole), in

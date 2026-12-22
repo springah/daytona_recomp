@@ -1,22 +1,18 @@
 // Daytona USA -- the settings of the new in-game menu (dt_menu_settings.h).
 //
-// One table (Specs): a setting as the menu library describes it, plus where its present value comes from.
+// One table: a setting as the menu library describes it, plus where its present value comes from.
 
 #include "dt_menu_settings.h"
 
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
-#include "dt_ini_edit.h"
 #include "dt_menu_keys.h"
 #include "dt_plume.h"
 
 #include <rex/cvar.h>
-#include <rex/filesystem.h>
-#include <rex/logging.h>
 
 #include <algorithm>
 #include <cstdlib>
-#include <fstream>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -26,60 +22,18 @@ namespace dt_menu {
 namespace {
 
 using pmenu::Choice;
-using pmenu::Kind;
 using pmenu::Setting;
 using pmenu::When;
 
-struct Spec {
-    Setting setting;
-    std::function<std::string()> now;                               // the value in force, as the model keeps it
-    std::function<std::string(const std::string&)> to_file;         // as daytona.ini spells it; null = the same
-};
-
-std::string Cvar(const char* name) { return rex::cvar::GetFlagByName(name); }
-
-Setting Base(const char* id, const char* label, const char* help, const char* section, const char* key) {
-    Setting s;
-    s.id = id;
-    s.label = label;
-    s.help = help;
-    s.section = section;
-    s.key = key;
-    return s;
-}
-
-// A setting that is an SDK cvar holding the same text as the file.
-Spec OfCvar(Setting s, const char* cvar) {
-    if (s.when == When::Now && !s.apply) {
-        s.apply = [cvar](const std::string& v) { rex::cvar::SetFlagByName(cvar, v); };
-    }
-    return {std::move(s), [cvar] { return Cvar(cvar); }, nullptr};
-}
-
-Setting Toggle(Setting s, const char* fallback, When when = When::Now) {
-    s.kind = Kind::Toggle;
-    s.fallback = fallback;
-    s.when = when;
-    return s;
-}
-
-Setting Pick(Setting s, std::vector<Choice> choices, const std::string& fallback, When when = When::Now) {
-    s.kind = Kind::Choice;
-    s.choices = std::move(choices);
-    s.fallback = fallback;
-    s.when = when;
-    return s;
-}
-
-Setting Slide(Setting s, int min, int max, int step, const char* unit, const char* fallback) {
-    s.kind = Kind::Slider;
-    s.min = min;
-    s.max = max;
-    s.step = step;
-    s.unit = unit;
-    s.fallback = fallback;
-    return s;
-}
+using pmenu::rexglue::Base;
+using pmenu::rexglue::Cvar;
+using pmenu::rexglue::DeviceSwitch;
+using pmenu::rexglue::HostSetting;
+using pmenu::rexglue::OfCvar;
+using pmenu::rexglue::Pick;
+using pmenu::rexglue::Slide;
+using pmenu::rexglue::Toggle;
+using Spec = HostSetting;
 
 std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
@@ -90,18 +44,20 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
                                 "Fullscreen or a window. There is a key for it too: see Keyboard keys under Controls.",
                                 "Display", "fullscreen"),
                            "false");
-        s.apply = [set = host.set_fullscreen](const std::string& v) {
-            rex::cvar::SetFlagByName("fullscreen", v);
-            if (set) set(v == "true");
-        };
+        s.apply = host.set_fullscreen;
         all.push_back(OfCvar(std::move(s), "fullscreen"));
     }
     {
         Setting s = Pick(Base("window_size", "Window size", "The size of the window.", "Display", "resolution"),
                          {{"1280x720", ""}, {"1600x900", ""}, {"1920x1080", ""}, {"2560x1080", ""},
                           {"2560x1440", ""}, {"3440x1440", ""}, {"3840x2160", ""}},
-                         host.steam_deck ? "1280x800" : "1920x1080", When::NextStart);
+                         host.steam_deck ? "1280x800" : "1920x1080",
+                         host.set_window_size ? When::Now : When::NextStart);
         s.keep_unlisted = true;   // any size typed into the file
+        // The window (and the menu with it) should not jump through every size on the way to the wanted one.
+        s.settle = 0.6f;
+        s.apply = host.set_window_size;
+        // (The two SDK settings are read when the game starts and are not written here: see window_size.h in the library.)
         all.push_back({std::move(s), [] { return Cvar("window_width") + "x" + Cvar("window_height"); }, nullptr});
     }
     {
@@ -112,10 +68,15 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
         s.keep_unlisted = true;   // a monitor that is not plugged in now
         all.push_back(OfCvar(std::move(s), "monitor"));
     }
-    all.push_back(OfCvar(Toggle(Base("vsync", "V-Sync", "No tearing. It does not slow the game down.", "Display",
-                                     "vsync"),
-                                "true", When::NextStart),
-                         "vsync"));
+    {
+        Setting s = Toggle(Base("vsync", "V-Sync", "No tearing. It does not slow the game down.", "Display", "vsync"),
+                           "true");
+        s.apply = [](const std::string& v) {
+            rex::cvar::SetFlagByName("vsync", v);
+            dt_plume::SetVsync(v == "true");   // taken up at the next picture
+        };
+        all.push_back({std::move(s), [] { return std::string(dt_plume::Vsync() ? "true" : "false"); }, nullptr});
+    }
     {
         Setting s = Pick(Base("frame_rate", "Frame rate",
                               "Pictures drawn per second. The game's speed stays the same: a higher rate adds pictures "
@@ -212,53 +173,25 @@ std::vector<Spec> ControlsSpecs() {
     return all;
 }
 
-// The keys keep the SDK's own names and format ("Left, A"), so the value in force, the file's text and what the row
-// shows are the same words. The default is the one the setting has in this run (SetKeyboardDefaults in main.cpp).
-std::vector<Spec> KeySpecs() {
-    std::vector<Spec> all;
-    for (const KeyRow& row : KeyRows()) {
-        const rex::cvar::FlagEntry* const flag = rex::cvar::GetFlagInfo(row.setting);
-        if (flag == nullptr) continue;
-        Setting s = Base(row.setting, row.label, row.help, "", row.setting);
-        s.kind = Kind::KeyBind;
-        s.fallback = flag->default_value;
-        s.key_scope = row.scope;
-        all.push_back(OfCvar(std::move(s), row.setting));
-    }
-    return all;
-}
-
-// The two that are marked for the next start, because that is what switching them on can need: see FollowWheelSwitches.
-struct WheelSwitch {
-    const char* setting;
-    const char* cvar;
-};
-constexpr WheelSwitch kWheelSwitches[] = {
-    {"wheel_enabled", "wheel"},
-    {"wheel_force_feedback", "wheel_force_feedback"},
-};
-
 // The rows of the Steering wheel page, then the four that are set by turning or pressing (dt_menu_wheel.cpp). Those are
 // text in the SDK's own format ("auto", "2-", "1DD2:100C/1+", "a:0 b:1"), kept as it was typed until it is changed.
-std::vector<Spec> WheelSpecs() {
+std::vector<Spec> WheelSpecs(const SettingsHost& host) {
     std::vector<Spec> all;
-    all.push_back(OfCvar(Toggle(Base("wheel_enabled", "Use a steering wheel",
-                                     "Gives a wheel to player 1. Off works at once; on may need the next start, or the "
-                                     "wheel plugged in again.",
-                                     "Wheel", "enabled"),
-                                "true", When::NextStart),
-                         "wheel"));
+    all.push_back(DeviceSwitch(Toggle(Base("wheel_enabled", "Use a steering wheel",
+                                           "Gives a wheel to player 1. Switched on, it may need plugging in again.",
+                                           "Wheel", "enabled"),
+                                      "true"),
+                               "wheel", host.wheel_works));
     all.push_back(OfCvar(Slide(Base("wheel_rotation", "Wheel rotation",
                                     "Degrees the wheel turns from one end to the other. The same number as in the "
                                     "wheel's own software.",
                                     "Wheel", "rotation"),
                                90, 1440, 10, " degrees", "270"),
                          "wheel_rotation"));
-    all.push_back(OfCvar(Toggle(Base("wheel_force_feedback", "Force feedback",
-                                     "The game's forces on the wheel. Off works at once; on may need the next start.",
-                                     "Wheel", "force_feedback"),
-                                "true", When::NextStart),
-                         "wheel_force_feedback"));
+    all.push_back(DeviceSwitch(Toggle(Base("wheel_force_feedback", "Force feedback", "The game's forces on the wheel.",
+                                           "Wheel", "force_feedback"),
+                                      "true"),
+                               "wheel_force_feedback", host.wheel_forces_work));
     all.push_back(OfCvar(Slide(Base("wheel_strength", "Strength",
                                     "Every force, in percent of what the game asks for.", "Wheel",
                                     "force_feedback_strength"),
@@ -275,8 +208,8 @@ std::vector<Spec> WheelSpecs() {
                                0, 25, 1, " %", "0"),
                          "wheel_force_feedback_dead_zone"));
     all.push_back(OfCvar(Toggle(Base("wheel_light_steering", "Light steering",
-                                     "The lighter steering the game asks for while driving. Off may calm a strong wheel "
-                                     "that swings from side to side.",
+                                     "The lighter steering the game asks for while driving. Off may calm a wheel that "
+                                     "swings from side to side.",
                                      "Wheel", "force_feedback_light_steering"),
                                 "true"),
                          "wheel_force_feedback_light_steering"));
@@ -345,7 +278,9 @@ std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     return all;
 }
 
-std::vector<Spec> Specs(const SettingsHost& host) {
+}  // namespace
+
+std::vector<HostSetting> Settings(const SettingsHost& host) {
     std::vector<Spec> all;
     const auto add = [&all](std::vector<Spec> more) {
         all.insert(all.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
@@ -353,85 +288,11 @@ std::vector<Spec> Specs(const SettingsHost& host) {
     add(DisplaySpecs(host));
     add(SoundSpecs());
     add(ControlsSpecs());
-    add(KeySpecs());
-    add(WheelSpecs());
+    // (The keys' defaults are the ones they have in this run: SetKeyboardDefaults in main.cpp.)
+    add(pmenu::rexglue::KeySettings(KeyRows()));
+    add(WheelSpecs(host));
     add(DebugSpecs(host));
     return all;
 }
-
-class IniStore final : public pmenu::Store {
-public:
-    explicit IniStore(const SettingsHost& host)
-        : specs_(Specs(host)), path_(host.ini_path), replace_file_(host.replace_file) {}
-
-    // The value in force, not the file's text: the file was read when the game started, and the command line or the
-    // environment may have had the last word since.
-    bool read(const std::string& section, const std::string& key, std::string& value) override {
-        const Spec* spec = Find(section, key);
-        if (spec == nullptr) return false;
-        value = spec->now();
-        return true;
-    }
-
-    bool write(const std::vector<pmenu::Change>& changes, std::string* why) override {
-        std::string text;
-        {
-            std::ifstream in(path_, std::ios::binary);
-            std::error_code ec;
-            if (in) {
-                text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-            }
-            // A file that is there and cannot be read must not be replaced by one that holds these keys alone.
-            if (in.bad() || (!in.is_open() && std::filesystem::exists(path_, ec))) {
-                REXLOG_ERROR("daytona.ini: settings NOT saved: {} cannot be read", rex::path_to_utf8(path_));
-                if (why != nullptr) *why = "daytona.ini: the file cannot be read";
-                return false;
-            }
-        }
-        std::string said;
-        for (const pmenu::Change& c : changes) {
-            const Spec* spec = Find(c.section, c.key);
-            const std::string value = spec != nullptr && spec->to_file ? spec->to_file(c.value) : c.value;
-            dt_ini::Set(text, c.section, c.key, value);
-            said += (said.empty() ? "" : ", ") + (c.section.empty() ? std::string() : "[" + c.section + "] ") + c.key +
-                    " = " + value;
-        }
-        std::string reason;
-        if (!replace_file_ || !replace_file_(path_, text, &reason)) {
-            REXLOG_ERROR("daytona.ini: {} NOT saved to {}: {}", said, rex::path_to_utf8(path_), reason);
-            if (why != nullptr) *why = "daytona.ini: " + reason;
-            return false;
-        }
-        REXLOG_WARN("daytona.ini: {} saved to {}", said, rex::path_to_utf8(path_));
-        return true;
-    }
-
-private:
-    const Spec* Find(const std::string& section, const std::string& key) const {
-        for (const Spec& s : specs_) {
-            if (s.setting.section == section && s.setting.key == key) return &s;
-        }
-        return nullptr;
-    }
-
-    std::vector<Spec> specs_;
-    std::filesystem::path path_;
-    std::function<bool(const std::filesystem::path&, const std::string&, std::string*)> replace_file_;
-};
-
-}  // namespace
-
-void AddSettings(pmenu::Model& model, const SettingsHost& host) {
-    for (Spec& spec : Specs(host)) model.add(std::move(spec.setting));
-}
-
-void FollowWheelSwitches(const pmenu::Model& model) {
-    for (const WheelSwitch& s : kWheelSwitches) {
-        const std::string& value = model.get(s.setting);
-        if (Cvar(s.cvar) != value) rex::cvar::SetFlagByName(s.cvar, value);
-    }
-}
-
-std::unique_ptr<pmenu::Store> MakeStore(const SettingsHost& host) { return std::make_unique<IniStore>(host); }
 
 }  // namespace dt_menu

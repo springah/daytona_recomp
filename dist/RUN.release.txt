@@ -52,10 +52,10 @@ macOS AND STEAM DECK / LINUX
   - The set-up window opens on these systems too, with less in it: there are
     no file dialogs and archives are not opened. Type or paste the path of
     your package (or of a folder it was unpacked to) into its box and press
-    Install. "Check for updates" (in the set-up window and in the F4
-    settings) only says whether a newer release exists, shows its page's
-    address and opens that page in your browser; you put the new download in
-    place yourself.
+    Install. "Check for updates" (in the set-up window, and on the Updates
+    page of the F4 settings) only says whether a newer release exists, shows
+    its page's address and opens that page in your browser; you put the new
+    download in place yourself.
   - macOS: the macOS version is on hold. v1.2.7 is the last build for it;
     newer versions are Windows and Linux only. Its bundle is Daytona.app.
     The game is kept INSIDE the app, in Contents/MacOS/assets: the set-up
@@ -88,16 +88,20 @@ CONTROLS
       pause             Enter, or Esc
       menus             arrows or WASD to move, Space or Enter to choose,
                         Backspace to go back
-  Every key can be changed in the settings overlay (below).
+  Every key can be changed in the settings (below): F4 > Controls >
+  Keyboard keys, choose a row and press the new key. X or Delete leaves a
+  row without a key, and "Default keys" brings them all back. A key that
+  another row has is refused, except that Accelerate and Brake may share
+  theirs with Menu up and Menu down.
 
-  The stick's steering can be tuned in the same place (F4, the first page)
-  or under [Controller] in daytona.ini: "Stick dead zone" is the part of the
-  stick's travel around the centre that does nothing (9 % is the game's own;
-  smaller for a precise stick, larger for one that drifts); "Stick steering
-  response" is how the travel becomes steering (game = the game's own curve,
-  where half stick is a quarter of the steering; quick and direct give more
-  for a small push; gentle gives less); "Stick steering speed" is how fast
-  the steering follows the stick. All three take effect at once.
+  The stick's steering can be tuned on the Controls page as well, or under
+  [Controller] in daytona.ini: "Stick dead zone" is the part of the stick's
+  travel around the centre that does nothing (9 % is the game's own; smaller
+  for a precise stick, larger for one that drifts); "Stick response" is how
+  the travel becomes steering (Game = the game's own curve, where half stick
+  is a quarter of the steering; Quick and Direct give more for a small push;
+  Gentle gives less); "Stick speed" is how fast the steering follows the
+  stick. All three take effect at once.
 
 STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   Plug the wheel in before starting the game. A wheel that is recognised as
@@ -116,46 +120,49 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   gets its own button order; in Thrustmaster's control panel the pedals
   must be set to "Separate", not "Combined".
 
-  If the forces are too weak in a race, raise Force feedback strength (F4 >
-  Input > Steering wheel; it goes to 400 %). The game plays its forces at a
-  third to a half of full while driving, and the wheel's own software may
-  cut them again. Keep the wheel's control panel closed while you play: an
-  open one can take the wheel's forces away from the game.
+  In the game the wheel has a page of its own: F4 > Controls > Steering
+  wheel. If the forces are too weak in a race, raise Strength there (it goes
+  to 400 %). The game plays its forces at a third to a half of full while
+  driving, and the wheel's own software may cut them again. Keep the wheel's
+  control panel closed while you play: an open one can take the wheel's
+  forces away from the game.
 
-  To see what your wheel's force feedback does: F4 > Input > Steering
-  wheel, under "Force feedback (settings and tests)". Centring spring should pull the wheel back
-  to the middle for 3 seconds; Push left / Push right should turn the rim
-  that way for 1 second; Stop ends it. Each is written to the log.
+  The other force settings on that page act at once too: Centring spring
+  (the spring alone, on top of Strength; 0 = no spring, collisions keep
+  their push), Centre dead zone (percent of the wheel's travel either side
+  of the middle where the spring does not pull), Light steering (the game
+  lightens the wheel while you drive; if the wheel swings left and right by
+  itself, try it off, then a smaller centring spring or a small dead zone)
+  and Reverse collision push (for a wheel that pushes toward the wall). In
+  daytona.ini: force_feedback_strength, force_feedback_centring,
+  force_feedback_dead_zone, force_feedback_light_steering and
+  force_feedback_flip_push under [Wheel].
 
-  Above the tests are four force feedback settings, which apply at once
-  (Save to config keeps them): Force feedback strength (every force, on
-  every wheel), Centring spring strength (the spring alone, on top of the
-  strength; 0 = no spring, collisions keep their push), Centre dead zone
-  (percent of the wheel's travel either side of the middle where the spring
-  does not pull) and Light steering while driving (the game lightens the
-  wheel while you drive; if the wheel swings left and right by itself, try
-  it off, then a smaller centring strength or a small dead zone). In
-  daytona.ini: force_feedback_centring, force_feedback_dead_zone and
-  force_feedback_light_steering under [Wheel].
+  To see what your wheel's force feedback does, open "Test the forces" on
+  the same page. Centring spring should pull the wheel back to the middle
+  for 3 seconds; Push left / Push right should turn the rim that way for 1
+  second; Stop, or leaving the page, ends it. Each is written to the log.
 
-  If a pedal or a button does nothing, set it up by pressing it: F4 > Input >
-  Steering wheel, Assign beside Accelerator (or Brake, Steering, a button),
-  then press that pedal all the way down and let go (turn the wheel to the
-  right; press the button). Keep your feet off the pedals as you press
-  Assign: a pedal that was already held down and does not come back is not
-  assigned. B or Esc cancels; after 8 seconds it gives up by
-  itself. The bars below show what the game reads, so you can see a pedal
-  work. Pedals that share one axis ("Combined") cannot be read on auto, and
-  the page says so: set them to "Separate", or Assign each pedal. Pedals on
-  a USB cable of their own are found the same way. Save to
-  config keeps it in daytona.ini.
+  If a pedal or a button does nothing, set it up by pressing it: "Pedals and
+  buttons" on the same page. Choose Accelerator (or Brake, Steering), then
+  press that pedal all the way down and let go (turn the wheel to the
+  right). Keep your feet off the pedals as you choose the row: a pedal that
+  was already held down and does not come back is not taken. B or Esc
+  cancels; after 8 seconds it gives up by itself. The line under each row
+  shows what the game reads, so you can see a pedal work. "Wheel buttons"
+  there has the buttons, set the same way (Esc cancels; the wheel's own B is
+  an answer like any other). X or Delete puts an axis back to auto and
+  leaves a button row without a button. Pedals that share one axis
+  ("Combined") cannot be read on auto, and the page says so: set them to
+  "Separate", or set each pedal. Pedals on a USB cable of their own are
+  found the same way.
 
   It has been driven on a Thrustmaster T300RS and a Logitech G923 by their
   owners, and a Moza R5 owner has reported too; never here, so tell me how
   it goes. The most
   useful report: switch on "Wheel log" on the Debug page of the F4
   settings, turn the wheel, press each pedal and
-  button once, press the three force feedback test buttons, drive into a
+  button once, play the three forces of "Test the forces", drive into a
   wall, quit, and attach the newest file from logs/. Say which wheel it
   is, and what you felt: whether the wheel centres itself (in the race
   and with the test spring), which way each test push turned the rim,
@@ -181,8 +188,9 @@ YOUR OWN MUSIC
   own songs are, with as many channels (a mono .adx for a stereo song is
   refused; a mono .wav is converted to stereo). The log says what replaced
   what, and why a file was not used. Your game files are never changed.
-  custom_music = false under [Audio] in daytona.ini (or "Your own music" in
-  the F4 settings, from the next start) plays the game's own music.
+  custom_music = false under [Audio] in daytona.ini (or "Your own music" on
+  the Sound page of the F4 settings, from the next start) plays the game's
+  own music.
 
   Own the Dreamcast or Saturn version? Its music can be taken from an image
   of your disc (.chd, .cue + .bin, or .gdi). In a terminal, in the folder of
@@ -203,34 +211,49 @@ YOUR OWN MUSIC
   network share that stalls can hold the import up.
 
 SETTINGS AND LOGS
-  Press F4 (or Start+Select together on a pad) for the in-game settings
-  overlay: rebind controls, change display settings, and "Save to config"
-  writes daytona.ini for you and says "Saved", or "NOT saved" and why, under
-  its buttons (a switch given for one start, such as --update, is not
-  written). "Reset all to defaults" gives the settings of a new install. A
-  line of daytona.ini that the game cannot read is named in the log, and the
-  line of keys at the start says how many there are. The overlay also has a
-  "Quit game" button; on a pad, hold Start+Select for 3 seconds to quit.
-  In a race, opening the settings (or the achievements list, F7) pauses the
-  game, and the game's own pause menu is there when you close them; Resume
-  carries on. Elsewhere the game runs on behind them. menu_pauses_game =
-  true under [Display] (or "Pause the game behind this menu" in the
-  overlay) holds the game still wherever it is while one of them is open:
-  no game time passes, the sound stops where it was and carries on from
-  there, and nothing you press reaches the game.
+  Press F4, or Start+Back (Start+Select) together or both stick clicks
+  together on a pad, for the settings; the same closes them. On the left is
+  a list: Display, Sound, Controls, Achievements, Updates, Debug and Quit; a
+  few rows for each are on the right. D-pad or stick moves, A chooses, B
+  goes back, LB / RB change the page; the arrow keys, Enter and Esc or the
+  mouse do as well.
 
-  Text too small? "Settings text size" in the overlay (Normal, Large, Larger;
+  A change acts at once, or at the next start where the row has a star. It
+  is written to daytona.ini when the menu closes, and only what you changed;
+  "Undo changes" puts back what the menu opened with. If the file cannot be
+  written, a notice says why as the menu closes (when you quit with the menu
+  open, only the log does). "Reset all settings" on the Debug page asks
+  first, then gives the settings of a new install. A line of daytona.ini
+  that the game cannot read is named in the log, and the line of keys at the
+  start says how many there are.
+
+  Quit is at the bottom of the list and asks first; on a pad, Start+Back
+  held for 3 seconds quits from anywhere.
+
+  The game runs on behind the menu, and nothing you press reaches it until
+  the menu is closed (only the lever of an H-pattern shifter keeps its
+  place). In a race it goes to its own pause menu, which is
+  there when you close the settings; Resume carries on.
+
+  Text too small? "Menu text size" on the Debug page (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once.
 
   F11 switches between fullscreen and a window, and the game starts the same
-  way next time. F7 shows the achievements. For ten seconds after the start
-  a line at the top of the picture names these keys; startup_hint = false
-  under [Display] turns it off.
+  way next time. F7 opens the menu on the achievements. For ten seconds
+  after the start a line at the top of the picture names these keys;
+  startup_hint = false under [Display] turns it off.
+
+  This menu is new. So far only scripted runs have tried it: on Windows, and
+  on Linux in WSL on software Vulkan only, never on a Steam Deck or on real
+  graphics hardware there. Not by hand, not with a real wheel.
+  settings_menu = old under [Display] in daytona.ini brings back the
+  settings screen of the versions up to 1.2.16, for this one release: there
+  "Save to config" writes the file.
 
   Or edit daytona.ini next to the executable by hand, then restart - the file
-  is read at startup, not live. It covers window size, fullscreen, monitor,
-  vsync, letterbox and safe area under [Display]; filtering and upscaler under
-  [Graphics]; and log level under [Diagnostics]. internal_resolution_scale
+  is read at startup, not live. It covers window size, fullscreen, monitor
+  and vsync under [Display]; filtering under [Graphics]; and log level under
+  [Diagnostics]. internal_resolution_scale
   under [Graphics] draws the game above 720p: 2 is 2560x1440, 3 is
   3840x2160, and "window" draws it at the window's own size, pixel for
   pixel, following the window when it is resized or goes fullscreen (F11).
@@ -285,12 +308,11 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   starts the new version; Play starts the one you have. Only full releases
   are offered: never a pre-release, a draft, or a version with a suffix such
   as -rc1.
-  While playing: press F4 (or Start+Select on a pad) and "Check for updates"
-  in the small window at the top right (on a pad, LB / RB come round to it).
-  It asks GitHub once, the game keeps running, and the answer shows below the
-  button. When a newer release exists, "Quit and update" asks first (Cancel,
-  or B on a pad, takes it back), then ends the game and starts it again on
-  the Updates page above, which installs it with the game not running.
+  While playing: F4 > Updates > "Check now". It asks GitHub once, the game
+  keeps running, and the answer shows on the page. When a newer release
+  exists, "Quit and update" asks first (B takes it back), then ends the game
+  and starts it again on the set-up window's Updates page above, which
+  installs it with the game not running.
   Nothing is asked of the network unless you press one of these buttons or
   start with --update.
 
@@ -305,16 +327,18 @@ STATUS - THIS IS A BETA
     mode show them).
   * Leaderboards says you must connect to Xbox LIVE. There is no Xbox LIVE;
     the game handles being offline on its own and this is what it does.
-  * Achievements opens a list of the game's achievements, read from your own
-    game files, with the ones you have unlocked marked. D-pad or stick
-    scrolls; B, A, Start or Esc closes it. F7 opens the same list anywhere.
+  * Achievements opens the settings menu on a list of the game's
+    achievements, read from your own game files, with the ones you have
+    unlocked marked. D-pad or stick scrolls; B goes back, and once more
+    closes it. F7 opens and closes the same list anywhere.
     An unlock shows a notice at the bottom right and is kept in an
     achievements folder beside your saves. Earning them in play has had
     little testing: tell me if one does not arrive.
-  * Steam Deck: every release is run on an OLED Deck through Steam in Gaming
-    Mode before it goes out (a scripted race: pacing, sound, processor time)
-    and played by hand; tracks and modes beyond that have had less testing
-    on that hardware.
+  * Steam Deck: releases up to v1.2.16 were run on an OLED Deck through
+    Steam in Gaming Mode before they went out (a scripted race: pacing,
+    sound, processor time) and played by hand; tracks and modes beyond that
+    have had less testing on that hardware. The new settings menu has not
+    been run on a Deck yet.
   Worth reporting, with as much detail as you can: anything that freezes or
   stops updating while the window stays open; anything that looks wrong on
   screen (missing geometry, wrong colours, flicker, HUD over the wrong thing);

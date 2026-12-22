@@ -62,10 +62,25 @@ What each item does, and what was and was not tested, is in
 
 ## Settings
 
-Press **F4** in the game (or Start+Select on a pad), or edit `daytona.ini`
-beside the executable; each key has a comment there. **F11** is fullscreen and
-**F7** lists the achievements. The **Debug** page of the F4 settings is for bug
-reports.
+Press **F4** in the game, or Start+Back (Start+Select on a Steam Deck) or both
+stick clicks on a pad. On the left are Display, Sound, Controls, Achievements,
+Updates, Debug and Quit. A change acts at once, or at the next start where the
+row has a star, and is saved when the menu closes; "Undo changes" puts back what
+you opened it with. The game runs on behind the menu and gets no input meanwhile
+(but the lever of an H-pattern shifter keeps its place); a race goes to its own
+pause screen.
+
+**F11** is fullscreen and **F7** opens the menu on the achievements. The
+**Debug** page is for bug reports. The settings are kept in `daytona.ini`,
+beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
+for most of them. The keyboard keys, Mute and Key steering ramp get a line there
+once you change them.
+
+This menu is new in the next release. So far it has only been tried by scripted
+runs: on Windows, and on Linux in WSL on software Vulkan only, never on a Steam
+Deck or on real graphics hardware there. Not by hand, not with a real wheel.
+`settings_menu = old` under `[Display]` brings back the one of v1.2.16, for one
+release.
 
 ## Build
 

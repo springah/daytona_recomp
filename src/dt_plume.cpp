@@ -1151,6 +1151,8 @@ void FrameTargetSize(uint32_t* width, uint32_t* height) {
 // gets ahead of it, which would slow this fixed-step game on a display below
 // 60 Hz, and that has not been measured on a Mac. DT_PLUME_PRESENT=fifo asks
 // for FIFO anywhere, to measure it.
+//
+// The setting may change while the game runs: see FollowVsyncSetting.
 static std::atomic<bool> g_vsync_request{true};
 
 void SetVsync(bool on) {
@@ -1158,12 +1160,22 @@ void SetVsync(bool on) {
 }
 
 static bool TearFreePresent() {
-    static const bool on = [] {
-        bool want = g_vsync_request.load();
-        if (const char* v = std::getenv("DT_PLUME_VSYNC")) want = std::atoi(v) != 0;
-        return want;
+    static const int forced = [] {
+        const char* v = std::getenv("DT_PLUME_VSYNC");
+        return v == nullptr ? -1 : std::atoi(v) != 0 ? 1 : 0;
     }();
-    return on;
+    return forced >= 0 ? forced != 0 : g_vsync_request.load(std::memory_order_relaxed);
+}
+
+bool Vsync() { return TearFreePresent(); }
+
+// The swapchain's size, for the settings screen (RebuildSwapchainTargets).
+static std::atomic<uint32_t> g_window_w_shown{0};
+static std::atomic<uint32_t> g_window_h_shown{0};
+
+void WindowPixels(uint32_t* width, uint32_t* height) {
+    if (width != nullptr) *width = g_window_w_shown.load();
+    if (height != nullptr) *height = g_window_h_shown.load();
 }
 
 static bool OnD3D12() {
@@ -2701,6 +2713,8 @@ std::unique_ptr<plume::RenderDescriptorSet> g_imgui_smp_nearest;
 rex::ui::ImGuiDrawer* g_imgui_drawer = nullptr;
 // App hook run on the render thread before each Draw; see SetOverlayPreDraw.
 std::function<void()> g_imgui_predraw;
+// App hook run outside the overlay pass; see SetOverlayPrepare.
+std::function<void()> g_imgui_prepare;
 // How many times the pre-draw hook has run in a present (PreDrawCount).
 std::atomic<uint64_t> g_predraw_count{0};
 // True once the first overlay texture (the font atlas) uploaded -- gates the
@@ -2736,6 +2750,8 @@ bool g_window_borrowed = false;
 bool g_window_tried = false;
 // The "not available yet" line is worth saying once, not once per retry.
 bool g_swapchain_warned = false;
+// Whether g_swapchain presents tear-free ([Display] vsync as it was taken up).
+bool g_swapchain_tear_free = true;
 
 // Frame state. `g_frame_buffers` holds every per-draw upload alive until the
 // frame's fence signals -- a vertex buffer freed while the GPU is still reading
@@ -3902,6 +3918,8 @@ void RebuildSwapchainTargets() {
     if (g_swapchain == nullptr) return;
     // For aspect_ratio = auto, which follows the window while the game runs.
     dt_aspect::SetWindowSize(g_swapchain->getWidth(), g_swapchain->getHeight());
+    g_window_w_shown.store(g_swapchain->getWidth());
+    g_window_h_shown.store(g_swapchain->getHeight());
     const uint32_t n = g_swapchain->getTextureCount();
     g_blit_fbs.reserve(n);
     for (uint32_t i = 0; i < n; ++i) {
@@ -4200,6 +4218,12 @@ void FlushOverlayUploads() {
                           g_imgui_pending.end());
 }
 
+// The app's own hook at the same place (SetOverlayPrepare). Not before the font
+// atlas is up: the first texture that is made marks it as done.
+void PrepareOverlay() {
+    if (g_imgui_prepare && g_imgui_font_warmed) g_imgui_prepare();
+}
+
 // The display gamma ramp. D3DDevice_SetGammaRamp (sub_8221F6C8) runs the ramp
 // it is given through GammaRampCorrected (sub_822365A0) -- for each entry, the
 // display's curve from VdGetCurrentDisplayGamma (the SDK answers 2, TV /
@@ -4336,6 +4360,8 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
         tex->staging_row_pixels = padded / 4;
         if (g_imgui_cmd != nullptr) {
             // The overlay pass is recording: no upload here (g_imgui_pending).
+            REXLOG_DEBUG("plume: overlay texture {}x{} made inside the overlay pass; filled at the next frame",
+                         width, height);
             std::lock_guard<std::mutex> lock(g_imgui_pending_mutex);
             g_imgui_pending.push_back(tex.get());
             return tex;
@@ -4504,6 +4530,8 @@ bool TrySwapchain(const char* reason) {
     // The fourth argument is plume's "present wait". Nothing here ever calls
     // wait(); on D3D12 its one other effect is that a vsync-enabled present uses
     // sync interval 0, which is the tear-free, no-wait present SetVsync wants.
+    // (With vsync off it changes nothing there, and it is fixed for the life of
+    // the swapchain: so it is always on, for a vsync switched on later.)
     // On Vulkan "present wait" is a different thing (an extension, and plume
     // asserts it is there), so it stays off; tear-free is the mailbox present
     // mode instead, which wants a third image: one on screen, one waiting, one
@@ -4511,7 +4539,7 @@ bool TrySwapchain(const char* reason) {
     const bool tear_free = TearFreePresent();
     const bool d3d12 = OnD3D12();
     plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, (tear_free && !d3d12) ? 3 : 2,
-                                  tear_free && d3d12, 2);
+                                  d3d12, 2);
     sc.preferMailbox = tear_free && !d3d12 && !FifoAsked();
     auto chain = g_queue->createSwapChain(sc);
     // Before the first resize(), so a Vulkan swapchain is made in the wanted
@@ -4551,6 +4579,7 @@ bool TrySwapchain(const char* reason) {
     }
 
     g_swapchain = std::move(chain);
+    g_swapchain_tear_free = tear_free;
     // Vulkan's acquire is only valid with a semaphore to signal, and the
     // present must wait on the submit that wrote the backbuffer. D3D12 gets by
     // with neither -- passing nullptr worked there and left the Deck's guest
@@ -4621,8 +4650,34 @@ void DtSyncLayerDrawableSize() {
 }
 #endif
 
+// V-Sync changed on the settings screen: taken up here, between two pictures
+// (nothing is acquired, and the overlay's pass is over). False when there is no
+// swapchain to present to for now.
+//
+// On D3D12 it is a flag of each present, so nothing is made again. On Vulkan
+// the present mode and the number of images belong to the swapchain (see
+// TrySwapchain), so that is made again, on a new surface: a window takes only
+// one at a time. Should that fail, the guest's Swap hook goes on trying
+// (RetrySwapchain).
+bool FollowVsyncSetting() {
+    const bool tear_free = TearFreePresent();
+    if (tear_free == g_swapchain_tear_free) return true;
+    if (OnD3D12()) {
+        g_swapchain->setVsyncEnabled(tear_free);
+        g_swapchain_tear_free = tear_free;
+        REXLOG_WARN("plume: V-Sync changed -- {}", tear_free ? "tear-free present (vsync on, no wait)"
+                                                             : "present may tear (vsync off)");
+        return true;
+    }
+    WaitFence(g_fence, g_fence_pending);
+    WaitFence(g_fence_alt, g_fence_alt_pending);
+    g_blit_fbs.clear();
+    g_swapchain.reset();
+    return TrySwapchain("V-Sync changed");
+}
+
 bool EnsureSwapchainSized() {
-    if (g_swapchain == nullptr) return false;
+    if (g_swapchain == nullptr || !FollowVsyncSetting()) return false;
     if (!g_swapchain->needsResize()) {
 #ifdef __APPLE__
         DtSyncLayerDrawableSize();
@@ -6993,7 +7048,9 @@ void EndFrame(bool present) {
         rex::ui::AppUIDrawContext warm(kBaseFrameW, kBaseFrameH);
         g_imgui_drawer->Draw(warm);
     }
-    // Textures a dialog asked for during the last overlay pass (icons).
+    // Textures the app has for the overlay, and those a dialog asked for during
+    // the last overlay pass (icons).
+    PrepareOverlay();
     FlushOverlayUploads();
     // The display gamma ramp, if the game's device holds a new one (before the
     // acquire below, outside the overlay pass).
@@ -7511,7 +7568,10 @@ bool PresentTargetImpl(bool frozen) {
     PrepareGammaRamp();
     // Textures the overlay asked for in its last pass (icons): EndFrame flushes
     // them at a guest frame, and a held game has none.
-    if (frozen) FlushOverlayUploads();
+    if (frozen) {
+        PrepareOverlay();
+        FlushOverlayUploads();
+    }
     uint32_t swap_index = 0;
     if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return false;
     plume::RenderTexture* backbuffer = g_swapchain->getTexture(swap_index);
@@ -9086,6 +9146,18 @@ void SetOverlayPreDraw(std::function<void()> fn) {
     g_imgui_predraw = std::move(fn);
 }
 
+bool TryBetweenDraws(const std::function<void()>& fn) {
+    std::unique_lock<std::mutex> lock(g_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) return false;
+    fn();
+    return true;
+}
+
+void SetOverlayPrepare(std::function<void()> fn) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_imgui_prepare = std::move(fn);
+}
+
 void Shutdown() {
     std::lock_guard<std::mutex> lock(g_mutex);
     // Reached only when a launch fails: a normal close leaves through the SDK's
@@ -9145,6 +9217,7 @@ void Shutdown() {
     // the SDK's object and merely dropped.
     g_imgui_drawer = nullptr;
     g_imgui_predraw = nullptr;
+    g_imgui_prepare = nullptr;
     g_imgui_pipeline.reset();
     g_imgui_layout.reset();
     g_imgui_vs_shader.reset();

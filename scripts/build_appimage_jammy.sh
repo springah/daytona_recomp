@@ -33,12 +33,20 @@
 #   TEST=1                test runs afterwards; game data from GAME_DATA
 #                         (default ~/dt1112/daytona_recomp/extracted), TEST_SECONDS (default 120)
 #   JOBS=<n>              build jobs (default 10)
+#   PORTS_MENU=<repo>     the ports_menu library's git repository, for a ref that does not carry it as
+#                         a submodule (default: the folder ports_menu beside SRC). Its commit
+#                         PORTS_MENU_REF=<commit> (required then) is put into thirdparty/ports_menu.
+#   USERLAND=<folder>     an Ubuntu 22.04 userland that is already set up, used read-only (default:
+#                         J/root, set up when missing), for a second J beside the release one
+#   NAME_TAG=<text>       a test file: "-<text>" goes into the finished file's name in J/out
 #   J=<folder>            the one folder (default ~/dt-jammy)
 set -euo pipefail
 
 J="${J:-$HOME/dt-jammy}"
 SRC="${SRC:-/mnt/d/projects/daytona_recomp}"
 GAME_DATA="${GAME_DATA:-$HOME/dt1112/daytona_recomp/extracted}"
+PORTS_MENU="${PORTS_MENU:-$(dirname "$SRC")/ports_menu}"
+root="${USERLAND:-$J/root}"
 MAX_GLIBC=2.35
 clone="$J/src/daytona_recomp"
 say() { printf '\n== %s\n' "$*"; }
@@ -49,7 +57,7 @@ retry() { local i; for i in 1 2 3 4 5; do "$@" && return 0; echo "   (try $i fai
 enter() {
   mkdir -p "$J/src" "$J/work"
   local args=(
-    --bind "$J/root" /
+    "$([ -n "${USERLAND:-}" ] && echo --ro-bind || echo --bind)" "$root" /
     --dev /dev --proc /proc --tmpfs /tmp
     --unshare-user --uid 0 --gid 0 --unshare-pid --die-with-parent
     --ro-bind "$(readlink -f /etc/resolv.conf)" /etc/resolv.conf
@@ -73,10 +81,13 @@ if [ "${1:-}" = enter ]; then shift; enter "$@"; exit $?; fi
 ref="${1:?usage: build_appimage_jammy.sh <git ref> <version>   |   build_appimage_jammy.sh enter [command]}"
 version="${2:?usage: build_appimage_jammy.sh <git ref> <version>}"
 command -v bwrap >/dev/null || die "bwrap is needed (package bubblewrap)"
-mkdir -p "$J/dl" "$J/root" "$J/work/tools" "$J/out"
+mkdir -p "$J/dl" "$root" "$J/work/tools" "$J/out"
 
 # --- 1. the userland --------------------------------------------------------
-say "1. Ubuntu 22.04 userland in $J/root"
+say "1. Ubuntu 22.04 userland in $root"
+if [ -n "${USERLAND:-}" ]; then
+  [ -x "$root/usr/bin/clang++-20" ] || die "$root is not a finished userland (run the script once without USERLAND)"
+else
 if [ ! -x "$J/root/bin/bash" ]; then
   B=https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release
   T=ubuntu-base-22.04.5-base-amd64.tar.gz
@@ -111,6 +122,7 @@ if [ ! -x "$J/root/usr/bin/clang++-20" ] || [ -n "${REFRESH_USERLAND:-}" ]; then
     mesa-vulkan-drivers vulkan-tools libvulkan1"
   enter "dpkg --audit"
 fi
+fi
 enter "clang++-20 --version | head -1; cmake --version | head -1; ldd --version | head -1" | sed 's/^/   /'
 
 # --- 2. the clone -----------------------------------------------------------
@@ -141,6 +153,13 @@ init_subs() {
 init_subs "$clone" "$SRC"
 off="$("${G[@]}" -C "$clone" submodule status --recursive | grep -vc '^ ' || true)"
 [ "$off" = 0 ] || die "$off submodules are not at the recorded commit"
+# The menu library, while the ref does not record it as a submodule.
+if grep -q DAYTONA_PORTS_MENU_DIR "$clone/CMakeLists.txt" && [ ! -f "$clone/thirdparty/ports_menu/CMakeLists.txt" ]; then
+  [ -n "${PORTS_MENU_REF:-}" ] || die "$ref needs the ports_menu library: set PORTS_MENU_REF=<commit> (of $PORTS_MENU)"
+  mkdir -p "$clone/thirdparty/ports_menu"
+  "${G[@]}" -C "$PORTS_MENU" archive "$PORTS_MENU_REF" | tar -x -C "$clone/thirdparty/ports_menu"
+  echo "   ports_menu at $("${G[@]}" -C "$PORTS_MENU" rev-parse --short "$PORTS_MENU_REF^{commit}")"
+fi
 if [ -n "${LOCAL_CHANGES:-}" ]; then
   mapfile -t subs < <("${G[@]}" -C "$clone" submodule foreach --quiet --recursive 'echo "$displaypath"')
   for p in . "${subs[@]}"; do
@@ -184,7 +203,9 @@ cp -u "${RUNTIME_FILE:-$HOME/dt120/runtime-x86_64}" "$J/work/tools/runtime-x86_6
 enter "cd /src/daytona_recomp && APPIMAGETOOL=/work/tools/appimagetool-x86_64.AppImage \
   RUNTIME_FILE=/work/tools/runtime-x86_64 bash scripts/stage_appimage.sh $version"
 name="Daytona-USA-Deck-v$version-x86_64.AppImage"
-cp "$clone/out/release/$name" "$clone/out/release/$name.sha256" "$J/out/"
+final="Daytona-USA-Deck-v$version${NAME_TAG:+-$NAME_TAG}-x86_64.AppImage"
+cp "$clone/out/release/$name" "$J/out/$final"
+( cd "$J/out" && sha256sum "$final" > "$final.sha256" )
 
 # --- 5. what the file asks of the system ------------------------------------
 say "5. check every ELF in the AppImage (glibc <= $MAX_GLIBC, no libstdc++)"
@@ -230,11 +251,11 @@ if [ -n "${TEST:-}" ]; then
   say "6b. test run on this system ($(ldd --version | head -1))"
   rm -rf "$J/work/test-host"
   env APPIMAGE_EXTRACT_AND_RUN=1 DT_AUTOPILOT=1 DT_QUIT_AFTER="$secs" timeout -k 10 $((secs + 90)) \
-    "$J/out/$name" --game_data_root="$GAME_DATA" --data_root="$J/work/test-host" > /dev/null 2>&1 &&
+    "$J/out/$final" --game_data_root="$GAME_DATA" --data_root="$J/work/test-host" > /dev/null 2>&1 &&
     echo "   exit code 0" || echo "   exit code $?"
   verdict "$J/work/test-host" || true
 fi
 
 say "done"
-ls -l "$J/out/$name" | awk '{print "   " $5 " bytes  " $9}'
-sed 's/^/   sha256 /' "$J/out/$name.sha256"
+ls -l "$J/out/$final" | awk '{print "   " $5 " bytes  " $9}'
+sed 's/^/   sha256 /' "$J/out/$final.sha256"

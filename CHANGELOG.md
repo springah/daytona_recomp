@@ -8,14 +8,19 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-- **A new settings menu behind F4, Start+Back or both stick clicks, in progress.** A list on the left (Display,
-  Sound, Controls, Achievements, Updates, Debug, Quit) and a few rows a page. A change applies at once and is written
-  to `daytona.ini` when the menu closes, only the changed keys; "Undo changes" puts back what the menu opened with,
-  and a row with a star takes effect at the next start. The game runs on behind it (a race goes to its own pause
-  screen, as before) and gets no input from pads, keyboard, mouse or wheel while it is open.
-  `[Display] settings_menu = old` brings back the old settings, unchanged. The menu's key is F4 only (`bind_settings`
-  counts for the old settings alone), and Return+Tab on the keyboard no longer stands for Start+Back there. The menu
-  is the `ports_menu` library, shared with other ports. Test switch: `DT_MENU_SCRIPT` (see BUILDING.md). Its pages:
+- **A new settings menu behind F4, Start+Back or both stick clicks.** A list on the left (Display, Sound, Controls,
+  Achievements, Updates, Debug, Quit) and a few rows a page, for a pad, the keyboard or the mouse. A change applies at
+  once, or at the next start where the row has a star (Monitor, Your own music, Texture filtering, Console colours, Key
+  hints at start), and is written to `daytona.ini` when the menu closes, only the changed keys; "Undo changes" puts back
+  what the menu opened with. The game runs on behind it (a race goes to its own pause screen, as before) and gets no
+  input from pads, keyboard, mouse or wheel while it is open, except that the lever of an H-pattern shifter keeps its
+  place. If the changes cannot be written the menu says why when it closes; when the game is quit with the menu open,
+  only the log does.
+  `[Display] settings_menu = old` brings back the settings screen of v1.2.16, for this one release. The menu's key is
+  F4 only (`bind_settings` counts for the old settings alone), and Return+Tab on the keyboard no longer stands for
+  Start+Back there. "Achievement unlocked" is a notice of this menu, in the same place, with its icon. Its pages:
+  - **Display**: "Window size" and "V-Sync" now work at once too. The window is resized when a size has stood for a
+    moment (in fullscreen, when the game leaves it); V-Sync changes between two frames.
   - **Controls > Keyboard keys**: the twenty keys, named for what they do in the game ("Accelerate", "Camera 1"), and
     "Default keys". A press takes effect at once; X or Delete leaves a row without a key. A key that another row has
     is refused, except that Accelerate and Brake may share theirs with Menu up and Menu down. The seven keys the game
@@ -31,12 +36,33 @@ per-platform build and packaging notes.
   - **Achievements**: the list, without the icons. F7 opens the menu on it and closes it again, and so does the
     game's own Achievements entry.
   - **Updates**: "Check now" asks GitHub for the newest release. A newer one can be installed from there on Windows
-    ("Quit and update", which asks first); on Linux the page has its address and opens it.
-- **An option to hold the game still while the F4 settings or the F7 achievements list is open, anywhere:
-  `[Display] menu_pauses_game`, off by default.** Off (the default), nothing changes from v1.2.16: only a
+    ("Quit and update", which asks first); on Linux the page has its address and opens it, but in a Steam Deck's Gaming
+    Mode it only has the address.
+
+  For builders: the menu is the `ports_menu` library, shared with other ports, and its second part for games on this
+  SDK (BUILDING.md; Linux AppImage: `PORTS_MENU_REF`, PORTS.md). Test switch: `DT_MENU_SCRIPT`.
+
+  Checked by scripted, unattended runs on Windows: every page and what it writes, the input kept from the game, the
+  keys, F7 and the game's own Achievements entry, the unlock notice, Updates against a stand-in for GitHub, the wheel
+  pages with joysticks that are not there, Window size and V-Sync on the running game, a race's pacing, and
+  `settings_menu = old`. On Linux it was built and run by script in WSL, on software Vulkan only.
+  **Not checked:** by hand; with a real pad or a real wheel, shifter or force feedback; on Linux with real graphics
+  hardware; on a Steam Deck at all; "Quit and update" to its end from this menu.
+- **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated
+  renderer looked at: `letterbox`, `safe_area_x`, `safe_area_y`, `upscaler`, `cas_sharpness`, `fsr_quality`, `dither`
+  and `debug_overlay`. A file that has them keeps them, and they are read as before. Checked by script on Windows and
+  in WSL.
+- **`daytona.ini` is no longer cut short when it cannot be read to its end.** F11, "Save to config" and the set-up
+  window's "Play from where it is" read the file and put it back whole. A read that failed part of the way was taken
+  for the whole file, and the rest was lost. Now nothing is written and the log says why. Checked by script on Windows
+  for F11 and "Save to config" (the end of the file locked: before, 7757 bytes became 4098; now it stays as it was); the
+  set-up window's by reading only.
+- **An option to hold the game still while the old F4 settings or the old F7 achievements list is open, anywhere:
+  `[Display] menu_pauses_game`, off by default.** Only with `settings_menu = old`: the new menu never holds the game,
+  and a new `daytona.ini` does not have the line. Off (the default), nothing changes from v1.2.16: only a
   race pauses (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the attract
   demo, replays and results run on behind the menu, and the keyboard still reaches the game. Turned on,
-  with `menu_pauses_game = true` or the F4 settings' row "Pause the game behind this menu" (it takes
+  with `menu_pauses_game = true` or the old F4 settings' row "Pause the game behind this menu" (it takes
   effect at once), the game's frame thread waits at the start of its frame function (between two frames; the port holds no
   host lock there, and what the game's own code holds at that point was not read, only observed: no
   thread waited on it in any test) and presents the last picture again with the menu over it at the
@@ -90,8 +116,8 @@ per-platform build and packaging notes.
   SDL device (muted with `--audio_mute`) through eight holds in two runs. Resized,
   minimised, restored, fullscreen and back to a window (F11 by `DT_FULLSCREEN_SCRIPT`) while held: the
   picture and the menu followed. Quit while held, by `DT_QUIT_AFTER` and by Start+Back held 3 s: exit code 0, 0.2 s after
-  the request. With `menu_pauses_game = false` (the default; a new install's `daytona.ini` has it, and the
-  F4 row shows it unticked): no hold, the race notice as before, keys reach the game under F4 as before.
+  the request. With `menu_pauses_game = false` (the default; the old
+  F4 settings' row shows it unticked): no hold, the race notice as before, keys reach the game under F4 as before.
   The "timing over 300 frames" line leaves the time held out. With `refresh_rate =
   display` (100 Hz) an 8 s hold in a race: the first pictures after it were at most 1.67 vblanks apart and
   no step was caught up. Linux (WSL, software Vulkan, the AppImage built by `build_release.sh` with these

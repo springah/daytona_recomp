@@ -129,6 +129,14 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
   ref, submodules cloned from the checkout's own submodule folders (no
   network), `generated/` copied in. `LOCAL_CHANGES=1` also carries the
   checkout's uncommitted changes (for a test, not a release).
+- The settings menu's library, `ports_menu`, is not a submodule yet: name its
+  commit with `PORTS_MENU_REF=<commit>` (of the repository in `PORTS_MENU`, by
+  default the folder `ports_menu` beside the checkout) and the script puts it
+  into `thirdparty/ports_menu` of the clone. Once the ref records it as a
+  submodule, neither variable is needed.
+- A test build beside the release one: `J=<another folder>
+  USERLAND=~/dt-jammy/root NAME_TAG=<text>` uses the finished userland
+  read-only and puts the text into the file's name.
 - Configure: the `linux-amd64-release` preset with `clang-20`,
   `-DREXGLUE_BUILD_TESTS=OFF`, `-stdlib=libc++` added to `CMAKE_CXX_FLAGS` and
   both linker flag sets. No CMake file knows about it; the normal builds are

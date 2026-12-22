@@ -139,7 +139,12 @@ cmake --build out/build/win-amd64-release --target daytona
 The in-game settings menu is the `ports_menu` library, a source folder of its own
 that is expected in `thirdparty/ports_menu`; with it elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. It uses the Dear ImGui the
-SDK builds.
+SDK builds. Its second part, `ports_menu_rexglue` (folder `rexglue/`), has what any
+game on this SDK needs around the menu; `src/dt_menu*` has this game's settings,
+pages and words. The library is not a submodule yet, so a clone does not bring
+it: on Linux and macOS the same `-D` works for a build by hand, and
+`scripts/build_appimage_jammy.sh` takes its commit in `PORTS_MENU_REF`
+([PORTS.md](PORTS.md)).
 
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
@@ -203,16 +208,22 @@ presses, at those seconds and for 150 ms or the given number of milliseconds, a
 key (the names the `keybind_*` settings use), pad buttons (`Up Down Left Right
 Start Back L3 R3 LB RB A B X Y`, joined with `+`), or the left mouse button at a
 point of the window. Only the menu gets them, never the game, and nothing is sent
-to any window; the log says what each did and where the cursor went (`menu:` and
+to any window; a row that would open a browser or a folder only says so in the log
+of such a run. The log says what each press did and where the cursor went (`menu:` and
 `menu script:` lines). `REX_PAD_SCRIPT` and `MNK_KEY_SCRIPT` press what the menu
 and the game both read (add `DT_FREEZE_LOG=1` to log what reached the game),
-`DT_KEY_TEST="40:F4"` taps a key the way the window delivers it, and
+`DT_KEY_TEST="40:F4 50:F7:2000"` taps a key the way the window delivers it (or
+holds it for those milliseconds, with the keyboard's repeats), and
 `DT_OVERLAY_OPEN=1` opens the menu at the start. The seconds count from about the
 game's first picture. A key row that waits takes a `DT_MENU_SCRIPT` or a
 `DT_KEY_TEST` key, not a `MNK_KEY_SCRIPT` one. `DT_ACH_KEY_SCRIPT="60 74"` presses
 the achievements key and `DT_ACH_TOAST_TEST=60` shows the unlock notice; for the
 Updates page `RECOMP_UPDATE_TEST_URL=http://127.0.0.1:<port>` stands in for GitHub
 (`src/update/self_update.h`).
+
+`PMENU_TEST_SLOW_DRAW=<ms>` makes every picture take that much longer, as a slow
+graphics card does: the menu has to appear with 100, and with 600 it closes itself
+after a second or two and gives the game its input back.
 
 For the Steering wheel pages the SDK has joysticks that are not there
 (`rex/input/sdl/sdl_fake_joysticks.h`), on the same clock:

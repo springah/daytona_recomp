@@ -18,13 +18,14 @@ class InputSystem;
 
 namespace dt_menu {
 
-struct WheelPagesHost {
-    std::function<rex::input::InputSystem*()> input;   // null once the game shuts down
-    // While true a press on the wheel is the answer to a waiting row and nothing else: its B must not cancel the row.
-    std::function<void(bool)> buttons_are_answers;
-};
+using InputSource = std::function<rex::input::InputSystem*()>;   // null once the game shuts down
 
 // The page Controls > Steering wheel. `menu` outlives it.
-std::unique_ptr<pmenu::Page> MakeWheelPage(pmenu::Menu& menu, WheelPagesHost host);
+std::unique_ptr<pmenu::Page> MakeWheelPage(pmenu::Menu& menu, InputSource input);
+
+// Whether the game has a wheel now (the dry run counts), and whether its forces can be sent (also true without a wheel:
+// there is nothing they wait for).
+bool WheelWorks(const InputSource& input);
+bool WheelForcesWork(const InputSource& input);
 
 }  // namespace dt_menu

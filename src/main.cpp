@@ -6,7 +6,6 @@
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
-#include "dt_ini_edit.h"
 #include "dt_menu.h"
 #include "dt_d3d9_trace.h"
 #include "dt_music.h"
@@ -39,6 +38,7 @@
 #include <rex/ui/overlay/achievement_toast.h>
 #include <rex/ui/overlay/achievements_overlay.h>
 #include <rex/ui/overlay/settings_overlay.h>
+#include <ports_menu_rexglue/ini_edit.h>
 #include <imgui.h>
 // For the overlay-scale workaround in the pre-draw hook: walking the ImGui
 // window list needs the internal header. See the lambda for why.
@@ -78,6 +78,7 @@ bool Enabled();
 #include <set>
 #include <vector>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -405,23 +406,40 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::vector<std::s
     return ReplaceTextFile(path, text, why);
 }
 
+// daytona.ini as lines, for a writer that is about to put the whole file back. False with the reason
+// in `why` when the file is there but was not read to its end: writing the lines that did arrive
+// would lose the rest. A file that is not there is no failure: `exists` is false, and there are no
+// lines. The caller holds IniFileMutex from here to ReplaceTextFile.
+bool ReadIniLines(const std::filesystem::path& path, std::vector<std::string>& lines, bool& crlf,
+                  bool& exists, std::string* why) {
+    lines.clear();
+    crlf = false;
+    std::string text;
+    if (!pmenu::rexglue::ReadWholeFile(path, text, exists) && exists) {
+        if (why != nullptr) *why = "the file cannot be read";
+        return false;
+    }
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            crlf = true;
+            line.pop_back();
+        }
+        lines.push_back(std::move(line));
+    }
+    return true;
+}
+
 // Sets (or adds) one key of a [Section] of the ini and keeps every other line as it was. An empty
-// value writes "key =". False when the file could not be written.
+// value writes "key =". False when the file could not be read or written.
 bool SetIniSectionValue(const std::filesystem::path& ini_path, const std::string& section,
                         const std::string& key, const std::string& value) {
+    std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
     std::vector<std::string> lines;
     bool crlf = false;
-    {
-        std::ifstream in(ini_path, std::ios::binary);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                crlf = true;
-                line.pop_back();
-            }
-            lines.push_back(std::move(line));
-        }
-    }
+    bool exists = false;
+    if (!ReadIniLines(ini_path, lines, crlf, exists, nullptr)) return false;
     const std::string wanted_section = Lower(section);
     const std::string wanted_key = Lower(key);
     const std::string wanted = value.empty() ? key + " =" : key + " = " + value;
@@ -578,7 +596,10 @@ void WriteDefaultIni(const std::filesystem::path& path) {
 
     file
         << "# Daytona USA Recompiled PC settings\n"
-        << "# Edit this file, then restart the game.\n"
+        << "# Edit this file, then restart the game. Most of it is also in the settings\n"
+        << "# inside the game (F4, or Start+Back on a pad): a change there acts at once,\n"
+        << "# or at the next start where the row has a star, and is written here when\n"
+        << "# they close.\n"
         << "\n"
         << "[Display]\n"
         << "# Window size as WxH (host window). game_resolution is the guest\n"
@@ -588,19 +609,16 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "fullscreen = false\n"
         << "monitor = 0\n"
         << "# true shows the picture without tearing; it does not slow the game.\n"
-        << "# Read when the game starts.\n"
         << "vsync = true\n"
         << "# Pictures per second. The game itself always runs 60 steps a second, at\n"
         << "# its normal speed; this only adds pictures in between, with the scene and\n"
         << "# the sky moved part of the way from one step to the next. 60 = as on the\n"
         << "# console. display = as many as your monitor shows (100 on a 100 Hz\n"
         << "# monitor). Or a number, 61 to 480. The HUD still moves 60 times a second.\n"
-        << "# (Native renderer only. Can also be changed in the F4 settings.)\n"
+        << "# (Native renderer only.)\n"
         << refresh_line
-        << "# The size of the text in the F4 settings: normal, large or larger. It also\n"
-        << "# grows by itself when the window is shown smaller than it is (a 1920x1080\n"
-        << "# window on a Steam Deck's 1280x800 screen). Can also be changed in the F4\n"
-        << "# settings, at once.\n"
+        << "# The size of the text in the F4 settings: normal, large or larger (\"Menu\n"
+        << "# text size\" on their Debug page).\n"
         << "settings_text_size = normal\n"
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
@@ -608,23 +626,16 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# The settings screen F4 (or Start+Back on a pad) opens: new, or old for the\n"
         << "# one of the versions up to 1.2.16. Read when the game starts.\n"
         << "settings_menu = new\n"
-        << "# false = the game runs on behind the F4 settings and the F7 achievements\n"
-        << "# list (a race still pauses). true holds the game still while one of them\n"
-        << "# is up, anywhere: no game time passes, the sound stops where it was and\n"
-        << "# carries on from there, and nothing you press reaches the game. Can also\n"
-        << "# be changed in the F4 settings, at once.\n"
-        << "menu_pauses_game = false\n"
-        << "letterbox = true\n"
-        << "safe_area_x = 100\n"
-        << "safe_area_y = 100\n"
+        // Not written any more, and read as ever: menu_pauses_game (the menu does not
+        // pause), and what only the emulated renderer looks at: letterbox, safe_area_x
+        // and _y, upscaler, cas_sharpness, fsr_quality, dither and debug_overlay.
         << "\n"
         << "[Graphics]\n"
         << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
         << "# 1 = 1280x720 (as on the console), 2 = 2560x1440, 3 = 3840x2160 (4K),\n"
         << "# up to 6. Or `window`: drawn at the window's own size, pixel for pixel,\n"
-        << "# following the window when it is resized or goes fullscreen. The F4\n"
-        << "# settings change it at once. The picture's shape is aspect_ratio below at\n"
-        << "# every setting.\n"
+        << "# following the window when it is resized or goes fullscreen. The picture's\n"
+        << "# shape is aspect_ratio below at every setting.\n"
         << "internal_resolution_scale = 1\n"
         << "# The shape of the picture: 16:9 (as on the console), 16:10 (a Steam Deck's\n"
         << "# screen), 21:9, 32:9, any width:height from 16:10 to 4:1, or auto (the shape\n"
@@ -632,13 +643,13 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# that is resized or goes fullscreen while the game runs). A wider setting\n"
         << "# shows MORE of the track to the sides and 16:10 more above and below, not a\n"
         << "# stretched picture; on a wider one the HUD and the menus stay in a 16:9\n"
-        << "# block in the middle. Read at start; the F4 settings change it at once.\n"
+        << "# block in the middle.\n"
         << aspect_line
         << "# Where the race HUD sits when aspect_ratio is wider than 16:9. centre = all\n"
         << "# of it in the 16:9 block in the middle. edges = lap and lap times at the\n"
         << "# left edge of the screen, position, traffic radar and course map at the\n"
         << "# right edge; the timer, the rev counter and the speed stay in the middle,\n"
-        << "# and so do the menus. Can also be changed in the F4 settings, at once.\n"
+        << "# and so do the menus.\n"
         << "hud_position = centre\n"
         << "# How textures seen at a slant are filtered: app (what the game asks for), off,\n"
         << "# or 2, 4, 8, 16 for every texture. Higher keeps the road and distant ground\n"
@@ -648,15 +659,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# darker middle tones, as the emulated renderer shows it); off = as the game\n"
         << "# draws it. Read when the game starts.\n"
         << "gamma_ramp = off\n"
-        << "# bilinear is always available. CAS/FSR options depend on SDK build support.\n"
-        << "upscaler = bilinear\n"
-        << "cas_sharpness = 0.0\n"
-        << "fsr_quality = auto\n"
-        << "dither = false\n"
         << "\n"
         << "[Controller]\n"
-        << "# The pad's left stick as steering. All three can be changed in the F4\n"
-        << "# settings (Input), at once.\n"
+        << "# The pad's left stick as steering.\n"
         << "# The part of the stick's travel around the centre that does nothing, in\n"
         << "# percent, 0 to 30. 9 is the game's own. Smaller for a precise stick, larger\n"
         << "# for one that drifts.\n"
@@ -689,8 +694,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true turns the sideways push of a collision around, for a wheel that\n"
         << "# pushes toward the wall instead of away from it. (It replaces\n"
         << "# force_feedback_reverse, which is now ignored: the push already goes the\n"
-        << "# way that setting's true sent it.) F4 > Input > Steering wheel has test\n"
-        << "# buttons (centring spring, push left, push right) to see what the wheel does.\n"
+        << "# way that setting's true sent it.) F4 > Controls > Steering wheel > Test the\n"
+        << "# forces plays one force at a time, to see what the wheel does.\n"
         << "force_feedback_flip_push = false\n"
         << "# Strength of the centring spring alone, in percent, on top of the\n"
         << "# strength above (0 to 200; 0 = no centring spring). Collisions keep theirs.\n"
@@ -701,9 +706,9 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# The lighter steering the game asks for while driving. false = the wheel\n"
         << "# keeps its own weight (may calm a strong wheel that swings side to side).\n"
         << "force_feedback_light_steering = true\n"
-        << "# Which joystick axis is which. Easiest set in the game: F4 > Input >\n"
-        << "# Steering wheel, Assign, then press the pedal (or turn the wheel); Save to\n"
-        << "# config writes it here. By hand: auto, or a number. A wheel is not a\n"
+        << "# Which joystick axis is which. Easiest set in the game: F4 > Controls >\n"
+        << "# Steering wheel > Pedals and buttons, choose a row, then press the pedal (or\n"
+        << "# turn the wheel). By hand: auto, or a number. A wheel is not a\n"
         << "# gamepad, so every make numbers its axes its own way; auto is steering 0,\n"
         << "# accelerator 1, brake 2 (on a Thrustmaster accelerator 2, brake 1). Add -\n"
         << "# to an axis whose value falls as the pedal goes down\n"
@@ -713,8 +718,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "steering_axis = auto\n"
         << "accelerator_axis = auto\n"
         << "brake_axis = auto\n"
-        << "# Which button is which, as name:number pairs (also set in F4 > Input >\n"
-        << "# Steering wheel, by pressing them). auto is\n"
+        << "# Which button is which, as name:number pairs (also set by pressing them:\n"
+        << "# \"Wheel buttons\" on that page). auto is\n"
         << "# a:0 b:1 x:2 y:3 shift_up:4 shift_down:5 back:8 start:9 (Logitech's\n"
         << "# order; a Thrustmaster T300RS gets its own) with the d-pad from the hat. For an H-pattern shifter add its\n"
         << "# positions: gear1:12 gear2:13 gear3:14 gear4:15. A button on another\n"
@@ -742,7 +747,6 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "game_path =\n"
         << "\n"
         << "[Diagnostics]\n"
-        << "debug_overlay = false\n"
         << "log_level = warn\n"
         << "log_max_files = 5\n"
         << "log_max_file_size_mb = 5\n"
@@ -1286,7 +1290,8 @@ std::optional<std::string> IniValueFromCvars(const IniBinding& b) {
     return value;
 }
 
-using dt_ini::kFlatMarker;
+// The line the port puts above the settings it keeps at the top of the file.
+constexpr const char* kFlatMarker = "# Changed in the in-game settings overlay (read at startup)";
 
 // Every setting's value when the game started (TakeCvarBaseline, at the end of
 // start-up): what the file, the command line and the environment made of it.
@@ -1307,20 +1312,16 @@ void TakeCvarBaseline() {
     g_cvar_baseline_taken = true;
 }
 
-// False when the file could not be written, with the reason in `why`.
+// False when the file could not be read or written, with the reason in `why`.
 bool SaveDaytonaIni(const std::filesystem::path& path, std::string* why = nullptr) {
+    std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
     std::vector<std::string> lines;
     bool crlf = false;
-    {
-        std::ifstream in(path, std::ios::binary);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                crlf = true;
-                line.pop_back();
-            }
-            lines.push_back(std::move(line));
-        }
+    bool exists = false;
+    if (std::string reason; !ReadIniLines(path, lines, crlf, exists, &reason)) {
+        REXLOG_ERROR("daytona.ini: settings NOT saved to {}: {}", rex::path_to_utf8(path), reason);
+        if (why != nullptr) *why = std::move(reason);
+        return false;
     }
 
     // "section.key" -> text to write; erased as the file is walked, so what is
@@ -1532,20 +1533,16 @@ bool SaveDaytonaIni(const std::filesystem::path& path, std::string* why = nullpt
 // last setting of its section, or in a new section at the end.
 void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wanted_section,
                        std::string_view wanted_key, const std::string& value) {
+    std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
     std::vector<std::string> lines;
     bool crlf = false;
-    {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) return;   // no daytona.ini to keep it in
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                crlf = true;
-                line.pop_back();
-            }
-            lines.push_back(std::move(line));
-        }
+    bool exists = false;
+    if (std::string why; !ReadIniLines(path, lines, crlf, exists, &why)) {
+        REXLOG_ERROR("daytona.ini: [{}] {} = {} NOT saved to {}: {}", wanted_section, wanted_key, value,
+                     rex::path_to_utf8(path), why);
+        return;
     }
+    if (!exists) return;   // no daytona.ini to keep it in
     std::string section;
     size_t last_in_section = std::string::npos;
     bool written = false;
@@ -3223,8 +3220,9 @@ public:
         // Detach from the renderer BEFORE the overlay members destruct: it
         // holds raw pointers to them (the drawer, and `this` inside the
         // pre-draw hook), and its setters serialize against a present in
-        // flight, so after these two calls nothing can touch them again.
+        // flight, so after these calls nothing can touch them again.
         dt_plume::SetOverlayPreDraw(nullptr);
+        dt_plume::SetOverlayPrepare(nullptr);
         dt_plume::SetImGuiDrawer(nullptr);
         g_pad_claim_drawer.store(nullptr);
         rex::ui::UnregisterBind("bind_settings");
@@ -4135,20 +4133,29 @@ protected:
                 for (const auto& [seconds, name] : keys) {
                     std::this_thread::sleep_until(
                         t0 + std::chrono::milliseconds(static_cast<int64_t>(seconds * 1000.0)));
-                    app_context().CallInUIThread([this, name = name] {
-                        rex::ui::KeyEvent e(window(), rex::ui::ParseVirtualKey(name), 1, false, false,
-                                            false, false, false);
-                        // Through the listener interface, as the window calls it: the
-                        // new settings menu is in front of the binds and keeps its key.
-                        if (settings_menu_) settings_menu_->TapKey(e);
-                        if (e.is_handled()) {
-                            REXLOG_WARN("DT_KEY_TEST: {} was tapped; the settings menu took it", name);
-                            return;
-                        }
-                        static_cast<rex::ui::WindowInputListener*>(this)->OnKeyDown(e);
-                        REXLOG_WARN("DT_KEY_TEST: a key-down for {} was handed to the key binds ({})",
-                                    name, e.is_handled() ? "a bind ran" : "no bind took it");
-                    });
+                    // "50:F7:2000" holds it that many milliseconds: the key-down comes
+                    // again and again, as the keyboard repeats it.
+                    const size_t colon = name.find(':');
+                    const std::string key = name.substr(0, colon);
+                    const int hold = colon == std::string::npos ? 0 : std::atoi(name.c_str() + colon + 1);
+                    for (int ms = 0; ms <= hold; ms += 33) {
+                        if (ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(33));
+                        app_context().CallInUIThread([this, name = key, repeat = ms > 0, last = ms + 33 > hold] {
+                            rex::ui::KeyEvent e(window(), rex::ui::ParseVirtualKey(name), 1, repeat, false,
+                                                false, false, false);
+                            // Through the listener interface, as the window calls it: the
+                            // new settings menu is in front of the binds and keeps its key.
+                            if (settings_menu_) settings_menu_->TapKey(e, last);
+                            if (e.is_handled()) {
+                                REXLOG_WARN("DT_KEY_TEST: {} was {}; the settings menu took it", name,
+                                            repeat ? "repeated" : "tapped");
+                                return;
+                            }
+                            static_cast<rex::ui::WindowInputListener*>(this)->OnKeyDown(e);
+                            REXLOG_WARN("DT_KEY_TEST: a key-down for {} was handed to the key binds ({})",
+                                        name, e.is_handled() ? "a bind ran" : "no bind took it");
+                        });
+                    }
                 }
             }).detach();
         }
@@ -4580,7 +4587,9 @@ protected:
             }
         }
 
-        {
+        if (settings_menu_) {   // its own notice, in the same place
+            if (!unlocked.empty()) settings_menu_->ShowUnlocked(std::move(unlocked));
+        } else {
             const auto now = std::chrono::steady_clock::now();
             if (!unlocked.empty()) {
                 if (!achievements_toast_) {
@@ -4715,47 +4724,59 @@ protected:
     // The new settings menu (dt_menu.h) on that stack. From OnPostSetup, once every setting has its value.
     void MakeSettingsMenu() {
         dt_menu::Host host;
-        host.settings.ini_path = overlay_config_path_;
-        host.settings.replace_file = [](const std::filesystem::path& path, const std::string& text,
+        host.settings.file.path = overlay_config_path_;
+        host.settings.file.name = "daytona.ini";
+        host.settings.file.top_note = kFlatMarker;
+        host.settings.file.replace = [](const std::filesystem::path& path, const std::string& text,
                                         std::string* why) { return ReplaceTextFile(path, text, why); };
         host.settings.picked = &g_ini_picked;
         host.settings.fresh = NewFileNativeSettings();
         host.settings.steam_deck = OnSteamDeck();
         if (SDL_DisplayID* displays = SDL_GetDisplays(&host.settings.monitors)) SDL_free(displays);
-        host.settings.set_fullscreen = [this](bool on) {
+        host.overlay.set_fullscreen = [this](bool on) {
             // Not from inside a present: resizing the surface there crashes the driver.
             app_context().CallInUIThreadDeferred([this, on] {
                 if (rex::ui::Window* w = window()) w->SetFullscreen(on);
             });
         };
-        host.window = window();
-        host.drawer = overlay_imgui_.get();
-        host.input = [this]() -> rex::input::InputSystem* {
+        host.overlay.window = window();
+        host.overlay.drawer = overlay_imgui_.get();
+        host.overlay.between_draws = dt_plume::TryBetweenDraws;
+        host.overlay.window_pixels = [](uint32_t& w, uint32_t& h) { dt_plume::WindowPixels(&w, &h); };
+        host.overlay.input = [this]() -> rex::input::InputSystem* {
             rex::Runtime* rt = runtime();
             return rt != nullptr ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
         };
-        for (ImFont* font : g_overlay_fonts) host.fonts.push_back(font);
+        for (ImFont* font : g_overlay_fonts) host.overlay.fonts.push_back(font);
         for (ImFont* font : g_menu_fonts) {
-            if (font != nullptr) host.fonts.push_back(font);
+            if (font != nullptr) host.overlay.fonts.push_back(font);
         }
-        host.quit = [this](const char* source) { RequestQuit(source); };
-        host.screen_up = [this](bool up) { NoteOverlayScreen(up); };
+        host.overlay.quit = [this](const char* source) { RequestQuit(source); };
+        host.overlay.screen_up = [this](bool up) { NoteOverlayScreen(up); };
         host.achievements = [this]() -> rex::system::AchievementManager* {
             rex::Runtime* rt = runtime();
             rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
             return kernel != nullptr ? &kernel->achievements() : nullptr;
         };
-        host.later = [this](std::function<void()> fn) { app_context().CallInUIThreadDeferred(std::move(fn)); };
+        achievement_icons_ = std::make_unique<rex::ui::AchievementIconCache>(overlay_immediate_.get(), runtime());
+        host.overlay.achievement_icon = [this](const rex::system::AchievementInfo& a) {
+            rex::ui::ImmediateTexture* const icon = achievement_icons_->GetIcon(a);
+            return icon != nullptr ? reinterpret_cast<ImTextureID>(icon) : ImTextureID_Invalid;
+        };
+        host.overlay.later = [this](std::function<void()> fn) {
+            app_context().CallInUIThreadDeferred(std::move(fn));
+        };
         host.updater = UpdaterConfig();
         host.quit_and_update = [this] {
             if (!daytona::launcher::RestartOnUpdatePage()) return false;
             RequestQuit("the menu: quit and update");
             return true;
         };
-        host.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+        host.overlay.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
         host.logs_dir = g_shown_logs_dir;
         host.log_name = g_shown_log_name;
-        settings_menu_ = std::make_unique<dt_menu::GameMenu>(std::move(host));
+        settings_menu_ = dt_menu::MakeGameMenu(std::move(host));
+        dt_plume::SetOverlayPrepare([this] { settings_menu_->PrepareOverlay(); });
     }
 
     // ── The set-up window's frames under the native renderer ───────────────
@@ -4865,6 +4886,7 @@ private:
     std::unique_ptr<rex::ui::ImmediateDrawer> overlay_immediate_;
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
     std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;   // [Display] settings_menu = old
+    std::unique_ptr<rex::ui::AchievementIconCache> achievement_icons_;   // the unlock notice's pictures (new menu)
     std::unique_ptr<dt_menu::GameMenu> settings_menu_;            // ... = new; one of the two at most
     std::atomic<int> overlay_toggle_requests_{0};
     // Achievements (UpdateAchievementsUi). The list owns itself while it is up

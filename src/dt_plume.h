@@ -128,6 +128,20 @@ std::unique_ptr<rex::ui::ImmediateDrawer> CreateImmediateDrawer();
 // settings dialog): AddDialog/RemoveDialog from the key callback's UI thread
 // would race the Draw that iterates it.
 void SetOverlayPreDraw(std::function<void()> fn);
+// Runs on the render thread OUTSIDE the overlay's pass, before a picture of the
+// swapchain is acquired: the place to make textures for the overlay. The
+// drawer's CreateTexture copies the pixels in at once here (the pre-draw hook
+// and a dialog's OnDraw are inside the pass, where it must not). At every frame
+// end, so what it does when there is nothing to do must cost nothing. No ImGui
+// calls.
+void SetOverlayPrepare(std::function<void()> fn);
+
+// Runs `fn` while the renderer draws nothing, or returns false at once when it
+// is busy: this call never waits (the UI thread must not wait for a present into
+// its own window), and a caller may try it again. From the pre-draw hook to the
+// end of the present, the wait for the frame's GPU work included, it is busy.
+// For the UI thread to change what the overlay consists of.
+bool TryBetweenDraws(const std::function<void()>& fn);
 
 // One frame of the overlay alone on a cleared window, for the time before the
 // game runs: the set-up window (src/launcher) is an overlay dialog, and with
@@ -181,8 +195,13 @@ void FrameTargetSize(uint32_t* width, uint32_t* height);
 
 // daytona.ini's [Display] vsync for the native renderer. On (the default) shows
 // the picture without tearing and without waiting for the screen; off allows
-// tearing. Windows (D3D12) only so far. Read once, when the swapchain is made.
+// tearing. May be called at any time, from any thread: a change is taken up
+// between two pictures, at the next present.
 void SetVsync(bool on);
+// What is asked for now (DT_PLUME_VSYNC has the last word).
+bool Vsync();
+// The window as the swapchain has it, in pixels (0x0 before there is one).
+void WindowPixels(uint32_t* width, uint32_t* height);
 
 // Create the swapchain if it does not exist yet. Safe and cheap to call every
 // guest Swap; returns immediately once there is one.

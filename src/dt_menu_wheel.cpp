@@ -1,7 +1,8 @@
 // Daytona USA -- the steering wheel pages of the in-game menu (dt_menu_wheel.h).
 //
 // A value column holds about forty letters, so it has the short of a thing ("Axis 1 on Fake Pedals") and the help under
-// the rows has the whole of it, with the device's vendor:product id.
+// the rows has the whole of it, with the device's vendor:product id. A help stays within two lines (about 120 letters at
+// the largest text size), whatever the device is called: the page's rows have the room that the longest help leaves.
 
 #include "dt_menu_wheel.h"
 
@@ -49,9 +50,9 @@ struct AxisRow {
 constexpr AxisRow kSteering = {"wheel_steering_axis", "Steering", "Steering now", WheelCaptureKind::kSteering,
                                "Turn the wheel right", "turn the wheel to the right, a quarter turn or more."};
 constexpr AxisRow kAccelerator = {"wheel_accelerator_axis", "Accelerator", "Accelerator now", WheelCaptureKind::kPedal,
-                                  "Press it down, let go", "press the accelerator all the way down once and let go."};
+                                  "Press it down, let go", "press it all the way down once and let go."};
 constexpr AxisRow kBrake = {"wheel_brake_axis", "Brake", "Brake now", WheelCaptureKind::kPedal,
-                            "Press it down, let go", "press the brake all the way down once and let go."};
+                            "Press it down, let go", "press it all the way down once and let go."};
 
 // The names of the `buttons` setting, in the order a player looks for them.
 constexpr std::pair<const char*, const char*> kButtonRows[] = {
@@ -94,6 +95,14 @@ std::string DeviceText(uint16_t vendor, uint16_t product, const std::string& nam
     char id[16];
     std::snprintf(id, sizeof(id), "%04X:%04X", vendor, product);
     return name.empty() ? std::string(id) : name + " (" + id + ")";
+}
+
+// For a sentence that has more to say than the name.
+std::string Shortened(const std::string& name, size_t letters) {
+    if (name.size() <= letters) return name;
+    size_t end = letters;
+    while (end > 0 && (static_cast<unsigned char>(name[end]) & 0xC0) == 0x80) --end;   // not inside a letter
+    return name.substr(0, end) + "...";
 }
 
 // ── The `buttons` setting: name:button pairs ─────────────────────────────────
@@ -149,24 +158,24 @@ std::string ButtonText(const std::string& value) {
 
 struct Wheel {
     pmenu::Menu& menu;
-    WheelPagesHost host;
-    std::string waiting;         // the setting or button name a capture runs for; empty = none
+    InputSource input;
+    std::string waiting;        // the setting or button name a capture runs for; empty = none
     bool could_not_start = false;
     float seconds_left = 0.0f;
 
-    rex::input::InputSystem* Input() const { return host.input ? host.input() : nullptr; }
+    rex::input::InputSystem* Input() const { return input ? input() : nullptr; }
 
     std::optional<WheelSetupInfo> Info() const {
         WheelSetupInfo info;
-        rex::input::InputSystem* const input = Input();
-        if (input == nullptr || !input->GetWheelSetupInfo(kUser, &info)) return std::nullopt;
+        rex::input::InputSystem* const in = Input();
+        if (in == nullptr || !in->GetWheelSetupInfo(kUser, &info)) return std::nullopt;
         return info;
     }
 
     bool DryRun() const {
         WheelFFTestInfo ff;
-        rex::input::InputSystem* const input = Input();
-        return input != nullptr && input->GetWheelFFTestInfo(kUser, &ff) && ff.dry_run;
+        rex::input::InputSystem* const in = Input();
+        return in != nullptr && in->GetWheelFFTestInfo(kUser, &ff) && ff.dry_run;
     }
 
     // With no wheel open: why, for a row and for a sentence.
@@ -183,8 +192,8 @@ struct Wheel {
             return "The steering wheel is switched off: see \"Use a steering wheel\" on the Steering wheel page.";
         }
         if (DryRun()) return NoWheel();
-        return "No steering wheel found. Plug it in, or start the game again with it plugged in. For one that is not "
-               "recognised there is [Wheel] device in daytona.ini.";
+        return "No steering wheel found. Plug it in, or name it in daytona.ini ([Wheel] device) if it is not "
+               "recognised.";
     }
 
     bool Set(const char* setting, const std::string& value) {
@@ -192,19 +201,16 @@ struct Wheel {
         menu.log(std::string("set ") + setting + " = " + value);
         return true;
     }
-
-    void End() {
-        waiting.clear();
-        if (host.buttons_are_answers) host.buttons_are_answers(false);
-    }
 };
 using WheelPtr = std::shared_ptr<Wheel>;
 
 // A row's wait, from the SDK's watching. `done` puts the answer in its setting. (The menu ends a wait itself when B or
-// Esc is pressed, another row is clicked, or the menu closes.)
+// Esc is pressed, another row is clicked, or the menu closes. The wheel's buttons are player 1's pad buttons too, so for
+// a button B is an answer: only Esc, or the eight seconds, end the wait then.)
 Capture WaitFor(const WheelPtr& w, const std::string& what, WheelCaptureKind kind, const char* prompt,
                 std::function<void(const WheelCaptureResult&)> done) {
     Capture c;
+    c.b_is_answer = kind == WheelCaptureKind::kButton;
     c.prompt = prompt;
     if (w->waiting == what && w->seconds_left > 0.0f) {
         c.prompt += "   " + std::to_string(int(std::ceil(w->seconds_left))) + " s";
@@ -218,7 +224,6 @@ Capture WaitFor(const WheelPtr& w, const std::string& what, WheelCaptureKind kin
         }
         w->waiting = what;
         w->seconds_left = rex::input::kWheelCaptureSeconds;
-        if (kind == WheelCaptureKind::kButton && w->host.buttons_are_answers) w->host.buttons_are_answers(true);
     };
     c.poll = [w, done = std::move(done)] {
         if (w->could_not_start) return Capture::Poll::GaveUp;
@@ -228,7 +233,7 @@ Capture WaitFor(const WheelPtr& w, const std::string& what, WheelCaptureKind kin
             w->seconds_left = result.seconds_left;
             return Capture::Poll::Waiting;
         }
-        w->End();
+        w->waiting.clear();
         switch (result.status) {
             case WheelCaptureStatus::kDone:
                 done(result);
@@ -251,7 +256,7 @@ Capture WaitFor(const WheelPtr& w, const std::string& what, WheelCaptureKind kin
     c.cancel = [w] {
         if (w->could_not_start) return;
         if (rex::input::InputSystem* const input = w->Input()) input->WheelCaptureCancel(kUser);
-        w->End();
+        w->waiting.clear();
     };
     return c;
 }
@@ -314,7 +319,7 @@ std::vector<Row> ButtonRows(const WheelPtr& w) {
         const std::string_view id = name;
         std::string help = "Choose it, then press the button on the wheel.";
         if (w->waiting == name) {
-            help = "Press the button on the wheel. Esc, or B on a gamepad, cancels.";
+            help = "Press the button on the wheel. Esc cancels; after 8 seconds it stops by itself.";
         } else if (!info) {
             help = w->NoWheelHelp();
         } else if (id.starts_with("gear")) {
@@ -341,7 +346,8 @@ std::string AxisText(const WheelAxisInfo& a, bool whole) {
     if (a.direction < 0) text += ", reversed";
     if (a.half) text += ", from the centre";
     if (!a.on_wheel) {
-        text += " on " + (whole || a.device_name.empty() ? DeviceText(a.vendor, a.product, a.device_name) : a.device_name);
+        text += " on " + (whole || a.device_name.empty()
+                              ? DeviceText(a.vendor, a.product, Shortened(a.device_name, 24)) : a.device_name);
         if (!a.device_connected) text += ", not connected";
     }
     return a.automatic ? "Auto (" + text + ")" : Capitalised(text);
@@ -390,16 +396,27 @@ Row AxisCapture(const WheelPtr& w, const AxisRow& axis, const WheelAxisInfo* a) 
     return row;
 }
 
+// A text that may not fit in the value column: the row can take the cursor then, and its help has the whole of it.
+Row LongText(const char* label, const std::string& text, std::string whole, Tone tone) {
+    constexpr size_t kFits = 34;
+    Row row = Row::text(label, [text] { return text; }, tone);
+    if (text.size() > kFits || (text != whole && !whole.empty())) {
+        row.takes_cursor = true;
+        row.help = whole.empty() ? text : std::move(whole);
+    }
+    return row;
+}
+
 std::vector<Row> PedalRows(const WheelPtr& w) {
     const std::optional<WheelSetupInfo> info = w->Info();
     std::vector<Row> rows;
-    const std::string name = info ? info->name : w->NoWheelShort();
-    rows.push_back(Row::text("Wheel", [name] { return name; }, Tone::Normal));
+    rows.push_back(LongText("Wheel", info ? info->name : w->NoWheelShort(), "", Tone::Normal));
     if (info && !info->other_devices.empty()) {
-        const size_t more = info->other_devices.size() - 1;
-        const std::string others =
-            more == 0 ? info->other_devices[0] : "And " + std::to_string(more + 1) + " other devices";
-        rows.push_back(Row::text("Also watched", [others] { return others; }, Tone::Dim));
+        std::string all;
+        for (const std::string& other : info->other_devices) all += (all.empty() ? "" : ", ") + other;
+        const size_t count = info->other_devices.size();
+        rows.push_back(LongText("Also watched", count == 1 ? all : "And " + std::to_string(count) + " other devices", all,
+                                Tone::Dim));
     }
     const bool mid_way = info && (RestsMidWay(info->accelerator_axis) || RestsMidWay(info->brake_axis));
     if (mid_way) {
@@ -424,29 +441,23 @@ std::vector<Row> PedalRows(const WheelPtr& w) {
     if (!info) {
         rows.back().help = w->NoWheelHelp();
     } else {
-        rows.back().help = "In use: " + DeviceText(info->vendor, info->product, info->name) + ".";
-        std::string others;
-        for (const std::string& other : info->other_devices) others += (others.empty() ? "" : ", ") + other;
-        if (!others.empty()) rows.back().help += " Also watched while a row waits: " + others + ".";
+        rows.back().help = "In use: " + DeviceText(info->vendor, info->product, Shortened(info->name, 70)) + ".";
     }
     return rows;
 }
 
 // ── Test the forces ──────────────────────────────────────────────────────────
 
-// One visit to the page. It goes with the page, whichever way that is left (B, another entry, the menu closed), and
-// takes a force that still plays with it.
+// One visit to the page.
 struct TestVisit {
-    explicit TestVisit(WheelPtr wheel) : w(std::move(wheel)) {}
-    ~TestVisit() {
+    // The page was left, whichever way (B, another entry, the menu closed): a force that still plays ends with it.
+    void Left() const {
         rex::input::InputSystem* const input = w->Input();
         WheelFFTestInfo ff;
         if (!pressed || input == nullptr || !input->GetWheelFFTestInfo(kUser, &ff) || !ff.playing) return;
         REXLOG_WARN("menu: the force test page was left: the test is stopped");
         input->WheelFFTest(kUser, WheelFFTestKind::kStop);
     }
-    TestVisit(const TestVisit&) = delete;
-    TestVisit& operator=(const TestVisit&) = delete;
 
     void Press(WheelFFTestKind kind) {
         pressed = kind;
@@ -540,8 +551,10 @@ std::vector<Row> TestRows(const std::shared_ptr<TestVisit>& visit) {
 }
 
 std::unique_ptr<pmenu::Page> TestPage(const WheelPtr& w) {
-    const auto visit = std::make_shared<TestVisit>(w);
-    return std::make_unique<pmenu::RowsPage>("Test the forces", [visit] { return TestRows(visit); });
+    const auto visit = std::make_shared<TestVisit>(TestVisit{w, std::nullopt});
+    auto page = std::make_unique<pmenu::RowsPage>("Test the forces", [visit] { return TestRows(visit); });
+    page->left = [visit] { visit->Left(); };
+    return page;
 }
 
 // ── Steering wheel ───────────────────────────────────────────────────────────
@@ -557,7 +570,7 @@ std::vector<Row> WheelRows(const WheelPtr& w) {
         return std::make_unique<pmenu::RowsPage>("Pedals and buttons", [w] { return PedalRows(w); });
     }));
     rows.back().help = info ? "Which pedal and which button is which, set by pressing them. In use: " +
-                                  DeviceText(info->vendor, info->product, info->name) + "."
+                                  Shortened(info->name, 40) + "."
                             : w->NoWheelHelp();
     rows.push_back(Row::open_page("Test the forces", [w] { return TestPage(w); }));
     rows.back().help = "Plays one known force at a time, to feel what the wheel does.";
@@ -566,9 +579,24 @@ std::vector<Row> WheelRows(const WheelPtr& w) {
 
 }  // namespace
 
-std::unique_ptr<pmenu::Page> MakeWheelPage(pmenu::Menu& menu, WheelPagesHost host) {
-    const auto w = std::make_shared<Wheel>(menu, std::move(host));
+std::unique_ptr<pmenu::Page> MakeWheelPage(pmenu::Menu& menu, InputSource input) {
+    const auto w = std::make_shared<Wheel>(menu, std::move(input));
     return std::make_unique<pmenu::RowsPage>("Steering wheel", [w] { return WheelRows(w); });
+}
+
+bool WheelWorks(const InputSource& input) {
+    WheelFFTestInfo ff;
+    rex::input::InputSystem* const in = input ? input() : nullptr;
+    return in != nullptr && in->GetWheelFFTestInfo(kUser, &ff);
+}
+
+bool WheelForcesWork(const InputSource& input) {
+    WheelFFTestInfo ff;
+    rex::input::InputSystem* const in = input ? input() : nullptr;
+    // Of the SDK's reasons only this one goes away with a new start ("Force feedback was switched off when the wheel was
+    // found ..."); a wheel that has no forces to offer will not have them then either.
+    return in == nullptr || !in->GetWheelFFTestInfo(kUser, &ff) || ff.available ||
+           ff.why_not.find("was switched off") == std::string::npos;
 }
 
 }  // namespace dt_menu
