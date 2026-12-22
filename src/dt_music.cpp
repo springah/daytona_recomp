@@ -38,6 +38,7 @@
 // With no music folder, an empty one, or custom_music = false, nothing here touches the game.
 
 #include "dt_music.h"
+#include "dt_music_internal.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -78,49 +79,14 @@ REXCVAR_DEFINE_BOOL(custom_music, true, "Audio",
                     "game's (read when the game starts)");
 
 namespace dt_music {
-namespace {
+// The converter's parts, shared with the import from a disc (dt_music_internal.h).
+namespace detail {
 
 namespace fs = std::filesystem;
 using rex::filesystem::HostPathEntry;
 
 fs::path g_music_dir;
 fs::path g_cache_dir;
-
-// Bumped when the converter's output changes, so songs converted by an older build are made again.
-constexpr int kConverterVersion = 2;
-constexpr double kLevelTargetDb = -15.5;
-constexpr double kPeakCeilingDb = -1.0;
-constexpr double kMaxGainDb = 12.0;
-constexpr double kSilenceDb = -60.0;
-// A longer song is cut here, WAV and MP3 alike (memory: a song is held decoded while it is
-// converted; ten minutes of 48 kHz stereo holds about 0.5 GB at the peak).
-constexpr double kMaxSeconds = 10.0 * 60.0;
-// A song is at least this long once converted.
-constexpr double kMinSeconds = 1.0;
-
-// ---------------------------------------------------------------------------------------------
-// The game's songs under names a player can guess. Each stands for the file of that name in the
-// arcade set (d1_) and in the arranged set (d1a_). Which is which comes from the file names and
-// the 2026-12-14 spike (beginner race and course select confirmed by recording; the rest read
-// from the names). The karaoke set (d1cs_) and the name-entry tunes (d1a_bgm18 to 45) are
-// reachable by their own file names only.
-struct Friendly {
-    std::string_view name;
-    std::string_view slot;   // without the d1_ / d1a_ prefix
-};
-constexpr Friendly kFriendly[] = {
-    {"beginner", "bgm07_beg"},          {"advanced", "bgm04_int"},
-    {"expert", "bgm09_exp"},            {"extra", "bgm14_ext"},
-    {"course_select", "bgm01_sel"},     {"select", "bgm01_sel"},
-    {"name_entry", "bgm05_nam"},        {"game_over", "bgm02_ovr"},
-    {"attract", "bgm08_adv"},           {"demo", "bgm08_adv"},
-    {"online_lobby", "bgm17_mat_lp"},   {"lobby", "bgm17_mat_lp"},
-    {"beginner_goal", "bgm06_beg_goal"}, {"advanced_goal", "bgm03_int_goal"},
-    {"expert_goal", "bgm10_exp_goal"},   {"extra_goal", "bgm15_ext_goal"},
-    {"beginner_replay", "bgm12_beg_rep"}, {"advanced_replay", "bgm11_int_rep"},
-    {"expert_replay", "bgm13_exp_rep"},   {"extra_replay", "bgm16_ext_rep"},
-};
-constexpr std::string_view kSets[] = {"d1_", "d1a_"};
 
 // Song files read, best first when two have the same name.
 constexpr std::string_view kReadable[] = {".adx", ".wav"
@@ -177,7 +143,7 @@ void PutBe32(std::vector<uint8_t>& v, uint32_t x) {
     PutBe16(v, x & 0xFFFF);
 }
 
-bool ReadFile(const fs::path& path, std::vector<uint8_t>& out, size_t limit = SIZE_MAX) {
+bool ReadFile(const fs::path& path, std::vector<uint8_t>& out, size_t limit) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     in.seekg(0, std::ios::end);
@@ -230,19 +196,6 @@ uint64_t Fnv1a(std::string_view text) {
 // a loop, the data padded so the loop's first block starts on a 2048-byte boundary), the same
 // as out/wip-1210/dreamcast-tools/dcsnd/adx.py writes and the spike played in the game.
 
-constexpr uint32_t kBlockBytes = 18;
-constexpr uint32_t kBlockSamples = 32;
-constexpr uint16_t kCutoff = 500;
-
-struct AdxInfo {
-    bool ok = false;
-    uint32_t data_offset = 0;
-    uint32_t encoding = 0, block = 0, bits = 0, channels = 0;
-    uint32_t rate = 0, samples = 0, cutoff = 0, version = 0, flags = 0;
-    bool loop = false;
-    uint32_t loop_start = 0, loop_end = 0;
-};
-
 AdxInfo ParseAdx(const std::vector<uint8_t>& d) {
     AdxInfo a;
     if (d.size() < 0x14 || d[0] != 0x80 || d[1] != 0x00) return a;
@@ -288,7 +241,6 @@ uint64_t AdxBlockBytes(const AdxInfo& a) {
 // record that puts the loop's first block on a 2048-byte boundary, as the game's files have it.
 // The game's own files all start their audio below 2048; PrepareSamples moves a loop's start
 // (silence in front) until this stays at or under kMaxDataOffset.
-constexpr uint32_t kMaxDataOffset = 2048;
 uint32_t LoopDataOffset(uint32_t ch, uint32_t loop_start) {
     const uint32_t hist = 4 * std::max<uint32_t>(ch, 2);
     const uint32_t minimum = 0x14 + 4 + hist + 0x18 + 6;
@@ -465,28 +417,31 @@ std::vector<uint8_t> EncodeAdx(const std::vector<int16_t>& pcm, uint32_t ch, uin
 
 // The same blocks under a version 4 header that loops over the whole song.
 bool LoopWholeAdx(const std::vector<uint8_t>& src, const AdxInfo& a, std::vector<uint8_t>& out) {
-    const uint64_t blocks = (uint64_t(a.samples) + kBlockSamples - 1) / kBlockSamples;
-    const uint64_t bytes = blocks * kBlockBytes * a.channels;
-    if (a.samples == 0 || a.data_offset + bytes > src.size()) return false;
-    out = AdxHeader(a.channels, a.rate, a.samples, a.cutoff, true, 0, a.samples);
+    AdxInfo whole = a;
+    whole.loop = true;
+    whole.loop_start = 0;
+    whole.loop_end = a.samples;
+    return RewrapAdxV4(src, whole, out);
+}
+
+// The same blocks under a version 4 header, the form of the game's own files: with the loop
+// `a` describes (its start on a whole block, its header room at most kMaxDataOffset), or none.
+bool RewrapAdxV4(const std::vector<uint8_t>& src, const AdxInfo& a, std::vector<uint8_t>& out) {
+    const uint64_t bytes = AdxBlockBytes(a);
+    if (a.samples == 0 || a.channels == 0 || a.data_offset + bytes > src.size()) return false;
+    bool loop = a.loop;
+    if (loop && (a.loop_start % kBlockSamples != 0 || a.loop_start >= a.loop_end || a.loop_end > a.samples ||
+                 LoopDataOffset(a.channels, a.loop_start) > kMaxDataOffset)) {
+        return false;
+    }
+    out = AdxHeader(a.channels, a.rate, a.samples, a.cutoff, loop, loop ? a.loop_start : 0, loop ? a.loop_end : 0);
     out.insert(out.end(), src.begin() + a.data_offset, src.begin() + a.data_offset + bytes);
-    AppendAdxEnd(out, true);
+    AppendAdxEnd(out, loop);
     return true;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Decoded songs: interleaved float samples, -1..1.
-
-struct Pcm {
-    uint32_t rate = 0;
-    uint32_t channels = 0;
-    std::vector<float> samples;
-    // A loop the file itself carries (WAV `smpl` chunk), in frames; end is exclusive.
-    bool has_loop = false;
-    uint64_t loop_start = 0, loop_end = 0;
-    bool cut = false;   // longer than kMaxSeconds
-    size_t frames() const { return channels ? samples.size() / channels : 0; }
-};
 
 // Reads the chunks it needs from the file, and of the samples only the first kMaxSeconds.
 bool DecodeWav(const fs::path& path, Pcm& out, std::string& why) {
@@ -951,7 +906,9 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
     return true;
 }
 
-}  // namespace
+}  // namespace detail
+
+using namespace detail;
 
 void SetFolders(const std::filesystem::path& music_dir, const std::filesystem::path& cache_dir) {
     g_music_dir = music_dir;

@@ -8,6 +8,29 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **The music of the Dreamcast and Saturn versions, from your own disc image.** `--import_music=<image>`
+  reads a `.chd`, a `.cue` with its `.bin` files, or a `.gdi`, imports the music into `music/imported/<disc>/`
+  (with an `import.txt` saying what each song is), puts the beginner, advanced and expert songs into `music`
+  where no song of yours is there for that slot, and ends without starting the game. The images are read by
+  code in the port itself (CHD's LZMA, deflate and FLAC codecs included; the deflate decoder is adapted from
+  zlib's puff and the CHD map from MAME, with their notices in THIRD-PARTY-NOTICES.txt); nothing is
+  downloaded or linked for it. Every CHD hunk is checked against its CRC, so a damaged image costs the songs
+  in the damaged part, not noise. Dreamcast Daytona USA (the US disc): its 65 music files, levelled to the
+  game's loudness like any other song and written again in the game's own format, loops kept; another
+  region's disc goes to the library only. Saturn Championship Circuit Edition: its 26 CD audio tracks, silence
+  cut, levelled and converted; the three placed songs (the remixes of The King of Speed, Let's Go Away and Sky
+  High) were identified from the track lengths and the songs' key and tempo, not by ear, and the other tracks
+  are named as guesses. Saturn Daytona USA (1995) and other CD-audio discs: the tracks by number only (no
+  image of the 1995 disc with its audio tracks was at hand). What an image can make the import do is bounded:
+  only the 65 Dreamcast song names and 99 tracks, file names made by the port (never taken from the disc), at
+  most 2 GB written, track files in the cue's own folder only. Checked on Windows: the CHD, cue and gdi of the
+  same disc give the same files byte for byte (the cue and gdi made with separate tools: Python's LZMA and
+  zlib, and the reference FLAC decoder); the levelled Dreamcast songs match the disc's own up to their gain;
+  the imported Dreamcast beginner song and the Saturn one were found in the game's sound output in a race;
+  synthetic discs (tones, pregaps, silence, big-endian audio) and damaged or forged ones (missing or cut-short
+  files, file names that climb out of the folder, 20,000 entries, a 1,000-track CHD, a flipped bit) give the
+  right songs or a plain refusal. Also built and run in the Linux build. Not tried: the 1995 Saturn disc's
+  audio, other regions, the Steam Deck, and any way to start it from the settings screen (to come).
 - **Your own music: songs in a `music` folder play in place of the game's.** The folder goes beside
   `daytona.ini` (inside `daytona-data` on the Steam Deck / Linux). A song named `beginner`, `advanced`,
   `expert`, `extra`, `course_select`, `name_entry`, `game_over`, `attract`, `online_lobby`, or
@@ -23,8 +46,8 @@ per-platform build and packaging notes.
   and why a file was not used. Checked on Windows and in the Linux build (software Vulkan): test tones were
   found in the game's own sound output at the course select and in a beginner race (on Windows the race song
   was also heard to loop at its end); files that are damaged, encrypted, too short or of the wrong shape are
-  refused with a log line. Only those two songs were heard in the game; other songs, real music and the Steam
-  Deck itself were not tried.
+  refused with a log line. Only those two songs were heard in the game; other songs and real music were not
+  tried. Also run on a Steam Deck's own hardware in Desktop Mode (a 1280x722 window), not in Gaming Mode.
 - **`[Graphics] anisotropic_filtering` now reaches the native renderer.** The key was already in
   `daytona.ini`, but only the emulated renderer read it. Values, the same as in the Sega Rally port: `app`
   (the default: what the game asks for, which is none, so the picture is as before), `off`, or `2` to `16`
@@ -32,7 +55,8 @@ per-platform build and packaging notes.
   the distant part of a race picture has 9 % and 11 % less fine detail, which shows as less sparkle; the
   near road and the sky do not change. The effect is small, because this renderer still draws from the
   full-size texture, without mip levels. Frame time did not move. Checked on Windows and in the Linux
-  build (software Vulkan); not yet run on a Steam Deck.
+  build (software Vulkan), and run on a Steam Deck's own hardware in Desktop Mode (a 1280x722 window), not
+  in Gaming Mode.
 - **`[Graphics] gamma_ramp`: the console's display gamma ramp, off by default.** The console applies a
   gamma ramp as the picture leaves for the screen. This game installs the system's own, and the port
   reports a TV, so the ramp is the TV curve: 64 shows as 48, 128 as 115, 192 as 185, black and white
@@ -40,7 +64,8 @@ per-platform build and packaging notes.
   picture has always been the brighter of the two. `gamma_ramp = on` applies it (flat colours on the title
   screen then agree with the emulated renderer to 0.16 levels on average, against 5.99 without); `off`,
   the default, is the picture every release has had, pixel for pixel. The settings screen is not darkened
-  by it. Checked on Windows and in the Linux build (software Vulkan); not yet run on a Steam Deck.
+  by it. Checked on Windows and in the Linux build (software Vulkan), and run on a Steam Deck's own
+  hardware in Desktop Mode (a 1280x722 window), not in Gaming Mode.
 - **Building from a fresh clone works again.** Since v1.1.11 a fresh clone stopped at the configure step
   with "generated/rexglue.cmake not found -- Run: scripts/regen.sh", just after that script had run: the
   SDK's tool writes the file only when the manifest names an older SDK version than its own, and the

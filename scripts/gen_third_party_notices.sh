@@ -34,6 +34,8 @@ COMPONENTS_AFTER_SDK=(
 )
 COMPONENTS_AT_END=(
   "Roboto Medium (font, settings overlay; Latin subset embedded in the executable)|Apache-2.0|https://github.com/googlefonts/roboto|dist/Roboto.LICENSE"
+  "puff (zlib contrib; the music import's deflate decoder is adapted from it)|Zlib|https://github.com/madler/zlib/tree/develop/contrib/puff|dist/puff.LICENSE"
+  "MAME chd.cpp / huffman.cpp / chdcodec.cpp (the music import's CHD reading is adapted from them)|BSD-3-Clause|https://github.com/mamedev/mame|dist/MAME-chd.LICENSE"
 )
 # ===================== END OF PER-GAME BLOCK =================================
 

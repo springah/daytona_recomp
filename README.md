@@ -75,6 +75,43 @@ is if it is the plain kind the game's own songs are, with the same number of cha
 The log lists what replaced what, and why a file was not used. The game's own files
 are never changed.
 
+### Music from the Dreamcast or Saturn version
+
+If you own Daytona USA on the Dreamcast or the Saturn, the port can take the music from
+an image of your disc (`.chd`, `.cue` + `.bin`, or `.gdi`):
+
+```
+daytona.exe --import_music="D:\path\to\Daytona USA (USA).chd"
+```
+
+(On the Steam Deck / Linux: `./Daytona-USA-Deck-*.AppImage --import_music="<image>"`.) It
+does not start the game: it imports, prints what it did, and ends. Every song of the disc goes
+to `music/imported/<dreamcast | saturn-cce | ...>/`, with an `import.txt` saying what each one
+is as far as known; copy one into `music` under a slot's name to use it. The beginner,
+advanced and expert songs also go straight into `music` as `beginner.adx`, `advanced.adx`
+and `expert.adx`, but only where you have no song for that slot yet: your own songs are never
+replaced. Importing the same disc again changes nothing. The songs play from the next start.
+
+- **Dreamcast** (Daytona USA, MK-51037, the US disc): the 65 music files, levelled to the
+  XBLA game's loudness like any other song (they are 1 to 4 dB quieter on the disc) and
+  written again in the game's own format; a song that loops keeps its loop. The three
+  placed songs are the Dreamcast arrangements of the three courses' songs. Another region's
+  Dreamcast disc is imported to the library only.
+- **Saturn Championship Circuit Edition** (MK-81213): the 26 CD audio tracks, with the
+  silence at each end cut off, levelled and converted. The three placed songs are the Circuit
+  Edition remixes of The King of Speed, Let's Go Away and Sky High; which track is which was
+  worked out from the disc's track lengths and the songs' key and tempo, not by ear, and the
+  other tracks are named in `import.txt` as guesses.
+- **Saturn Daytona USA** (1995) and any other disc with CD audio tracks: the tracks are
+  imported by number, with no slots filled. (No image of the 1995 Saturn disc with its audio
+  tracks was at hand to make a table for it.)
+
+A copy of a disc that has lost its audio tracks, a Dreamcast disc of another game, or an
+image that is cut short, damaged or names files that are not beside it is refused with the
+reason; a damaged part of a CHD costs only the songs in it. An import writes at most 2 GB and
+stops cleanly if the disk runs short. Copy the image to the PC first: reading it straight
+from a network share works, but a share that stalls can hold the import up.
+
 The **Debug** page of the F4 settings is for bug reports: the wheel and stick
 log switches, which file this run's log is, and "Mark the log".
 

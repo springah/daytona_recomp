@@ -7,6 +7,7 @@
 #include "dt_fps_blend.h"
 #include "dt_d3d9_trace.h"
 #include "dt_music.h"
+#include "dt_music_import.h"
 #include "dt_null_audio.h"
 #include "dt_overlay_font.h"
 #include "dt_plume.h"
@@ -93,6 +94,12 @@ REXCVAR_DEFINE_STRING(data_root, "", "Daytona",
 REXCVAR_DEFINE_BOOL(prepare, false, "Daytona",
                     "Unpack --game into --data_root's game/ folder without a window, then exit");
 REXCVAR_DEFINE_STRING(game, "", "Daytona", "Your Daytona USA XBLA package, for --prepare");
+// `daytona --import_music=<disc image>`: the music of the Dreamcast or Saturn version (a .chd,
+// .cue or .gdi of the player's own disc) into the music folder, without a window. See
+// dt_music_import.h.
+REXCVAR_DEFINE_STRING(import_music, "", "Daytona",
+                      "Import the music of another version of the game from this disc image (.chd, .cue "
+                      "or .gdi) into the music folder, then exit");
 
 // The set-up window (src/launcher), the same one the sibling ports have. It opens by itself when
 // the game data root holds no default.xex; these are the other ways in.
@@ -3115,6 +3122,18 @@ public:
         // --prepare runs here, before any window or runtime exists, and never
         // returns. RecompLauncher passes --data_root; RECOMPLAUNCHER_DATA is
         // the same folder.
+        // --import_music=<disc image>: the music of another version of the game into the music
+        // folder (dt_music_import.h), then the program ends without starting the game.
+        if (!REXCVAR_GET(import_music).empty()) {
+            const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+            const std::filesystem::path base_dir =
+                data_root.empty() ? rex::filesystem::GetExecutableFolder() : data_root;
+            const int code = dt_music::RunImportCommand(rex::to_path(REXCVAR_GET(import_music)), base_dir);
+            rex::FlushLogging();
+            std::fflush(stdout);
+            std::fflush(stderr);
+            std::_Exit(code);
+        }
         if (REXCVAR_GET(prepare)) {
             std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
             if (data_root.empty()) {

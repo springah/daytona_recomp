@@ -215,6 +215,9 @@ set(DAYTONA_SOURCES
     src/dt_null_audio.cpp
     # [Audio] custom_music: the player's own songs from the music folder (WAV/MP3 -> ADX).
     src/dt_music.cpp
+    # --import_music: the music of the player's Dreamcast / Saturn disc image (.chd, .cue, .gdi).
+    src/dt_disc.cpp
+    src/dt_music_import.cpp
     src/dt_shader_dump.cpp
     # Guarded guest-memory reads: a wrong reverse-engineered offset must log,
     # not segfault.
