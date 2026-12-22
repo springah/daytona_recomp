@@ -1,6 +1,6 @@
 // Daytona USA -- the game held still while one of this port's own screens is up (dt_freeze.h).
 //
-// The setting is daytona.ini's [Display] menu_pauses_game (true by default). It is the host
+// The setting is daytona.ini's [Display] menu_pauses_game (false by default). It is the host
 // side of the shared menu library's contract (ports_menu.h, set_paused): while the menu is open
 // the game's own time and all input to it stop, and the window, the menu, the sound device and
 // the presents carry on.
@@ -85,7 +85,7 @@
 #include <utility>
 #include <vector>
 
-REXCVAR_DEFINE_BOOL(menu_pauses_game, true, "UI/Window",
+REXCVAR_DEFINE_BOOL(menu_pauses_game, false, "UI/Window",
                     "Hold the game still while the F4 settings or the F7 achievements list is up: "
                     "no game time passes, the sound stops where it was, nothing pressed reaches "
                     "the game ([Display] menu_pauses_game)");

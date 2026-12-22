@@ -8,10 +8,12 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-- **The game is held still while the F4 settings or the F7 achievements list is open, anywhere.** Until now
-  only a race paused (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the
-  attract demo, replays and results ran on behind the menu, and the keyboard still reached the game. Now the
-  game's frame thread waits at the start of its frame function (between two frames; the port holds no
+- **An option to hold the game still while the F4 settings or the F7 achievements list is open, anywhere:
+  `[Display] menu_pauses_game`, off by default.** Off (the default), nothing changes from v1.2.16: only a
+  race pauses (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the attract
+  demo, replays and results run on behind the menu, and the keyboard still reaches the game. Turned on,
+  with `menu_pauses_game = true` or the F4 settings' row "Pause the game behind this menu" (it takes
+  effect at once), the game's frame thread waits at the start of its frame function (between two frames; the port holds no
   host lock there, and what the game's own code holds at that point was not read, only observed: no
   thread waited on it in any test) and presents the last picture again with the menu over it at the
   display's rate; no other thread is stopped. No game step runs, so no game time passes; the sound is
@@ -29,9 +31,7 @@ per-platform build and packaging notes.
   runs on behind the menu until it is closed, so a failing present cannot leave the menu stuck. In a race the game is still told a system screen is up, and the "gone"
   follows six of its frames after it carries on, so it lands on its own pause screen as before. Quitting
   while it is held (window close, Start+Back held 3 s, the overlay's Quit) exits as usual. Toasts (the key
-  line at the start, an achievement unlocked) do not hold the game. `[Display] menu_pauses_game = true`
-  (also a row of the F4 settings, "Pause the game behind this menu", taking effect at once); `false` is the
-  behaviour of v1.2.16. Only once the game has shown its first picture (from the SEGA logo on). The shape
+  line at the start, an achievement unlocked) do not hold the game. Only once the game has shown its first picture (from the SEGA logo on). The shape
   is the one the shared menu library asks of its host (`set_paused`): `dt_freeze::SetPaused(bool)`.
   SDK: `InputSystem::SetKeyboardClaimedCallback` (the keyboard and mouse counterpart of the gamepads'
   claim; `MNK_KEY_SCRIPT` keys now obey it and the active callback, as real keys and `REX_PAD_SCRIPT` do),
@@ -66,8 +66,9 @@ per-platform build and packaging notes.
   SDL device (muted with `--audio_mute`) through eight holds in two runs. Resized,
   minimised, restored, fullscreen and back to a window (F11 by `DT_FULLSCREEN_SCRIPT`) while held: the
   picture and the menu followed. Quit while held, by `DT_QUIT_AFTER` and by Start+Back held 3 s: exit code 0, 0.2 s after
-  the request. With `menu_pauses_game = false`: no hold, the race notice as before, keys reach the game
-  under F4 as before. The "timing over 300 frames" line leaves the time held out. With `refresh_rate =
+  the request. With `menu_pauses_game = false` (the default; a new install's `daytona.ini` has it, and the
+  F4 row shows it unticked): no hold, the race notice as before, keys reach the game under F4 as before.
+  The "timing over 300 frames" line leaves the time held out. With `refresh_rate =
   display` (100 Hz) an 8 s hold in a race: the first pictures after it were at most 1.67 vblanks apart and
   no step was caught up. Linux (WSL, software Vulkan, the AppImage built by `build_release.sh` with these
   changes): the same race script (F7 from the Main Menu and in a race, the pause menu's Achievements,

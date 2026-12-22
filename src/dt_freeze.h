@@ -1,7 +1,7 @@
 // Daytona USA -- the game held still while one of this port's own screens is up (the F4
 // settings, the F7 / Main Menu achievements list). See dt_freeze.cpp.
 //
-// The setting is daytona.ini's [Display] menu_pauses_game (true by default). Off, the game runs
+// The setting is daytona.ini's [Display] menu_pauses_game (false by default). Off, the game runs
 // on behind the screens as in v1.2.16 (and is paused only in a race, by the "a system screen is
 // up" notice, as since v1.2.14).
 
