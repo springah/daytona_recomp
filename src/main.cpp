@@ -5,6 +5,7 @@
 #include "daytona_debug.h"
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
+#include "dt_freeze.h"
 #include "dt_d3d9_trace.h"
 #include "dt_music.h"
 #include "dt_music_import.h"
@@ -595,6 +596,12 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
         << "startup_hint = true\n"
+        << "# true holds the game still while the F4 settings or the F7 achievements\n"
+        << "# list is up, anywhere: no game time passes, the sound stops where it was\n"
+        << "# and carries on from there, and nothing you press reaches the game. false\n"
+        << "# lets it run on behind them (a race still pauses). Can also be changed in\n"
+        << "# the F4 settings, at once.\n"
+        << "menu_pauses_game = true\n"
         << "letterbox = true\n"
         << "safe_area_x = 100\n"
         << "safe_area_y = 100\n"
@@ -1001,6 +1008,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
 
     if (auto value = ini_bool("display.fullscreen")) SetCvarBool("fullscreen", *value);
     if (auto value = ini_bool("display.startup_hint")) SetCvarBool("show_startup_hints", *value);
+    if (auto value = ini_bool("display.menu_pauses_game")) SetCvarBool("menu_pauses_game", *value);
     if (auto value = ini_int("display.monitor")) SetCvarInt("monitor", ClampInt(*value, 0, 16));
     if (auto value = ini_bool("display.vsync")) {
         SetGpuPluginCvar("vsync", *value ? "true" : "false", "vsync", *value ? "true" : "false", *value);
@@ -1184,6 +1192,7 @@ constexpr IniBinding kIniBindings[] = {
     {"display", "game_resolution", "video_mode_width", "video_mode_height"},
     {"display", "fullscreen", "fullscreen", nullptr},
     {"display", "startup_hint", "show_startup_hints", nullptr},
+    {"display", "menu_pauses_game", "menu_pauses_game", nullptr},
     {"display", "monitor", "monitor", nullptr},
     {"display", "vsync", "vsync", nullptr},
     {"display", "letterbox", "present_letterbox", nullptr},
@@ -1608,6 +1617,7 @@ std::string_view OverlayCvarLabel(std::string_view name) {
     if (name == "stick_speed") return "Stick steering speed";
     if (name == "stick_log") return "Stick log";
     if (name == "show_startup_hints") return "Key hints at start";
+    if (name == "menu_pauses_game") return "Pause the game behind this menu";
     if (name == "wheel_log") return "Wheel log";
     if (name == "monitor") return "Monitor";
     if (name == "wheel") return "Steering wheel";
@@ -3876,10 +3886,16 @@ protected:
             if (rex::Runtime* rt = runtime()) {
                 if (auto* input = static_cast<rex::input::InputSystem*>(rt->input_system())) {
                     g_pad_claim_drawer.store(overlay_imgui_.get());
+                    // With [Display] menu_pauses_game the game is held while a screen
+                    // is up, and every device is the screen's: the pads, and the
+                    // keyboard and mouse too (dt_freeze.h). A key or button still held
+                    // when the game carries on stays hidden from it until let go.
                     input->SetGamepadsClaimedCallback([] {
                         const rex::ui::ImGuiDrawer* drawer = g_pad_claim_drawer.load();
-                        return drawer != nullptr && drawer->HasGamepadNavigation();
+                        return (drawer != nullptr && drawer->HasGamepadNavigation()) ||
+                               dt_freeze::InputClaimed();
                     });
+                    input->SetKeyboardClaimedCallback([] { return dt_freeze::InputClaimed(); });
                     // The Achievements list takes every device, keyboard and
                     // wheel included (see g_achievements_open).
                     input->SetActiveCallback([] {
@@ -3930,6 +3946,8 @@ protected:
                 ShowStartupHint();
                 UpdateAchievementsUi();
                 SendOverlayNoticeIfRace();
+                SendOverlayGoneIfDue();
+                UpdateFreeze();
                 RefreshDisplayRate();
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
@@ -3996,6 +4014,7 @@ protected:
                                     pending);
                     });
                 }
+                UpdateFreeze();   // on this same present
             });
             rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
                 const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
@@ -4357,11 +4376,42 @@ protected:
         // "up" and its "gone" always meet.
         if (open) {
             ++overlay_screens_open_;
+            overlay_gone_pending_ = false;   // the game still has its "up": it stays paused
             SendOverlayNoticeIfRace();
         } else if (overlay_screens_open_ > 0 && --overlay_screens_open_ == 0 && overlay_notice_sent_) {
+            if (dt_freeze::Enabled()) {
+                // The game was held since the screen opened and has not run a frame
+                // to read the "up" yet: "gone" follows once it has (SendOverlayGoneIfDue),
+                // so it lands on its own pause screen as it does without the hold.
+                overlay_gone_pending_ = true;
+                return;
+            }
             overlay_notice_sent_ = false;
             PostOverlayNotice(false);
         }
+    }
+
+    // The deferred "gone" of NoteOverlayScreen: a few of the game's frames after it
+    // carried on. From the pre-draw hook.
+    void SendOverlayGoneIfDue() {
+        if (!overlay_gone_pending_ || dt_freeze::Holding()) return;
+        static constexpr uint32_t kFramesAfterResume = 6;
+        if (dt_freeze::FramesSinceResume() < kFramesAfterResume) return;
+        overlay_gone_pending_ = false;
+        overlay_notice_sent_ = false;
+        PostOverlayNotice(false);
+        REXLOG_WARN("overlay: the game ran {} frames since it carried on -- it is told the system screen "
+                    "is gone",
+                    dt_freeze::FramesSinceResume());
+    }
+
+    // [Display] menu_pauses_game: the game is held while one of this port's
+    // screens is up (dt_freeze.h). From the pre-draw hook, on every present,
+    // and right after the settings open or close.
+    void UpdateFreeze() {
+        const bool up = overlay_settings_ != nullptr || achievements_list_ != nullptr ||
+                        g_achievements_open.load(std::memory_order_acquire);
+        dt_freeze::SetPaused(up);
     }
 
     // Sends the "a system screen is up / gone" notice from the UI thread. The
@@ -4720,6 +4770,7 @@ private:
     bool achievements_noted_ = false;   // this list was announced by NoteOverlayScreen
     int overlay_screens_open_ = 0;      // NoteOverlayScreen's count (render thread only)
     bool overlay_notice_sent_ = false;  // the game was told "up" and is owed "gone"
+    bool overlay_gone_pending_ = false; // that "gone", waiting for the game to run after a hold
     static constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
     std::chrono::steady_clock::time_point display_rate_asked_{};   // RefreshDisplayRate
     std::atomic<int> achievements_key_requests_{0};

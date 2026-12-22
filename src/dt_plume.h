@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -295,6 +296,21 @@ void OnGpuCacheInvalidate(uint32_t base_addr, uint32_t size);
 // 1536 bytes: red, green and blue, 256 big-endian 16-bit entries each, top ten
 // bits used), or nullptr. It goes into the copy into the window.
 void OnFrameEnd(const uint8_t* gamma_ramp);
+
+// The game held still (dt_freeze.h): the last picture the game finished, presented again with
+// the overlay drawn over it (its pre-draw hook runs as at every present). From the game's frame
+// thread, between two of its frames. False when nothing could be shown (no picture yet, a frame
+// still open, a minimised window); the caller paces itself either way. Not counted in the
+// "timing over 300 frames" line.
+bool PresentFrozen();
+// True once there is a finished picture to present again.
+bool HasPicture();
+// How many presents so far ran the overlay's pre-draw hook (where the menu opens and closes).
+uint64_t PreDrawCount();
+// The game's window is minimised (a failing present is expected then).
+bool WindowMinimised();
+// The game was held this long: the "timing over 300 frames" window does not count it.
+void NoteFrozen(std::chrono::steady_clock::duration held);
 
 // Log what resolved and what did not.
 void Dump(const char* reason);

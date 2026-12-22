@@ -34,12 +34,43 @@ class NullAudioDriver : public rex::audio::AudioDriver {
     // thread has scheduled.
     semaphore_->Release(1, nullptr);
     pump_ = std::thread([this] {
+      bool was_paused = false;
+      std::chrono::steady_clock::time_point paused_since{};
+      uint64_t silent_written = 0;
       while (running_.load(std::memory_order_acquire)) {
         std::this_thread::sleep_for(kFramePeriod);
+        if (paused_.load(std::memory_order_acquire)) {
+          // The game is held still (AudioSystem::Pause): no frame is asked of
+          // it, so none piles up to be asked for at once on Resume. The dump
+          // gets the silence a device would play, as many frames as the time
+          // held (the sleep above overshoots), so that it stays a timeline.
+          const auto now = std::chrono::steady_clock::now();
+          if (!was_paused) {
+            was_paused = true;
+            paused_since = now;
+            silent_written = 0;
+          }
+          const auto owed = static_cast<uint64_t>((now - paused_since) / kFramePeriod);
+          for (; silent_written < owed; ++silent_written) WriteSilentFrame();
+          continue;
+        }
+        was_paused = false;
         semaphore_->Release(1, nullptr);
       }
     });
     return true;
+  }
+
+  void SetPaused(bool paused) override {
+    paused_.store(paused, std::memory_order_release);
+    REXLOG_WARN("null audio: {}", paused ? "paused (silence while the game is held)"
+                                         : "resumed");
+  }
+
+  void WriteSilentFrame() {
+    if (dump_ == nullptr) return;
+    static const float zeros[2 * 256] = {};
+    std::fwrite(zeros, sizeof(zeros), 1, dump_);
   }
 
   void Shutdown() {
@@ -86,6 +117,7 @@ class NullAudioDriver : public rex::audio::AudioDriver {
   std::FILE* dump_ = nullptr;
   rex::thread::Semaphore* semaphore_ = nullptr;
   std::atomic<bool> running_{false};
+  std::atomic<bool> paused_{false};
   std::thread pump_;
   uint64_t frames_ = 0;
 };

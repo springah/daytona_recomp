@@ -207,6 +207,8 @@ set(DAYTONA_SOURCES
     src/dt_frame_probe.cpp
     # [Display] refresh_rate: more than 60 pictures a second at the game's own speed (off at 60).
     src/dt_fps_blend.cpp
+    # [Display] menu_pauses_game: the game held still while F4 or F7 is up.
+    src/dt_freeze.cpp
     src/daytona_debug.cpp
     # spike/d3d9-hook-trace phase 0: pass-through D3D9 call tracer (generated).
     src/dt_d3d9_trace.cpp

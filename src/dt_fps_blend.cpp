@@ -44,6 +44,7 @@
 #include "dt_fps_blend.h"
 
 #include "daytona_init.h"
+#include "dt_freeze.h"
 #include "dt_guest_mem.h"
 
 #include <rex/cvar.h>
@@ -930,6 +931,11 @@ REX_HOOK_RAW(sub_821E7ED8) {
 }
 
 REX_HOOK_RAW(sub_8219B320) {
+    // One of the port's screens is up ([Display] menu_pauses_game): the game is held here,
+    // between two frames, until it is gone (dt_freeze.cpp). The time held is owed nothing.
+    static bool resync = false;
+    if (dt_freeze::HoldIfPaused()) resync = true;
+    dt_freeze::CountFrame();
     dt_fps_blend::g_frame_calls.fetch_add(1, std::memory_order_relaxed);
     static const int extra = EnvInt("DT_DOUBLE_DRAW", 0, 7);
     static const bool blend = EnvInt("DT_BLEND", 0, 1) != 0;
@@ -949,6 +955,9 @@ REX_HOOK_RAW(sub_8219B320) {
         g_patches.clear();
     }
     if (extra == 0) SyncVblankRate(hz);
+    // Only the paced mode below counts time; at 60 a hold has nothing to settle, and the flag
+    // must not wait for the rate to be raised later and fire then.
+    if (hz <= 60) resync = false;
     if (hz > 60) {
         // Paced to the display: one picture per vblank (the draw half waits for it), one update
         // per 1/60 s counted in vblanks, so the game keeps its speed at any rate above 60. The
@@ -962,6 +971,12 @@ REX_HOOK_RAW(sub_8219B320) {
         static uint32_t late = 0;
         static double longest = 0.0;
         const auto entered = std::chrono::steady_clock::now();
+        if (resync) {
+            // Just after a hold: the picture before it was on time, and the hold is no lateness.
+            last = entered - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                 std::chrono::duration<double>(1.0 / hz));
+            resync = false;
+        }
         const double periods = std::chrono::duration<double>(entered - last).count() * hz;
         last = entered;
         int due = 60;                         // one vblank's worth

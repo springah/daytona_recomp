@@ -8,6 +8,78 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **The game is held still while the F4 settings or the F7 achievements list is open, anywhere.** Until now
+  only a race paused (since v1.2.14, by the "a system screen is up" notice); the title, the menus, the
+  attract demo, replays and results ran on behind the menu, and the keyboard still reached the game. Now the
+  game's frame thread waits at the start of its frame function (between two frames; the port holds no
+  host lock there, and what the game's own code holds at that point was not read, only observed: no
+  thread waited on it in any test) and presents the last picture again with the menu over it at the
+  display's rate; no other thread is stopped. No game step runs, so no game time passes; the sound is
+  held with the SDK's `AudioSystem::Pause`, waited for at most 250 ms (past that the hold goes on with the
+  sound running and it is resumed whenever the Pause returns), and the device keeps running: what was
+  queued plays out with its last frame faded, then silence that is not counted as an under-run; on the way
+  back the device waits until the device's buffer and two frames more are queued (at most 30 ms) and
+  fades the first in, and after a hold too short for the queue to run out the sound simply carries on.
+  The pads, the keyboard and the mouse read as untouched to the game, typed keys are not queued for it,
+  and a button or key still held when the menu closes stays hidden from the game until it is let go;
+  pad rumble stops, and a wheel's force feedback goes to no force and comes back when the game carries
+  on (its effects updated in place, as when the game changes its gain). The achievements list and the
+  Start+Back chord still read the keyboard while the game is held. If no picture with the menu on it can
+  be made for 2 s while the game is held and the window is not minimised, the hold ends and the game
+  runs on behind the menu until it is closed, so a failing present cannot leave the menu stuck. In a race the game is still told a system screen is up, and the "gone"
+  follows six of its frames after it carries on, so it lands on its own pause screen as before. Quitting
+  while it is held (window close, Start+Back held 3 s, the overlay's Quit) exits as usual. Toasts (the key
+  line at the start, an achievement unlocked) do not hold the game. `[Display] menu_pauses_game = true`
+  (also a row of the F4 settings, "Pause the game behind this menu", taking effect at once); `false` is the
+  behaviour of v1.2.16. Only once the game has shown its first picture (from the SEGA logo on). The shape
+  is the one the shared menu library asks of its host (`set_paused`): `dt_freeze::SetPaused(bool)`.
+  SDK: `InputSystem::SetKeyboardClaimedCallback` (the keyboard and mouse counterpart of the gamepads'
+  claim; `MNK_KEY_SCRIPT` keys now obey it and the active callback, as real keys and `REX_PAD_SCRIPT` do),
+  a `GetRawState` of the keyboard driver's own (what is held, whatever the title may see),
+  `InputSystem::WheelFFHold`, and `AudioDriver::SetPaused`, called by `AudioSystem::Pause` / `Resume` (the
+  SDL driver's fades and its under-run count). The game has no network play to keep running: its
+  Multiplayer entry only shows the "Xbox LIVE privileges" box and `XNetConnect` is a stand-in.
+  Test switches: `DT_FREEZE=0/1` (the setting for one run), `DT_FREEZE_LOG=1` (the game's pad reads after
+  each resume, and any with something pressed), `DT_FREEZE_SCRIPT="60:20"` (holds of so many ms with no
+  screen up), `DT_FREEZE_AUDIO_STALL=<ms>` (the sound's Pause starts that late),
+  `DT_FREEZE_PRESENT_FAIL=<s>` (the held presents are not made from s seconds into a hold). The repo's
+  `daytona.ini` is again what the game writes for a new install (it lacked the `anisotropic_filtering`
+  and `gamma_ramp` comments and the `[Audio]` section). Checked on Windows (unattended, `DT_KEY_TEST` for F4 / F7,
+  `REX_PAD_SCRIPT` and `MNK_KEY_SCRIPT` for presses): title screen, Main Menu, the attract demo (twice) and a
+  Beginner race, held 6 to 10 s each: the game's frame counter did not move (0 frames, 0 pad reads while
+  held), 92 to 100 pictures a second presented on a 100 Hz display, frozen captures identical pixel for
+  pixel; in the race the lap time read 0'14"59 when it was held and 0'14"60 on the pause screen after 9.9 s.
+  The game's sound output (`DT_AUDIO_DUMP`) is silent for exactly the time held, and the half second after
+  each hold at the title and in the attract demo is the same audio, sample for sample, as the half second
+  that followed the one before it in a run without holds. Pad Down moved the settings' selection while
+  held, B closed them and, held 1.5 s past the close, never reached the game; Space held through the
+  close of the F7 list reached the game only on the next press (which picked Resume on the pause screen).
+  The keyboard (`MNK_KEY_SCRIPT`) scrolled the achievements list and closed it with Backspace, opened by
+  F7 from the Main Menu and in a race and by the pause menu's own Achievements entry, while the game was
+  given no key at all; Return+Tab held while the settings were up closed them and quit 3 s later. A Pause
+  held up for 2 s (`DT_FREEZE_AUDIO_STALL`): the hold went on after 250 ms with the sound running, the
+  sound was held when the Pause returned and resumed at the end; with a 1.5 s hold the late Pause was
+  resumed at once. Presents made to fail (`DT_FREEZE_PRESENT_FAIL=3`): the hold ended 2 s later, F4 then
+  closed the menu and the next F4 held the game again. Holds of 20 and 30 ms: "the sound never stopped",
+  no wait, no fade. With the wheel's dry run (`DT_WHEEL_PROBE=2`, no wheel attached): each of four holds in
+  a race set the six effects to 0 % and put them back at the game's own level after (32 % at the last). No under-run line with the
+  SDL device (muted with `--audio_mute`) through eight holds in two runs. Resized,
+  minimised, restored, fullscreen and back to a window (F11 by `DT_FULLSCREEN_SCRIPT`) while held: the
+  picture and the menu followed. Quit while held, by `DT_QUIT_AFTER` and by Start+Back held 3 s: exit code 0, 0.2 s after
+  the request. With `menu_pauses_game = false`: no hold, the race notice as before, keys reach the game
+  under F4 as before. The "timing over 300 frames" line leaves the time held out. With `refresh_rate =
+  display` (100 Hz) an 8 s hold in a race: the first pictures after it were at most 1.67 vblanks apart and
+  no step was caught up. Linux (WSL, software Vulkan, the AppImage built by `build_release.sh` with these
+  changes): the same race script (F7 from the Main Menu and in a race, the pause menu's Achievements,
+  the lists scrolled and closed by keyboard, pad B, quit while held): 0 game frames and 0 pad reads while
+  held, 60 pictures a second, the dump silent for the time held, no key or button reaching the game,
+  exit code 0; four holds with the SDL device (muted): no under-run line (one one-frame under-run after a
+  resume before the device's buffer was waited for too).
+  Pictures while held on Linux come at 60 to 78 a second (the present does not wait there).
+  Not checked: by hand, with a real pad, keyboard, wheel or speakers; the fades heard (the device was
+  muted in every run); a real wheel's forces stopping and coming back; a present failing for a real
+  reason; a replay, results and name entry; the Steam Deck.
+
 - **The music of the Dreamcast and Saturn versions, from your own disc image.** `--import_music=<image>`
   reads a `.chd`, a `.cue` with its `.bin` files, or a `.gdi`, imports the music into `music/imported/<disc>/`
   (with an `import.txt` saying what each song is), puts the beginner, advanced and expert songs into `music`

@@ -6,6 +6,7 @@
 #include "daytona_symbols.h"
 #include "dt_d3d9_trace.h"
 #include "dt_frame_probe.h"
+#include "dt_freeze.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_dump.h"
 #include "dt_aspect.h"
@@ -1219,6 +1220,8 @@ REX_HOOK_RAW(sub_82210458) {
     const uint32_t user = ctx.r3.u32;
     const uint32_t state_ea = ctx.r4.u32;
     __imp__sub_82210458(ctx, base);
+    // What the input system gave the game, before a test switch adds to it.
+    dt_freeze::AfterGamePadRead(base, user, ctx.r3.u32, state_ea);
     dt_autopilot::AfterGetState(base, user, ctx.r3.u32, state_ea);
 }
 DT_TRACE_HOOK(sub_82210468, daytona_debug::HookId::kInputSetState)
