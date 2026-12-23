@@ -240,6 +240,7 @@ set(DAYTONA_SOURCES
     # the SDK overlay (settings/console) drawn by the native renderer.
     src/dt_imgui_blobs.cpp
     src/dt_plume.cpp
+    src/dt_plume_surface.cpp
     src/dt_shader_patchtest.cpp
 )
 

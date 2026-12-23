@@ -3,6 +3,7 @@
 #include "dt_aspect.h"
 #include "dt_blit_blobs.h"
 #include "dt_guest_mem.h"
+#include "dt_plume_surface.h"
 #include "dt_shader_blobs.h"
 
 #include <rex/logging.h>
@@ -2755,6 +2756,8 @@ bool g_window_borrowed = false;
 bool g_window_tried = false;
 // The "not available yet" line is worth saying once, not once per retry.
 bool g_swapchain_warned = false;
+// Tries in a row in which the window gave no surface, or no swapchain on it.
+uint32_t g_swapchain_refused = 0;
 // Whether g_swapchain presents tear-free ([Display] vsync as it was taken up).
 bool g_swapchain_tear_free = true;
 // The window is on another screen than when the swapchain was made (WindowIsOn).
@@ -4549,7 +4552,15 @@ bool TrySwapchain(const char* reason) {
     plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, (tear_free && !d3d12) ? 3 : 2,
                                   d3d12, 2);
     sc.preferMailbox = tear_free && !d3d12 && !FifoAsked();
-    auto chain = g_queue->createSwapChain(sc);
+    if (!d3d12) TestRefuseSurfaces(reason);
+    bool no_surface = false;
+    const auto create = [&] {
+        auto made = g_queue->createSwapChain(sc);
+        no_surface = made != nullptr && !d3d12 && !HasSurface(*made);
+        if (no_surface) made.reset();   // nothing may be asked of that one
+        return made;
+    };
+    auto chain = create();
     // Before the first resize(), so a Vulkan swapchain is made in the wanted
     // mode straight away instead of as FIFO first and again a frame later.
     if (chain != nullptr) chain->setVsyncEnabled(tear_free);
@@ -4585,7 +4596,7 @@ bool TrySwapchain(const char* reason) {
             chain.reset();   // a window takes only one surface at a time
             sc.textureCount = mailbox ? 3 : 2;
             sc.preferMailbox = mailbox;
-            chain = g_queue->createSwapChain(sc);
+            chain = create();
             if (chain == nullptr) return false;
             chain->setVsyncEnabled(true);
             if (chain->isEmpty()) chain->resize();
@@ -4600,21 +4611,26 @@ bool TrySwapchain(const char* reason) {
     }
     if (chain == nullptr || chain->isEmpty()) {
         // Say WHICH, because they are different faults with the same symptom:
-        // a null chain is a surface that could not be created, an empty one is
-        // a window with no size yet -- and only the second is worth retrying.
-        const bool null_chain = (chain == nullptr);
-        if (!g_swapchain_warned) {
+        // the window gives no surface (or the driver no swapchain on it), or it
+        // has no size yet. Both are tried again at the guest's next Swap.
+        if (chain == nullptr || (chain->getWidth() != 0 && chain->getHeight() != 0)) {
+            // One line for each try; after ten in a row only for every 300th.
+            if (++g_swapchain_refused <= 10 || g_swapchain_refused % 300 == 0) {
+                REXLOG_WARN("plume: no picture for now ({}) -- {}; try {}, the next one comes with the next picture",
+                            reason, no_surface ? "the window gave no surface to show it on"
+                                               : "the swapchain could not be created", g_swapchain_refused);
+            }
+        } else if (!g_swapchain_warned) {
             g_swapchain_warned = true;
-            REXLOG_WARN("plume: swapchain not available yet ({}) -- {}. Composing headless and "
-                        "retrying; if this never resolves the window never got a size.",
-                        reason, null_chain ? "the surface could not be created"
-                                           : "the window has no size yet (0x0)");
+            REXLOG_WARN("plume: swapchain not available yet ({}) -- the window has no size yet (0x0). Composing "
+                        "headless and retrying; if this never resolves the window never got a size.", reason);
         }
         return false;
     }
 
     g_swapchain = std::move(chain);
     g_swapchain_tear_free = tear_free;
+    g_swapchain_refused = 0;
     // Vulkan's acquire is only valid with a semaphore to signal, and the
     // present must wait on the submit that wrote the backbuffer. D3D12 gets by
     // with neither -- passing nullptr worked there and left the Deck's guest
@@ -4721,11 +4737,13 @@ bool FollowVsyncSetting() {
 
 // The window is on another screen (WindowIsOn). Plume asks a surface for its present modes once, when it is made, so
 // the choice made for the first screen (TrySwapchain) would stay, and with it what the settings say about it. On D3D12
-// every screen has the same. False when there is no swapchain to present to for now.
+// every screen has the same. With vsync on nothing is made again either: the old surface goes before the new one is
+// there, a risk for a choice that only vsync off depends on, and switching it off chooses anew (FollowVsyncSetting).
+// False when there is no swapchain to present to for now.
 bool FollowScreen() {
     if (!g_screen_changed.load(std::memory_order_relaxed)) return true;
     g_screen_changed.store(false, std::memory_order_relaxed);
-    return OnD3D12() || SwapchainAnew("the window is on another screen");
+    return OnD3D12() || g_swapchain_tear_free || SwapchainAnew("the window is on another screen");
 }
 
 bool EnsureSwapchainSized() {
@@ -7820,7 +7838,7 @@ void RetrySwapchain() {
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     // Un-latch the one-shot fault line so the periodic attempt reprints WHICH
-    // fault it is (null chain vs 0x0 window) with current information.
+    // fault it is (no surface vs 0x0 window) with current information.
     if (speak) g_swapchain_warned = false;
     TrySwapchain("swap hook");
     if (speak && g_swapchain == nullptr) {

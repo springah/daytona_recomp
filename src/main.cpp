@@ -4544,6 +4544,8 @@ protected:
             dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
             // For the settings' text size: the size of that display.
             ReadShownDisplay();
+            // The screen the first swapchain is made for: a move after this is one, also before the game runs.
+            TellRendererTheScreen();
         }
     }
 
@@ -4698,12 +4700,17 @@ protected:
             rex::ui::Window* const w = window();
             if (w == nullptr) return;
             if (rate) dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
-            int count = 0;
-            if (SDL_Window** windows = SDL_GetWindows(&count)) {
-                if (count > 0) dt_plume::WindowIsOn(SDL_GetDisplayForWindow(windows[0]));
-                SDL_free(windows);
-            }
+            TellRendererTheScreen();
         });
+    }
+
+    // UI thread.
+    static void TellRendererTheScreen() {
+        int count = 0;
+        if (SDL_Window** windows = SDL_GetWindows(&count)) {
+            if (count > 0) dt_plume::WindowIsOn(SDL_GetDisplayForWindow(windows[0]));
+            SDL_free(windows);
+        }
     }
 
 
@@ -4989,6 +4996,7 @@ protected:
     // UI thread, one per frame while the set-up window is up.
     void SetupTick() {
         if (!setup_frames_active_) return;
+        RefreshDisplay();   // the game's own hook for it is not there yet
         const bool shown = dt_plume::PresentOverlayOnly();
         if (setup_env_ == nullptr) return;   // the dialog is up; that was its frame
         if (shown) {
