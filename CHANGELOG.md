@@ -85,6 +85,15 @@ per-platform build and packaging notes.
   writing into the old one breaks off too (a full disk, for one), the complete settings stay in `daytona.ini.saved`. No
   later save touches that file, and the log names it at every start of the game. Until now it was deleted. Checked by
   script on Windows with the failure made on purpose (`DT_TEST_INI_CUT=1`), for F11, "Save to config" and the new menu.
+- **A steering wheel's forces are stopped before the game ends**, by every ordinary way out: the window's close button,
+  Quit, Start and Back held, and the game's own Exit Game. Until now nothing told the wheel, and what it did then was up
+  to its driver. The game waits half a second for that at the most. On Windows a force that has played for an hour
+  without a stop is started again; it would have ended after 71 minutes. The forces while playing are as before. Checked
+  by script on Windows without a wheel, with the dry run (the same force commands) and with stand-ins that have no
+  motor (the same time to close). **Not checked with a real wheel**, so nobody has felt the forces stop. A crash still
+  stops nothing.
+- For builders: the four wheel pages of the new menu moved into the `ports_menu` library (`PMENU_REXGLUE_WHEEL`), for
+  the sibling ports to use. The pages' pictures, settings and log lines are the same before and after.
 - Removed: the test switch `DT_UPDATE_OPEN_PAGE`, which opened a browser.
 - **An option to hold the game still while the old F4 settings or the old F7 achievements list is open, anywhere:
   `[Display] menu_pauses_game`, off by default.** Only with `settings_menu = old`: the new menu never holds the game,

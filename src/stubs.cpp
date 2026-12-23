@@ -1197,6 +1197,9 @@ REX_HOOK_RAW(AudioSubmitRenderFrame) {
 namespace dt_wheel_probe {
 void AfterGetCapabilities(uint8_t* base, uint32_t user, uint32_t result, uint32_t caps_ea);
 }
+namespace dt_wheel {
+void StopForcesForExit();  // dt_wheel.cpp; for LaunchTitle below
+}
 REX_HOOK_RAW(sub_82210450) {
     uint32_t n = daytona_debug::RecordHook(daytona_debug::HookId::kInputGetCapabilities, ctx);
     if (ShouldLog(n)) {
@@ -1367,6 +1370,9 @@ REX_HOOK_RAW(LaunchTitle) {
     // 'XLNI_DASH_ARCADE'). The recompiled standalone title can't relaunch, so we
     // exit cleanly. (Ignoring it and continuing → heap corruption; see notes.)
     REXLOG_INFO("Daytona requested title launch/exit path='{}'; closing PC port", launch_path);
+    // A steering wheel may go on pushing after a program that did not say stop. Half a second at the most. (The
+    // window's close button and "title exited" do this in the SDK.)
+    dt_wheel::StopForcesForExit();
     rex::FlushLogging();  // the log file is written on a background thread: drain it (2026-12-21)
     std::fflush(nullptr);
     std::_Exit(0);

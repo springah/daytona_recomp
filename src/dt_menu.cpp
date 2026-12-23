@@ -9,6 +9,7 @@
 #include <ports_menu_rexglue/input_reader.h>
 #include <ports_menu_rexglue/keys_page.h>
 #include <ports_menu_rexglue/updates_page.h>
+#include <ports_menu_rexglue/wheel_pages.h>
 
 #include <rex/logging.h>
 
@@ -106,7 +107,9 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         std::vector<Row> rows = SettingRows({"stick_dead_zone", "stick_response", "stick_speed", "key_ramp"});
         rows.push_back(Row::open_page("Keyboard keys",
                                       [&menu] { return shared::MakeKeysPage(menu, "Keyboard keys", KeyRows()); }));
-        rows.push_back(Row::open_page("Steering wheel", [&menu, input] { return MakeWheelPage(menu, input); }));
+        rows.push_back(Row::open_page("Steering wheel", [&menu, input] {
+            return shared::MakeWheelPage(menu, "Steering wheel", WheelPages(input));
+        }));
         return rows;
     });
     const std::string& achievements = host.overlay.achievements_entry;
@@ -134,8 +137,7 @@ std::unique_ptr<GameMenu> MakeGameMenu(Host host) {
     auto menu = std::make_unique<GameMenu>(host.overlay);
     host.settings.set_fullscreen = menu->FullscreenApply();
     host.settings.set_window_size = menu->WindowSizeApply();
-    host.settings.wheel_works = [input = host.overlay.input] { return WheelWorks(input); };
-    host.settings.wheel_forces_work = [input = host.overlay.input] { return WheelForcesWork(input); };
+    host.settings.wheel = WheelPages(host.overlay.input);
     menu->SetUp(Settings(host.settings), host.settings.file,
                 [&host, owner = menu.get()](pmenu::Menu& m) { AddPages(m, owner, host); });
     return menu;

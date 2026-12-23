@@ -27,7 +27,6 @@ using pmenu::When;
 
 using pmenu::rexglue::Base;
 using pmenu::rexglue::Cvar;
-using pmenu::rexglue::DeviceSwitch;
 using pmenu::rexglue::HostSetting;
 using pmenu::rexglue::OfCvar;
 using pmenu::rexglue::Pick;
@@ -173,62 +172,6 @@ std::vector<Spec> ControlsSpecs() {
     return all;
 }
 
-// The rows of the Steering wheel page, then the four that are set by turning or pressing (dt_menu_wheel.cpp). Those are
-// text in the SDK's own format ("auto", "2-", "1DD2:100C/1+", "a:0 b:1"), kept as it was typed until it is changed.
-std::vector<Spec> WheelSpecs(const SettingsHost& host) {
-    std::vector<Spec> all;
-    all.push_back(DeviceSwitch(Toggle(Base("wheel_enabled", "Use a steering wheel",
-                                           "Gives a wheel to player 1. Switched on, it may need plugging in again.",
-                                           "Wheel", "enabled"),
-                                      "true"),
-                               "wheel", host.wheel_works));
-    all.push_back(OfCvar(Slide(Base("wheel_rotation", "Wheel rotation",
-                                    "Degrees the wheel turns from one end to the other. The same number as in the "
-                                    "wheel's own software.",
-                                    "Wheel", "rotation"),
-                               90, 1440, 10, " degrees", "270"),
-                         "wheel_rotation"));
-    all.push_back(DeviceSwitch(Toggle(Base("wheel_force_feedback", "Force feedback", "The game's forces on the wheel.",
-                                           "Wheel", "force_feedback"),
-                                      "true"),
-                               "wheel_force_feedback", host.wheel_forces_work));
-    all.push_back(OfCvar(Slide(Base("wheel_strength", "Strength",
-                                    "Every force, in percent of what the game asks for.", "Wheel",
-                                    "force_feedback_strength"),
-                               0, 400, 10, " %", "100"),
-                         "wheel_force_feedback_strength"));
-    all.push_back(OfCvar(Slide(Base("wheel_centring", "Centring spring",
-                                    "The pull back to the middle, on top of Strength. Collisions keep their push.",
-                                    "Wheel", "force_feedback_centring"),
-                               0, 200, 10, " %", "100"),
-                         "wheel_force_feedback_centring"));
-    all.push_back(OfCvar(Slide(Base("wheel_dead_zone", "Centre dead zone",
-                                    "The part around the middle where the centring spring does not pull.", "Wheel",
-                                    "force_feedback_dead_zone"),
-                               0, 25, 1, " %", "0"),
-                         "wheel_force_feedback_dead_zone"));
-    all.push_back(OfCvar(Toggle(Base("wheel_light_steering", "Light steering",
-                                     "The lighter steering the game asks for while driving. Off may calm a wheel that "
-                                     "swings from side to side.",
-                                     "Wheel", "force_feedback_light_steering"),
-                                "true"),
-                         "wheel_force_feedback_light_steering"));
-    all.push_back(OfCvar(Toggle(Base("wheel_flip_push", "Reverse collision push",
-                                     "For a wheel that pushes toward the wall instead of away from it.", "Wheel",
-                                     "force_feedback_flip_push"),
-                                "false"),
-                         "wheel_force_feedback_flip_push"));
-    for (const auto& [cvar, key] : {std::pair{"wheel_steering_axis", "steering_axis"},
-                                    std::pair{"wheel_accelerator_axis", "accelerator_axis"},
-                                    std::pair{"wheel_brake_axis", "brake_axis"},
-                                    std::pair{"wheel_buttons", "buttons"}}) {
-        Setting s = Pick(Base(cvar, key, "", "Wheel", key), {{"auto", "Auto"}}, "auto");
-        s.keep_unlisted = true;
-        all.push_back(OfCvar(std::move(s), cvar));
-    }
-    return all;
-}
-
 std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
     std::vector<Spec> all;
@@ -265,11 +208,7 @@ std::vector<Spec> DebugSpecs(const SettingsHost& host) {
                                {"info", "Info"}, {"debug", "Debug"}, {"trace", "Trace"}},
                               "warn"),
                          "log_level"));
-    all.push_back(OfCvar(Toggle(Base("wheel_log", "Wheel log",
-                                     "Logs the wheel's axes and buttons, and every force the game sends it.", "Wheel",
-                                     "log"),
-                                "false"),
-                         "wheel_log"));
+    all.push_back(pmenu::rexglue::WheelLogSetting(host.wheel));
     all.push_back(OfCvar(Toggle(Base("stick_log", "Stick log",
                                      "Logs what the game makes of the stick, and what the stick settings did.",
                                      "Diagnostics", "stick_log"),
@@ -290,7 +229,7 @@ std::vector<HostSetting> Settings(const SettingsHost& host) {
     add(ControlsSpecs());
     // (The keys' defaults are the ones they have in this run: SetKeyboardDefaults in main.cpp.)
     add(pmenu::rexglue::KeySettings(KeyRows()));
-    add(WheelSpecs(host));
+    add(pmenu::rexglue::WheelSettings(host.wheel));
     add(DebugSpecs(host));
     return all;
 }

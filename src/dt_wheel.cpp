@@ -50,6 +50,11 @@ bool Enabled();
 void Drive(const uint8_t* base, uint32_t pad_ea, rex::input::WheelState& state);
 }  // namespace dt_wheel_probe
 
+namespace dt_wheel {
+// Before a hard exit of the port's own while the game runs: every force off, half a second at the most.
+void StopForcesForExit();
+}  // namespace dt_wheel
+
 namespace {
 
 uint32_t LoadU32(const uint8_t* base, uint32_t ea) {
@@ -73,6 +78,14 @@ rex::input::InputSystem* Input() {
     auto* emulator = kernel_state ? kernel_state->emulator() : nullptr;
     return emulator ? static_cast<rex::input::InputSystem*>(emulator->input_system()) : nullptr;
 }
+
+}  // namespace
+
+void dt_wheel::StopForcesForExit() {
+    if (rex::input::InputSystem* input = Input()) input->StopForcesForExit();
+}
+
+namespace {
 
 // The game's layout: the input manager holds four pad records (88 bytes each,
 // from +0) and four wheel records (120 bytes each, from +360).

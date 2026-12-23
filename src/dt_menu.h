@@ -5,12 +5,12 @@
 //
 // The menu itself is the ports_menu library, and everything any game on this SDK needs around it is that library's second
 // part, ports_menu_rexglue: its life on the overlay (OverlayMenu, whose header says who calls what when), the input, the
-// store over the settings in force and the ini file, the pages for the keys, the achievements and the updates, the window's
-// size. Here are the settings, the pages they are on, and the words.
+// store over the settings in force and the ini file, the pages for the keys, the steering wheel, the achievements and the
+// updates, the window's size. Here are the settings, the pages they are on, and the words.
 //
 //   dt_menu_settings.*   every setting: label, values, ini key, how it applies
 //   dt_menu_keys.*       the rows of the Keyboard keys page
-//   dt_menu_wheel.*      the Steering wheel pages
+//   dt_menu_wheel.*      what the Steering wheel pages are told about this game
 //   dt_menu.cpp          the pages, and what the Updates page asks and says
 //
 // In a race the game is told a system screen is up and goes to its own pause screen, as with the old settings

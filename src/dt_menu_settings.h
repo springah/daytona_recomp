@@ -8,6 +8,7 @@
 #pragma once
 
 #include <ports_menu_rexglue/cvar_settings.h>
+#include <ports_menu_rexglue/wheel_pages.h>
 
 #include <functional>
 #include <string>
@@ -39,8 +40,7 @@ struct SettingsHost {
     // What the two window settings do with a new value ("true", "1600x900"). MakeGameMenu fills them in; an empty second
     // one = the size waits for the next start.
     std::function<void(const std::string&)> set_fullscreen, set_window_size;
-    // The wheel, or its forces, are in use now (for the note on the two switches). MakeGameMenu as well.
-    std::function<bool()> wheel_works, wheel_forces_work;
+    pmenu::rexglue::WheelHost wheel;       // MakeGameMenu as well (dt_menu_wheel.h)
 };
 
 // Every setting of the menu.
