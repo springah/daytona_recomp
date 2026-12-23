@@ -272,7 +272,11 @@ class Check:
             command += ["--game_data_root=" + (game or self.args.game), "--user_data_root=../saves of the check"]
         command += (["--update"] if update else []) + list(extra)
         with open(os.path.join(self.out, "stderr.txt"), "ab") as err:
-            return subprocess.Popen(command, cwd=self.inst, env=env, stdin=subprocess.DEVNULL, stdout=err, stderr=err)
+            try:
+                return subprocess.Popen(command, cwd=self.inst, env=env, stdin=subprocess.DEVNULL, stdout=err, stderr=err)
+            except FileNotFoundError:  # an update lost it: a failure, and the other cases still run
+                self.want("there is a program to start", False)
+                return subprocess.Popen([sys.executable, "-c", "raise SystemExit(99)"], stdin=subprocess.DEVNULL, stdout=err, stderr=err)
 
     def exe_in_use(self):
         """A program that runs cannot be opened for writing: a sharing violation. (A write-protected one is "access denied".)"""
@@ -350,8 +354,6 @@ class Check:
 
     def want_start(self, version, line=None, tidy=True):
         """A plain start: the whole version, the game comes up, the player's ini as it was."""
-        if not os.path.isfile(self.path(EXE)):
-            return self.want("there is a program to start", False)
         ini = self.read("daytona.ini")
         code = self.collect(self.start())
         if line:
@@ -364,8 +366,6 @@ class Check:
 
     def want_stop(self, line, told):
         """A start that must not go on."""
-        if not os.path.isfile(self.path(EXE)):
-            return self.want("there is a program to start", False)
         code = self.collect(self.start())
         self.want("the start stops", code == 1 and "settings menu is in use" not in self.log, "exit code %s" % code)
         self.want_log("it says why", line)
