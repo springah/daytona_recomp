@@ -33,9 +33,9 @@
 #   TEST=1                test runs afterwards; game data from GAME_DATA
 #                         (default ~/dt1112/daytona_recomp/extracted), TEST_SECONDS (default 120)
 #   JOBS=<n>              build jobs (default 10)
-#   PORTS_MENU=<repo>     the ports_menu library's git repository, for a ref that does not carry it as
-#                         a submodule (default: the folder ports_menu beside SRC). Its commit
-#                         PORTS_MENU_REF=<commit> (required then) is put into thirdparty/ports_menu.
+#   PORTS_MENU=<repo>     the ports_menu library's git repository, only for a ref from before it was a
+#                         submodule (default: the public one, over the network). PORTS_MENU_REF=<commit>
+#                         (default: the commit the submodule began with) goes into thirdparty/ports_menu.
 #   USERLAND=<folder>     an Ubuntu 22.04 userland that is already set up, used read-only (default:
 #                         J/root, set up when missing), for a second J beside the release one
 #   NAME_TAG=<text>       a test file: "-<text>" goes into the finished file's name in J/out
@@ -45,7 +45,8 @@ set -euo pipefail
 J="${J:-$HOME/dt-jammy}"
 SRC="${SRC:-/mnt/d/projects/daytona_recomp}"
 GAME_DATA="${GAME_DATA:-$HOME/dt1112/daytona_recomp/extracted}"
-PORTS_MENU="${PORTS_MENU:-$(dirname "$SRC")/ports_menu}"
+PORTS_MENU="${PORTS_MENU:-https://github.com/springah/ports_menu.git}"
+PORTS_MENU_REF="${PORTS_MENU_REF:-35355f6}"
 root="${USERLAND:-$J/root}"
 MAX_GLIBC=2.35
 clone="$J/src/daytona_recomp"
@@ -153,12 +154,14 @@ init_subs() {
 init_subs "$clone" "$SRC"
 off="$("${G[@]}" -C "$clone" submodule status --recursive | grep -vc '^ ' || true)"
 [ "$off" = 0 ] || die "$off submodules are not at the recorded commit"
-# The menu library, while the ref does not record it as a submodule.
+# The menu library, for a ref that needs it and does not record it as a submodule yet. (Plain files, no .git of its own.)
 if grep -q DAYTONA_PORTS_MENU_DIR "$clone/CMakeLists.txt" && [ ! -f "$clone/thirdparty/ports_menu/CMakeLists.txt" ]; then
-  [ -n "${PORTS_MENU_REF:-}" ] || die "$ref needs the ports_menu library: set PORTS_MENU_REF=<commit> (of $PORTS_MENU)"
+  menu="$(mktemp -d)"
+  "${G[@]}" clone -q --no-checkout "$PORTS_MENU" "$menu" || die "$ref needs the ports_menu library, and $PORTS_MENU cannot be cloned"
   mkdir -p "$clone/thirdparty/ports_menu"
-  "${G[@]}" -C "$PORTS_MENU" archive "$PORTS_MENU_REF" | tar -x -C "$clone/thirdparty/ports_menu"
-  echo "   ports_menu at $("${G[@]}" -C "$PORTS_MENU" rev-parse --short "$PORTS_MENU_REF^{commit}")"
+  "${G[@]}" -C "$menu" archive "$PORTS_MENU_REF" | tar -x -C "$clone/thirdparty/ports_menu"
+  echo "   ports_menu at $("${G[@]}" -C "$menu" rev-parse --short "$PORTS_MENU_REF^{commit}"), from $PORTS_MENU"
+  rm -rf "$menu"
 fi
 if [ -n "${LOCAL_CHANGES:-}" ]; then
   mapfile -t subs < <("${G[@]}" -C "$clone" submodule foreach --quiet --recursive 'echo "$displaypath"')

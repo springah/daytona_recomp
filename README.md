@@ -21,8 +21,9 @@ its last build.
 <a href="https://recomplauncher.com/game/daytona-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 1. Download the Windows zip or the Steam Deck / Linux AppImage from
-   [Releases](https://github.com/springah/daytona_recomp/releases). The current
-   version is **v1.2.16**.
+   [Releases](https://github.com/springah/daytona_recomp/releases). The newest
+   one is **v1.2.16**; this page describes the source, which is ahead of it, and
+   says what is not in a release yet.
 2. Start `daytona.exe` or the AppImage.
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it.
@@ -50,12 +51,15 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - A set-up window that takes your game package and unpacks it
 - One file to download: `daytona.exe` with no DLLs, or an AppImage
 - Update check: Windows downloads and installs, Linux opens the new version's page
-- In the next release: your own music from a `music` folder, or from your own
-  Dreamcast or Saturn disc image; see [docs/MUSIC.md](docs/MUSIC.md)
-- In the next release: anisotropic filtering, for sharper road and ground at a
-  distance
-- In the next release: the console's gamma ramp, with darker middle tones, off by
-  default
+
+Not in a release yet:
+
+- The settings menu described below
+- An update install that survives being cut off (Windows)
+- Your own music from a `music` folder, or from your own Dreamcast or Saturn
+  disc image; see [docs/MUSIC.md](docs/MUSIC.md)
+- Anisotropic filtering, for sharper road and ground at a distance
+- The console's gamma ramp, with darker middle tones, off by default
 
 What each item does, and what was and was not tested, is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -76,11 +80,11 @@ beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
 for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
 
-This menu is new in the next release. So far it has only been tried by scripted
-runs: on Windows, and on Linux in WSL on software Vulkan only, never on a Steam
-Deck or on real graphics hardware there. Not by hand, not with a real wheel.
-`settings_menu = old` under `[Display]` brings back the one of v1.2.16, for one
-release.
+This menu is new and not in a release yet; v1.2.16 has another one. So far it
+has only been tried by scripted runs: on Windows, and on Linux in WSL on software
+Vulkan only, never on a Steam Deck or on real graphics hardware there. Not by
+hand, not with a real wheel. `settings_menu = old` under `[Display]` brings back
+the one of v1.2.16 for now.
 
 ## Build
 

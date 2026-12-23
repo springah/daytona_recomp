@@ -268,7 +268,8 @@ set(DAYTONA_PORTS_MENU_DIR "${CMAKE_SOURCE_DIR}/thirdparty/ports_menu" CACHE PAT
 if(NOT EXISTS "${DAYTONA_PORTS_MENU_DIR}/CMakeLists.txt")
     message(FATAL_ERROR
         "The ports_menu library is not in ${DAYTONA_PORTS_MENU_DIR}.\n"
-        "  Configure with -DDAYTONA_PORTS_MENU_DIR=<its source folder> (see BUILDING.md step 4)")
+        "  It is a submodule: git submodule update --init --recursive\n"
+        "  (or, for a copy elsewhere, -DDAYTONA_PORTS_MENU_DIR=<its source folder>; see BUILDING.md step 4)")
 endif()
 set(PMENU_IMGUI_TARGET imgui CACHE STRING "The SDK's Dear ImGui" FORCE)
 set(PMENU_BUILD_TESTHOST OFF CACHE BOOL "" FORCE)
@@ -386,7 +387,17 @@ endif()
 
 # Version for the window title (see main.cpp OnPreLaunchModule). Passed unquoted
 # and stringized in-source so it survives both the clang-cl and clang++ drivers.
-target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${PROJECT_VERSION})
+# -DDAYTONA_TEST_VERSION=9.9.9: a build that calls itself that, the "newer release" of scripts/update_check.py.
+if(DAYTONA_TEST_VERSION)
+    target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${DAYTONA_TEST_VERSION})
+else()
+    target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${PROJECT_VERSION})
+endif()
+
+# The SDK's rex_app.cpp puts up a message box when a launch fails. Through ShowOrLogMessageBox (main.cpp) an unattended
+# run gets it in its log instead (RECOMP_NO_BOXES).
+set_source_files_properties("${REXGLUE_SHARE_DIR}/rex_app.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "ShowSimpleMessageBox=ShowOrLogMessageBox")
 
 # The executable the recompiled code was made from, by its SHA-1: the set-up window installs only that one (any other
 # default.xex would run the wrong code and crash somewhere later). A hash, never the file; a tree configured without

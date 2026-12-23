@@ -39,8 +39,9 @@ per-platform build and packaging notes.
     ("Quit and update", which asks first); on Linux the page has its address and opens it, but in a Steam Deck's Gaming
     Mode it only has the address.
 
-  For builders: the menu is the `ports_menu` library, shared with other ports, and its second part for games on this
-  SDK (BUILDING.md; Linux AppImage: `PORTS_MENU_REF`, PORTS.md). Test switch: `DT_MENU_SCRIPT`.
+  For builders: the menu is the [ports_menu](https://github.com/springah/ports_menu) library, shared with other ports,
+  and its second part for games on this SDK. It is a new submodule: `git submodule update --init --recursive` brings it
+  into an existing clone (BUILDING.md). Test switch: `DT_MENU_SCRIPT`.
 
   Checked by scripted, unattended runs on Windows: every page and what it writes, the input kept from the game, the
   keys, F7 and the game's own Achievements entry, the unlock notice, Updates against a stand-in for GitHub, the wheel
@@ -57,6 +58,34 @@ per-platform build and packaging notes.
   for the whole file, and the rest was lost. Now nothing is written and the log says why. Checked by script on Windows
   for F11 and "Save to config" (the end of the file locked: before, 7757 bytes became 4098; now it stays as it was); the
   set-up window's by reading only.
+- **An update on Windows that is cut off no longer leaves half a program.** Until now the files were moved with nothing
+  written down: a crash, a power cut or a closed window in the wrong moment could leave no `daytona.exe`. Now every
+  unpacked file is checked against the zip's own list and brought onto the disk first, the names and SHA-256 of the old
+  and new files are written down (`_update_swap.txt`), and each file is replaced, `daytona.exe` last, in one step where
+  Windows allows that. The `.exe` and `.dll` files are read again right after that: one that a virus scanner took away or
+  changed brings the old version back, and so does a new version that "Restart now" cannot start. The old files stay until
+  the next start has checked the new ones: it finishes the update, or puts the old version back, or says what to do and
+  does not go on. Closing the window while the files are exchanged waits for that, 15 s at the most; when the install
+  fails meanwhile, the window stays and says so. A second start waits as well, 15 s at the most, by whatever path the
+  program was started, and comes up as the new version; if the other copy is not done by then (it may still be
+  downloading), it says so and ends. A second install at the same time is refused. "Restart now" keeps the program's
+  arguments (`--data_root` and the like), and "Quit and update" leaves out those for the set-up window. After an install
+  the set-up window no longer offers to play with the old program. Write-protected files are replaced like the others.
+  An `.old` file whose successor is missing or empty is put back, not deleted. Only `.exe` and `.dll` files decide;
+  `daytona.ini` and the texts are the player's.
+  Known gaps: on exFAT and FAT32, and wherever Windows refuses the one step, there is a moment without a `daytona.exe`;
+  a `daytona.exe` that is gone or does not start can repair nothing (RUN.txt says what to do for both). A Windows shutdown
+  is not held back: the next start repairs. Releases are not signed. The update FROM v1.2.16 is still made by v1.2.16's
+  own code.
+  Checked by script on Windows only (`scripts/update_check.py`): killed after each file operation, damaged files, files
+  taken away, a second start, two installs at once, the window closed, held and write-protected files, a folder with
+  Japanese and Russian letters. **Not checked:** a real power cut, a real exFAT disk, a full disk, a network share, a
+  virus scanner, a Windows shutdown, an update from GitHub itself, by hand.
+- **`daytona.ini`: when a save breaks off, all of it is kept.** If the new file cannot take the old one's place and
+  writing into the old one breaks off too (a full disk, for one), the complete settings stay in `daytona.ini.saved`. No
+  later save touches that file, and the log names it at every start of the game. Until now it was deleted. Checked by
+  script on Windows with the failure made on purpose (`DT_TEST_INI_CUT=1`), for F11, "Save to config" and the new menu.
+- Removed: the test switch `DT_UPDATE_OPEN_PAGE`, which opened a browser.
 - **An option to hold the game still while the old F4 settings or the old F7 achievements list is open, anywhere:
   `[Display] menu_pauses_game`, off by default.** Only with `settings_menu = old`: the new menu never holds the game,
   and a new `daytona.ini` does not have the line. Off (the default), nothing changes from v1.2.16: only a

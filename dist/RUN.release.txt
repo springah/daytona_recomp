@@ -250,6 +250,10 @@ SETTINGS AND LOGS
   settings screen of the versions up to 1.2.16, for this one release: there
   "Save to config" writes the file.
 
+  If a file daytona.ini.saved appears beside daytona.ini, a save failed half
+  way (a full disk, for one): it holds all the settings of that moment.
+  Rename it to daytona.ini with the game closed, or delete it.
+
   Or edit daytona.ini next to the executable by hand, then restart - the file
   is read at startup, not live. It covers window size, fullscreen, monitor
   and vsync under [Display]; filtering under [Graphics]; and log level under
@@ -315,6 +319,22 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   installs it with the game not running.
   Nothing is asked of the network unless you press one of these buttons or
   start with --update.
+  An update that is cut off (a crash, a power cut) is put right by the next
+  start: it checks every program file and brings back the old version when
+  the new one is not whole. If it cannot, it says so and what to do, and does
+  not start the game. A window closed while the files are being put in place
+  waits until that is done, 15 seconds at the most. The same goes for a
+  second start of the game while an update is being installed.
+  The next start can only do that when there is a daytona.exe that starts.
+  - daytona.exe is gone (a power cut on an exFAT or FAT32 stick, or a virus
+    scanner took it): rename daytona.exe.old to daytona.exe and start it.
+  - daytona.exe does not start: unpack the download (the zip) over the
+    folder and let it replace every file except daytona.ini, which holds your
+    settings. Your saved games and game files stay. The same is the way to
+    update by hand.
+  Do not keep a file of your own named daytona.exe.old there: it is removed.
+  (The update from v1.2.16 itself is still made by v1.2.16's own way, which
+  has none of this.)
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer and

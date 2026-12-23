@@ -30,6 +30,7 @@
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system.h>
 #include <rex/system/xthread.h>
 #include <rex/ui/flags.h>
 #include <rex/ui/imgui_drawer.h>
@@ -324,11 +325,39 @@ std::filesystem::path g_missing_game_path;
 enum class RootSource { kDefault, kExplicit, kIni };
 RootSource g_root_source = RootSource::kDefault;
 
+// daytona.ini.saved, .saved2, ...: the complete text of a save that broke off (ReplaceTextFile).
+std::filesystem::path SavedName(std::filesystem::path target, int n) {
+    target += ".saved" + (n > 1 ? std::to_string(n) : std::string());
+    return target;
+}
+
+// The newest of them beside `path` (beside what it points at, when it is a link), or nothing.
+std::string SavedBeside(std::filesystem::path path) {
+    std::error_code ec;
+    if (std::filesystem::is_symlink(path, ec)) {
+        if (auto real = std::filesystem::weakly_canonical(path, ec); !ec && !real.empty()) path = std::move(real);
+    }
+    std::string newest;
+    std::filesystem::file_time_type newest_time{};
+    for (int n = 1; n < 100; ++n) {
+        const std::filesystem::path name = SavedName(path, n);
+        const auto time = std::filesystem::last_write_time(name, ec);
+        if (ec) continue;
+        if (newest.empty() || time > newest_time) {
+            newest = rex::path_to_utf8(name.filename());
+            newest_time = time;
+        }
+    }
+    return newest;
+}
+
 // Replaces a text file in one step. The lines go to "<name>.tmp" beside it, and only a file that
 // was written in full takes the name: until 2026-12-17 daytona.ini was emptied and rewritten in
 // place with no check, so a full disk or a kill in the middle left an empty file (every setting
 // gone), and a folder that cannot be written lost the settings without a word. False with the
-// reason in `why`; the file that was there is untouched then.
+// reason in `why`; the file that was there is untouched then, but for one case: it had to be
+// rewritten in place and that broke off. All of the text is then in "<name>.saved" beside it, which
+// no later save touches (SavedBeside).
 bool ReplaceTextFile(const std::filesystem::path& path, const std::string& text, std::string* why) {
     const auto fail = [why](std::string text) {
         if (why != nullptr) *why = std::move(text);
@@ -369,8 +398,16 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::string& text,
     // OneDrive or Dropbox syncing the folder, an editor. The old in-place rewrite worked then, so
     // the rename is tried a few times (this runs on the render thread: 5 x 50 ms at most) and then
     // the file is rewritten in place as before; the .tmp written in full has shown there is room.
+    // DT_TEST_INI_CUT=1, for a check: this program's first save cannot do that, and the disk fills
+    // up half way through the file itself.
+    static std::atomic<bool> test_cut{std::getenv("DT_TEST_INI_CUT") != nullptr};
+    const bool cut_short = test_cut.exchange(false);
     for (int attempt = 0;; ++attempt) {
-        std::filesystem::rename(tmp, target, ec);
+        if (cut_short) {
+            ec = std::make_error_code(std::errc::permission_denied);
+        } else {
+            std::filesystem::rename(tmp, target, ec);
+        }
         if (!ec) return true;
         if (attempt == 4) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -379,14 +416,28 @@ bool ReplaceTextFile(const std::filesystem::path& path, const std::string& text,
     {
         std::ofstream out(target, std::ios::binary | std::ios::trunc);
         if (out) {
-            out << text;
+            out << (cut_short ? text.substr(0, text.size() / 2) : text);
             out.flush();
         }
-        if (!out) {
+        if (!out || cut_short) {
+            // The file may be cut short now. The complete one stays beside it, under a name of its
+            // own: the next save reads the short file, and writes over the .tmp.
             out.close();
-            std::filesystem::remove(tmp, ec);
-            return fail("the new file could not take its place (" + reason + ") and the file could "
-                        "not be rewritten in place");
+            std::filesystem::path kept = tmp;
+            for (int n = 1; n < 100; ++n) {
+                std::filesystem::path name = SavedName(target, n);
+                if (std::filesystem::exists(name, ec)) continue;
+                std::filesystem::rename(tmp, name, ec);
+                if (!ec) kept = std::move(name);
+                break;
+            }
+            const std::string text_why = "the new file could not take its place (" + reason +
+                                         ") nor be written into it; all of it is in " +
+                                         rex::path_to_utf8(kept.filename());
+            REXLOG_ERROR("{}: {}. Rename that one to {} with the game closed",
+                         rex::path_to_utf8(target.filename()), text_why,
+                         rex::path_to_utf8(target.filename()));
+            return fail(text_why);
         }
     }
     std::filesystem::remove(tmp, ec);
@@ -2987,11 +3038,7 @@ protected:
             wrapped(nullptr, how);
             const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
             wrapped(&dim, g_answer.page_url);
-            // DT_UPDATE_OPEN_PAGE=1 (test runs): as if the button was pressed, once.
-            static bool auto_open = std::getenv("DT_UPDATE_OPEN_PAGE") != nullptr;
-            const bool open_now = auto_open;
-            auto_open = false;
-            if (ImGui::Button(kUpdateAction, button_size) || open_now) {
+            if (ImGui::Button(kUpdateAction, button_size)) {
                 const bool opened = recomp::update::OpenInBrowser(updater_, g_answer.page_url);
                 REXLOG_WARN("overlay: update check: the release page {} {}", g_answer.page_url,
                             opened ? "was handed to the browser" : "could not be opened");
@@ -3149,11 +3196,28 @@ REXCVAR_DEFINE_BOOL(update, false, "Daytona",
 #define DAYTONA_UPDATE_STR2(x) #x
 #define DAYTONA_UPDATE_STR(x) DAYTONA_UPDATE_STR2(x)
 
+// The SDK's rex_app.cpp, which this port compiles itself, calls this in place of its ShowSimpleMessageBox (CMakeLists.txt):
+// a launch that fails puts no box on the screen of an unattended run (RECOMP_NO_BOXES). It has logged the text already.
+namespace rex {
+void ShowOrLogMessageBox(SimpleMessageBoxType type, std::string_view message) {
+    if (recomp::update::BoxesOff()) {
+        REXLOG_WARN("message box (not shown): {}", message);
+        return;
+    }
+    ShowSimpleMessageBox(type, message);
+}
+}  // namespace rex
+
+// What DaytonaApp::FinishUpdate had to say before there was a log file.
+std::vector<std::string> g_update_notes;
+
 class DaytonaApp : public rex::ReXApp {
 public:
     using rex::ReXApp::ReXApp;
 
     static std::unique_ptr<rex::ui::WindowedApp> Create(rex::ui::WindowedAppContext& ctx) {
+        // First of all, whatever this start is for: an update that an earlier run did not finish.
+        FinishUpdate();
         // --prepare runs here, before any window or runtime exists, and never
         // returns. RecompLauncher passes --data_root; RECOMPLAUNCHER_DATA is
         // the same folder.
@@ -3181,18 +3245,55 @@ public:
             std::fflush(stderr);
             std::_Exit(code);
         }
-        // The updater shared with the sibling ports (src/update/self_update.h). What an earlier update left behind
-        // (the replaced files, moved aside) goes first. --update itself is answered later, by the set-up window's
-        // Updates page (OnFinalizePaths).
-        recomp::update::CleanUp(UpdaterConfig(), rex::filesystem::GetExecutableFolder());
+        // (--update is answered later, by the set-up window's Updates page: OnFinalizePaths.)
         return std::unique_ptr<DaytonaApp>(new DaytonaApp(ctx, "daytona", PPCImageConfig));
+    }
+
+    // The updater shared with the sibling ports (src/update/self_update.h): the first start after an update checks the
+    // files and removes the old ones, and one after an update that was cut off puts the old version back. Before
+    // anything reads or writes beside the exe. Does not return when this start must not go on. The log file is not
+    // open yet: what there is to say waits in g_update_notes, and goes to stderr when the program ends here.
+    static void FinishUpdate() {
+#ifdef _WIN32
+        namespace update = recomp::update;
+        const std::filesystem::path folder = rex::filesystem::GetExecutableFolder();
+        const update::Recovery found = update::FinishInterrupted(UpdaterConfig(), folder);
+        if (!found.log.empty()) g_update_notes.push_back(found.log);
+        if (found.next == update::Recovery::Next::kGoOn) {
+            if (std::string left = update::CleanUp(UpdaterConfig(), folder); !left.empty()) {
+                g_update_notes.push_back(std::move(left));
+            }
+            return;
+        }
+        // A command without a window is waited for by whoever gave it: no message box, and no second program.
+        const bool command = REXCVAR_GET(prepare) || !REXCVAR_GET(import_music).empty();
+        std::string tell = found.player;
+        int code = 1;
+        if (found.next == update::Recovery::Next::kRestart) {
+            if (!command && update::Relaunch(UpdaterConfig(), folder)) {
+                code = 0;
+            } else {
+                tell = "The game was updated while it started. Start it again.";
+            }
+        }
+        std::fprintf(stderr, "update: %s\n", found.log.c_str());
+        if (!tell.empty()) {
+            std::fprintf(stderr, "update: for the player: %s\n", tell.c_str());
+            if (!command) daytona::launcher::ShowMessage("Daytona USA - update", tell);
+        }
+        rex::FlushLogging();
+        std::fflush(stdout);
+        std::fflush(stderr);
+        std::_Exit(code);
+#endif
     }
 
     // --update when the set-up window cannot be shown: the same check, download and install as a
     // few plain message boxes, then the program ends (the new one was started, or nothing was
     // changed). Never returns.
     [[noreturn]] static void UpdateByMessageBoxes() {
-        recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder());
+        recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder(),
+                                  daytona::launcher::SetupArguments());
         rex::FlushLogging();  // drain the background log file writer
         std::fflush(stdout);
         std::fflush(stderr);
@@ -3279,6 +3380,12 @@ protected:
         SetKeyboardDefaults();
         SetNewFileDefaults();
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
+        // Said at every start until the player has seen to it: which of the two files is the better
+        // one is his to say.
+        if (const std::string saved = SavedBeside(base_dir / "daytona.ini"); !saved.empty()) {
+            g_ini_notes.push_back("a save once failed half way: " + saved + " holds all the settings of "
+                                  "that moment. Rename it to daytona.ini with the game closed, or delete it");
+        }
         // The player's own songs: a music folder beside daytona.ini, converted ones kept in the
         // cache (dt_music.cpp; put in place in OnPostSetup, before the game starts).
         dt_music::SetFolders(base_dir / "music", paths.cache_root / "music");
@@ -3322,6 +3429,8 @@ protected:
     std::optional<rex::PathConfig> OnFinalizePaths(
         const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {
         namespace launcher = daytona::launcher;
+        for (const std::string& note : g_update_notes) REXLOG_WARN("update: {}", note);
+        g_update_notes.clear();
         const std::filesystem::path exe_dir = rex::filesystem::GetExecutableFolder();
         const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
@@ -3358,6 +3467,8 @@ protected:
             EnsureOverlayStack();
             drawer = overlay_imgui_.get();
         }
+        // (DT_UPDATE_BOXES=1: a test of the message-box route, as if there were no set-up window. RECOMP_NO_BOXES with it.)
+        if (update_asked && recomp::update::BoxesOff() && std::getenv("DT_UPDATE_BOXES") != nullptr) UpdateByMessageBoxes();
         if (drawer == nullptr) {
             if (update_asked) UpdateByMessageBoxes();
             REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; the missing game data is "
@@ -3711,14 +3822,66 @@ protected:
         REXLOG_WARN("Quit requested ({})", source);
         app_context().CallInUIThread([this] {
             if (settings_menu_) settings_menu_->SaveNow();   // quit from the open menu
-            if (rex::ui::Window* w = window()) w->RequestClose();
+            if (MayEnd()) CloseWindow();
         });
     }
 
     // The window's close button or Alt+F4, with the new settings menu open: its changes are kept, as when it closes.
+    // (RequestClose does not come by here. Nor does a Windows shutdown or log-off, which ends the program where it
+    // stands: an exchange of the files that this cuts off is put right at the next start.)
     bool OnWindowCloseRequested() override {
         if (settings_menu_) settings_menu_->SaveNow();
-        return true;
+        return MayEnd();
+    }
+
+    void CloseWindow() {
+        if (rex::ui::Window* w = window()) w->RequestClose();
+    }
+
+    // Every way out asks this first (UI thread). False while the set-up window's update is exchanging the program's
+    // files: the window then stays and closes by itself as soon as that is over, or after 15 s (an exchange that was
+    // cut off is put right at the next start: FinishUpdate). When the install failed it stays, to say so.
+    bool MayEnd() {
+        using clock = std::chrono::steady_clock;
+        if (recomp::update::HoldExit()) {
+            using daytona::launcher::LauncherDialog;
+            LauncherDialog* const dialog = end_asked_ != clock::time_point{} ? LauncherDialog::instance() : nullptr;
+            if (dialog == nullptr) return true;
+            const auto ended = dialog->HowTheExchangeEnded();
+            if (ended == LauncherDialog::AfterExchange::kDone) {
+                REXLOG_WARN("update: the files are in place; closing now");
+                return true;
+            }
+            recomp::update::ReleaseExit();
+            if (ended == LauncherDialog::AfterExchange::kFailed) {
+                REXLOG_WARN("update: the install failed; the window stays open to say so");
+                end_asked_ = {};
+                return false;
+            }
+        }
+        if (end_asked_ == clock::time_point{}) {
+            end_asked_ = clock::now();
+            REXLOG_WARN("update: asked to close while the files are being exchanged; waiting for that");
+            if (auto* dialog = daytona::launcher::LauncherDialog::instance()) dialog->WillClose();
+        }
+        if (clock::now() - end_asked_ >= std::chrono::seconds(15)) {
+            REXLOG_WARN("update: the exchange of the files did not end in 15 s; closing now");
+            return true;
+        }
+        if (!end_retry_) {
+            end_retry_ = SDL_AddTimer(
+                             100,
+                             [](void* self, SDL_TimerID, Uint32) -> Uint32 {
+                                 auto* app = static_cast<DaytonaApp*>(self);
+                                 app->app_context().CallInUIThread([app] {
+                                     app->end_retry_ = false;
+                                     if (app->MayEnd()) app->CloseWindow();
+                                 });
+                                 return 0;   // one shot
+                             },
+                             this) != 0;
+        }
+        return false;
     }
 
     // The Start+Select chord: open/close the settings overlay, and quit when
@@ -4044,7 +4207,7 @@ protected:
                             // F4 > Check for updates > Quit and update (Windows): the
                             // new start opens the set-up window's Updates page, which
                             // installs with this game gone.
-                            if (!daytona::launcher::RestartOnUpdatePage()) return false;
+                            if (!daytona::launcher::RestartOnUpdatePage(UpdaterConfig())) return false;
                             RequestQuit("overlay: quit and update");
                             return true;
                         });
@@ -4768,7 +4931,7 @@ protected:
         };
         host.updater = UpdaterConfig();
         host.quit_and_update = [this] {
-            if (!daytona::launcher::RestartOnUpdatePage()) return false;
+            if (!daytona::launcher::RestartOnUpdatePage(UpdaterConfig())) return false;
             RequestQuit("the menu: quit and update");
             return true;
         };
@@ -4927,6 +5090,8 @@ private:
     std::string fullscreen_saved_;   // the fullscreen cvar as daytona.ini last had it from this run
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;
     bool quit_after_armed_ = false;
+    std::chrono::steady_clock::time_point end_asked_{};   // MayEnd: when it first had to say no
+    bool end_retry_ = false;                              // MayEnd: it asks again by itself
 
     // The set-up window's frames (StartSetupFrames). setup_env_ holds the dialog's
     // settings until the first frame is on screen and the dialog is made.

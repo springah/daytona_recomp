@@ -136,15 +136,14 @@ cmake --preset win-amd64-release      # or linux-amd64-release
 cmake --build out/build/win-amd64-release --target daytona
 ```
 
-The in-game settings menu is the `ports_menu` library, a source folder of its own
-that is expected in `thirdparty/ports_menu`; with it elsewhere, add
-`-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. It uses the Dear ImGui the
-SDK builds. Its second part, `ports_menu_rexglue` (folder `rexglue/`), has what any
+The in-game settings menu is the [ports_menu](https://github.com/springah/ports_menu)
+library, a submodule at `thirdparty/ports_menu`. A clone made with
+`--recurse-submodules` has it; for an older one, `git submodule update --init
+--recursive` brings it. To build against a copy elsewhere, add
+`-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
+the SDK builds. Its second part, `ports_menu_rexglue` (folder `rexglue/`), has what any
 game on this SDK needs around the menu; `src/dt_menu*` has this game's settings,
-pages and words. The library is not a submodule yet, so a clone does not bring
-it: on Linux and macOS the same `-D` works for a build by hand, and
-`scripts/build_appimage_jammy.sh` takes its commit in `PORTS_MENU_REF`
-([PORTS.md](PORTS.md)).
+pages and words.
 
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
@@ -221,6 +220,35 @@ the achievements key and `DT_ACH_TOAST_TEST=60` shows the unlock notice; for the
 Updates page `RECOMP_UPDATE_TEST_URL=http://127.0.0.1:<port>` stands in for GitHub
 (`src/update/self_update.h`).
 
+The update install (`src/update/`, shared with the sibling ports: keep the copies
+identical) has a check of its own, on Windows, in a scratch folder and against a
+stand-in for GitHub:
+
+```sh
+python scripts/update_check.py --cur <daytona.exe> --new <a build that calls itself 9.9.9> --game <folder with default.xex>
+```
+
+The second one is a build in a folder of its own with `-DDAYTONA_TEST_VERSION=9.9.9`
+(never release that). It kills the program after each file operation of the exchange,
+damages files, starts a second copy, lets two install at once, closes the window, and
+wants one whole version after every next start. Its switches, `DT_UPDATE_AUTO` and
+`RECOMP_UPDATE_TEST_SWAP`, do nothing without a right `RECOMP_UPDATE_TEST_URL`; with a
+wrong one the check answers with an error and asks nobody. The updater takes only a tag
+that names a version (`v1.2.3`, no number of more than six digits), and refuses a zip
+with two names that differ in case only, a name ending in `.old` or `.new`, or one
+beginning with `_update_`. Where there is no set-up window, `--update` installs on the
+window's own thread: Windows may call the program "not responding" meanwhile.
+
+`DT_TEST_INI_CUT=1` lets the program's first save of `daytona.ini` break off half way,
+as on a full disk: all of the text has to be in `daytona.ini.saved` then.
+
+**Set `RECOMP_NO_BOXES=1` for every unattended run, of whatever kind.** No message box
+comes up then: not for a launch that fails, an unfinished update, or `--update` where
+there is no set-up window. The text goes to the log or to stderr (`message box (not
+shown): ...`) and the program goes on as after OK; a question is answered with No, with
+`RECOMP_NO_BOXES=yes` and a stand-in for GitHub with Yes. `DT_UPDATE_BOXES=1` with it takes `--update` by the
+message-box way.
+
 `PMENU_TEST_SLOW_DRAW=<ms>` makes every picture take that much longer, as a slow
 graphics card does: the menu has to appear with 100, and with 600 it closes itself
 after a second or two and gives the game its input back.
@@ -263,5 +291,6 @@ docs/                   the README's screenshot
 generated/              codegen output (gitignored, regenerate via regen.sh)
 thirdparty/rexglue-sdk  ReXGlue SDK submodule, pinned at a recorded commit of the fork
 thirdparty/plume        plume rendering abstraction submodule
+thirdparty/ports_menu   in-game settings menu submodule, shared with sibling ports
 thirdparty/smol-v       SPIR-V compression (Vulkan path)
 ```

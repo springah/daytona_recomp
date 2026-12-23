@@ -140,6 +140,10 @@ SETTINGS
   screen of the versions up to 1.2.16, for this one release: there "Save to
   config" writes the file.
 
+  If a file daytona.ini.saved appears beside daytona.ini, a save failed half
+  way (a full disk, for one): it holds all the settings of that moment.
+  Rename it to daytona.ini with the game closed, or delete it.
+
   Or edit daytona-data/daytona.ini by hand, then restart; most keys have a
   comment. internal_resolution_scale under [Graphics] draws the game above
   720p (2, 3, ... or "window" for the window's own size, which follows the

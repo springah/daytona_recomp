@@ -37,7 +37,13 @@ namespace daytona::launcher {
 // Updates page (the in-game "Check for updates" hands the install over to it: the install replaces the exe, which
 // cannot happen in the running game). The caller quits right after a true. Windows only: false elsewhere, and when
 // the program could not be started.
-bool RestartOnUpdatePage();
+bool RestartOnUpdatePage(const recomp::update::Config& updater);
+
+// The arguments that opened the set-up window (update::Relaunch, `without`): the updated program goes on without them.
+const std::vector<std::string>& SetupArguments();
+
+// A plain message box, before there is a window of our own. Windows only; nothing elsewhere.
+void ShowMessage(const std::string& title, const std::string& text);
 
 class LauncherDialog final : public rex::ui::ImGuiDialog {
  public:
@@ -80,6 +86,13 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   // A file or folder dropped on the window (UI thread).
   void AddSource(const std::filesystem::path& path);
 
+  // The program was asked to end while an update exchanges its files, and ends as soon as that is over (UI thread).
+  void WillClose() { will_close_ = true; }
+  // Asked when the exchange that WillClose was about is over (UI thread). kFailed: the player has not seen that yet, so
+  // the window stays and shows it.
+  enum class AfterExchange { kNotYet, kDone, kFailed };
+  AfterExchange HowTheExchangeEnded();
+
   // Keyboard and gamepad navigation, and the dialog owns the input while it is up.
   bool WantsGamepadNavigation() const override { return true; }
 
@@ -100,6 +113,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   void DrawDone();
   void DrawUpdate();
   void StartUpdateCheck();
+  void PollUpdateInstall();
 
   void StartInstall(std::vector<std::filesystem::path> sources, bool records_stamp, bool no_copy);
   std::filesystem::path PlayRoot() const;
@@ -148,6 +162,8 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   std::shared_ptr<recomp::update::Progress> update_progress_;
   recomp::update::InstallResult update_result_;
   bool update_installed_ = false;
+  bool files_changed_ = false;  // recomp::update::Waiting after an install
+  bool will_close_ = false;
 
   static inline LauncherDialog* instance_ = nullptr;
 };

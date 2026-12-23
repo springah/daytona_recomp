@@ -5,3 +5,6 @@
 	path = thirdparty/rexglue-sdk
 	url = https://github.com/springah/rexglue-sdk.git
 	branch = unified/main
+[submodule "thirdparty/ports_menu"]
+	path = thirdparty/ports_menu
+	url = https://github.com/springah/ports_menu.git

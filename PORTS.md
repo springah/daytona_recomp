@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 47 changes (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 52 changes, at `7237ffe` (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, the app's own
@@ -129,11 +129,10 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
   ref, submodules cloned from the checkout's own submodule folders (no
   network), `generated/` copied in. `LOCAL_CHANGES=1` also carries the
   checkout's uncommitted changes (for a test, not a release).
-- The settings menu's library, `ports_menu`, is not a submodule yet: name its
-  commit with `PORTS_MENU_REF=<commit>` (of the repository in `PORTS_MENU`, by
-  default the folder `ports_menu` beside the checkout) and the script puts it
-  into `thirdparty/ports_menu` of the clone. Once the ref records it as a
-  submodule, neither variable is needed.
+- The settings menu's library, `ports_menu`, is a submodule like the others. Only
+  for a ref from before it was one the script fetches it by itself, from
+  https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default `35355f6`;
+  `PORTS_MENU=<repository>` names another source).
 - A test build beside the release one: `J=<another folder>
   USERLAND=~/dt-jammy/root NAME_TAG=<text>` uses the finished userland
   read-only and puts the text into the file's name.
@@ -229,7 +228,9 @@ sibling futari port):
    writing); by hand, use 7z: .NET `Compress-Archive` writes non-spec backslash
    entries and no wrapper folder.
 4. **Diff the new bundle's file list against the previous release** before
-   publishing, and confirm every difference is intended.
+   publishing, and confirm every difference is intended. The in-game update
+   (Windows) only adds and replaces files: one that a new bundle no longer has
+   stays in the player's folder.
 5. **The Linux AppImage is made on Linux** (WSL or the Deck), never from
    Windows, so the Unix mode bits survive. Test it both ways before attaching
    it: start the file, and start it unpacked (`--appimage-extract`, then

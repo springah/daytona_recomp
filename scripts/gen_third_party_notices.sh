@@ -25,12 +25,13 @@ TITLE_RULE_LEN=46                             # length of the "====" line under 
 SDK_PARTS="rexruntime, xenos GPU plugin"      # what the SDK entry says the bundle ships
 USE_TRACY=1                                   # 1 if TracyClient ships in the bundle
 # Repo-relative licence files that must exist (a submodule this port vendors itself).
-REQUIRED_FILES=(thirdparty/plume/LICENSE)
+REQUIRED_FILES=(thirdparty/plume/LICENSE thirdparty/ports_menu/LICENSE)
 # Extra components, "name|licence|upstream|licence path (relative to the SDK, else to the repo)".
 # AFTER_SDK entries are listed straight after the SDK entry, AT_END ones after the SDK's own list.
 COMPONENTS_AFTER_SDK=(
   "plume (render interface behind the native renderer)|MIT|https://github.com/renderbag/plume|thirdparty/plume/LICENSE"
   "smol-v (SPIR-V compression, Vulkan path)|MIT / public domain|https://github.com/aras-p/smol-v|thirdparty/smol-v/license.txt"
+  "ports_menu (in-game settings menu)|BSD-3-Clause|https://github.com/springah/ports_menu|thirdparty/ports_menu/LICENSE"
 )
 COMPONENTS_AT_END=(
   "Roboto Medium (font, settings overlay; Latin subset embedded in the executable)|Apache-2.0|https://github.com/googlefonts/roboto|dist/Roboto.LICENSE"
