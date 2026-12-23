@@ -61,6 +61,7 @@ kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
                                  wintypes.DWORD, wintypes.HANDLE]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 # Nor any box of Windows' own (a DLL that is missing or damaged, a crash); the programs started here inherit this.
 kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
@@ -304,15 +305,20 @@ class Check:
         time.sleep(1)
         return False
 
+    def finished(self, process, seconds=60):
+        """Its exit code. One that hangs is ended and counts as a failure; the other cases still run."""
+        try:
+            return process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            self.want("it ended by itself", False)
+            return None
+
     def collect(self, process=None, seconds=90):
         """Waits for the program, and for one it started in its place; self.log is what they all wrote."""
         code = None
         if process is not None:
-            try:
-                code = process.wait(seconds)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                self.want("it ended by itself", False)
+            code = self.finished(process, seconds)
             time.sleep(0.5)
         if not self.wait_ended():
             self.want("what it started ended by itself too", False)
@@ -429,7 +435,7 @@ class Check:
         self.fresh("B1 install and restart")
         odd = ['--zz_check=a "quoted" word\\', "--zz_empty=", "--zz_path=C:\\with space\\"]
         process = self.start(update=True, press="install,restart", seconds=20, extra=["--daytona_setup"] + odd)
-        process.wait(90)
+        self.finished(process, 90)
         time.sleep(1)
         running = self.running()
         line = running[0][1] if running else ""
@@ -496,7 +502,7 @@ class Check:
                            seconds=hold // 1000 + 12)
         self.wait_for("_update_swap.txt")
         time.sleep(0.5)
-        code = self.start(exe=os.path.join(folder, EXE) if folder else None).wait(60)
+        code = self.finished(self.start(exe=os.path.join(folder, EXE) if folder else None))
         self.collect(first)
         if folder:
             os.rmdir(folder)  # the link alone
@@ -519,7 +525,7 @@ class Check:
         first = self.start(update=True, press="install,quit", swap="hold:6000", seconds=18)
         self.wait_for("_update_tmp")
         second = self.start(update=True, press="install", seconds=8)  # starts, waits for the first, and goes away for the new one
-        second.wait(60)
+        self.finished(second)
         self.collect(first)
         self.want("one install, not two", len(re.findall(r"the update to v9\.9\.9 is whole", self.log)) == 1)
         self.want_whole("new")
@@ -529,8 +535,8 @@ class Check:
         other = subprocess.Popen([self.path(EXE)], cwd=self.inst, env=dict(os.environ, RECOMP_NO_BOXES="1"),
                                  creationflags=0x4)  # CREATE_SUSPENDED
         try:
-            self.start(update=True, press="install,quit", seconds=20).wait(60)
-            self.start().wait(60)  # the new version's first start
+            self.finished(self.start(update=True, press="install,quit", seconds=20))
+            self.finished(self.start())  # the new version's first start
             self.want_whole("new")
             self.want("only the old exe is still there, on the list", sorted(self.left()) == ["_update_old.txt", "daytona.exe.old"],
                       ", ".join(self.left()))
@@ -547,7 +553,7 @@ class Check:
         self.wait_for("_update_swap.txt")
         self.want("the other one had not begun to install yet", len([p for p, _ in self.server.requests if p.endswith(".zip")]) == 1)
         self.collect(first)
-        second.wait(60)
+        self.finished(second)
         self.log += self.logs()
         self.want("the second one is refused", len(re.findall(r"update install: Another copy of the game is installing an update; "
                                                               r"nothing was changed", self.log)) == 1)
@@ -558,24 +564,39 @@ class Check:
         self.fresh("D7 two installs at the same moment")
         both = [self.start(update=True, press="install", swap="wait:4000,hold:3000", seconds=25) for _ in range(2)]
         for process in both:
-            process.wait(60)
+            self.finished(process)
         self.collect()
         self.want("one goes through", len(re.findall(r"update install: Updated to", self.log)) == 1)
         self.want("the other one is refused", len(re.findall(r"update install: (?:Another copy of the game is installing|The last update "
                                                              r"is waiting).*othing was changed", self.log)) == 1)
         self.want_whole("new")
         self.want_start("new", r"the update to v9\.9\.9 is whole")
-
-    def wait_requests(self, count, seconds=30):
-        """Until the stand-in has been asked so often."""
-        until = time.time() + seconds
-        while time.time() < until and len(self.server.requests) < count:
-            time.sleep(0.05)
+        self.fresh("D8 a second start, and the new exe is gone when it wants to go on with it")
+        first = self.start(update=True, press="install,quit", swap="hold:5000,late", seconds=18)
+        self.wait_for("_update_swap.txt")
         time.sleep(0.5)
-        return self.want("the check is asked for", len(self.server.requests) >= count)
+        code = self.finished(self.start())
+        self.collect(first)
+        self.want("the second one ends", code == 1, "exit code %s" % code)
+        self.want_log("the player is told what happened", r"for the player: The new version could not be started .*is back in its place")
+        self.want_whole("old")
+        self.want_start("old")
+        self.fresh("D9 another start finishes the update while this window is minimised")
+        first = self.start(update=True, press="install", swap="hold:5000", seconds=30)
+        self.wait_for("_update_swap.txt")
+        self.want("the window is minimised", self.windows_of(first, lambda w: user32.ShowWindowAsync(w, 6)))
+        self.finished(self.start())  # waits, and goes on as the new version, which checks the files and removes the list
+        self.wait_gone("_update_swap.txt")
+        time.sleep(1)
+        self.windows_of(first, lambda w: user32.ShowWindowAsync(w, 4))
+        self.collect(first)
+        # (Seen: a minimised window goes on and takes the result at once. Waiting() would say the same later: the exe is another one.)
+        self.want_log("it offers no Play", r"update install: Updated to .*no Play from here")
+        self.want_whole("new")
+        self.want_start("new")
 
-    def close_window(self, process):
-        """What the title bar's close button sends."""
+    def windows_of(self, process, do):
+        """`do` for every window of the program; True when there was one."""
         found = []
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -588,8 +609,26 @@ class Check:
 
         user32.EnumWindows(look, 0)
         for hwnd in found:
-            user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            do(hwnd)
         return bool(found)
+
+    def wait_gone(self, name, seconds=30):
+        until = time.time() + seconds
+        while time.time() < until and os.path.exists(self.path(name)):
+            time.sleep(0.1)
+        return self.want("%s goes" % name, not os.path.exists(self.path(name)))
+
+    def wait_requests(self, count, seconds=30):
+        """Until the stand-in has been asked so often."""
+        until = time.time() + seconds
+        while time.time() < until and len(self.server.requests) < count:
+            time.sleep(0.05)
+        time.sleep(0.5)
+        return self.want("the check is asked for", len(self.server.requests) >= count)
+
+    def close_window(self, process):
+        """What the title bar's close button sends."""
+        return self.windows_of(process, lambda w: user32.PostMessageW(w, 0x0010, 0, 0))  # WM_CLOSE
 
     def group_E(self):
         for case, press in (("E1 window closed during the exchange", "install"), ("E2 Quit during the exchange", "install,quit")):
@@ -759,7 +798,7 @@ class Check:
         first = self.start(update=True, press="install", swap="hold:5000", seconds=17)
         self.wait_for("_update_swap.txt")
         time.sleep(0.5)
-        code = self.start(extra=["--prepare", "--data_root=" + os.path.join(self.out, "nowhere")], headless=True).wait(60)
+        code = self.finished(self.start(extra=["--prepare", "--data_root=" + os.path.join(self.out, "nowhere")], headless=True))
         self.collect(first)  # (--prepare has no window)
         self.want("it ends with an error, and starts nothing", code == 1, "exit code %s" % code)
         self.want_log("it says to start again", r"The game was updated while it started\. Start it again")
@@ -903,6 +942,34 @@ class Check:
         self.unpack_over()
         os.remove(self.path("_update_swap.txt"))
         self.want_start("new", tidy=False)
+        self.fresh("L10 an old file is gone when everything has to go back")
+        self.install(swap="gone,lostold", seconds=18)
+        self.want_log("it does not say that all is well", r"not every old file could be put back; start the game again")
+        self.want("the old exe is back, the list stays", self.read(EXE) and digest(self.path(EXE)) == self.versions["old"][EXE]
+                  and self.read("_update_swap.txt"))
+        self.want_stop(r"part_b\.dll is there neither whole and new nor whole and old", "Unpack the game's download")
+        self.unpack_over()
+        self.want_start("new", r"the update to v9\.9\.9 is whole")
+        self.fresh("L11 a write-protected library that cannot be put back at once")
+        os.chmod(self.path("part_a.dll"), 0o444)
+        old_b = self.hold("part_b.dll", 1)  # the install fails at this one
+        first = self.start(update=True, press="install", seconds=26)
+        until = time.time() + 30
+        while time.time() < until and self.read("part_a.dll") != content("part_a.dll", "new"):
+            time.sleep(0.02)
+        new_a = self.hold("part_a.dll", 1)  # and the new one of this stays where it is
+        self.collect(first)
+        self.want_log("the undo is not whole", r"not every old file could be put back; start the game again")
+        self.want("the new file did not get the old one's write protection", self.read("part_a.dll") == content("part_a.dll", "new")
+                  and os.access(self.path("part_a.dll"), os.W_OK))
+        kernel32.CloseHandle(new_a)
+        kernel32.CloseHandle(old_b)
+        self.want_start("old", r"an update was cut short")
+        self.cut_short("L12 a list that cannot be read", "die:9")
+        handle = self.hold("_update_swap.txt", 0)
+        self.want_stop(r"an update's list cannot be read", "If this message comes again: Unpack the game's download")
+        kernel32.CloseHandle(handle)
+        self.want_start("old", r"an update was cut short")
 
     def run(self):
         for letter in "ABCDEFGHIJKL":

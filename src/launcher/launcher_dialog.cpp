@@ -540,7 +540,8 @@ void LauncherDialog::PollUpdateInstall() {
   files_changed_ = recomp::update::Waiting(env_.exe_dir);
   update_progress_.reset();
   focus_pending_ = true;
-  REXLOG_WARN("Launcher: update install: {}", update_result_.message);
+  REXLOG_WARN("Launcher: update install: {}{}", update_result_.message,
+              files_changed_ ? " (the files are not this program's: no Play from here)" : "");
 }
 
 LauncherDialog::AfterExchange LauncherDialog::HowTheExchangeEnded() {
@@ -925,6 +926,10 @@ void LauncherDialog::PollPicker() {
 }
 
 void LauncherDialog::FinishPlay() {
+  if (files_changed_) {  // no page offers it then; should one ever, not into another version's files
+    GoTo(Page::kUpdate);
+    return;
+  }
   if (env_.on_play) {
     auto play = std::move(env_.on_play);
     env_.on_play = nullptr;

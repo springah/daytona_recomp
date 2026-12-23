@@ -125,14 +125,18 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
   `APT::Sandbox::User "root"`; packages whose set-up needs other user ids
   (dbus and friends) cannot be installed, so every install is
   `--no-install-recommends`.
-- `src/daytona_recomp`: a git clone of `/mnt/d/projects/daytona_recomp` at the
-  ref, submodules cloned from the checkout's own submodule folders (no
-  network), `generated/` copied in. `LOCAL_CHANGES=1` also carries the
-  checkout's uncommitted changes (for a test, not a release).
-- The settings menu's library, `ports_menu`, is a submodule like the others. Only
-  for a ref from before it was one the script fetches it by itself, from
-  https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default `35355f6`;
-  `PORTS_MENU=<repository>` names another source).
+- `src/daytona_recomp`: a git clone of the local checkout (`SRC`, by default
+  `/mnt/d/projects/daytona_recomp`) at the ref, with `generated/` copied in.
+  **The submodules come from that checkout's own folders, at the commits the ref
+  records, and not from their public addresses:** the script needs a checkout
+  whose submodules are filled, and a build by it does not show that a public clone
+  builds. `LOCAL_CHANGES=1` also carries the checkout's uncommitted changes (for a
+  test, not a release), but not a submodule moved to another commit: the recorded
+  one is built.
+- The settings menu's library, `ports_menu` (now `168cbf4`), is a submodule like
+  the others. Only for a ref from before it was one the script fetches it from the
+  network, from https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default
+  `168cbf4`; `PORTS_MENU=<repository>` names another source).
 - A test build beside the release one: `J=<another folder>
   USERLAND=~/dt-jammy/root NAME_TAG=<text>` uses the finished userland
   read-only and puts the text into the file's name.

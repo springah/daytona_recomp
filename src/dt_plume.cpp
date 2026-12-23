@@ -1169,6 +1169,11 @@ static bool TearFreePresent() {
 
 bool Vsync() { return TearFreePresent(); }
 
+static std::atomic<VsyncOffGives> g_vsync_off_gives{VsyncOffGives::kTearing};   // TrySwapchain
+VsyncOffGives WhatVsyncOffGives() {
+    return Vsync() ? VsyncOffGives::kTearing : g_vsync_off_gives.load(std::memory_order_relaxed);
+}
+
 // The swapchain's size, for the settings screen (RebuildSwapchainTargets).
 static std::atomic<uint32_t> g_window_w_shown{0};
 static std::atomic<uint32_t> g_window_h_shown{0};
@@ -4563,6 +4568,25 @@ bool TrySwapchain(const char* reason) {
         // (A surface with no immediate mode either stays FIFO, and says so.)
         no_mailbox = std::string_view(chain->getPresentModeName()) != "fifo";
     }
+    // Vulkan, vsync off, and the surface has no immediate mode: plume made a FIFO swapchain, which waits, and so
+    // would "off" be slower than "on". The nearest it can have is mailbox: it does not tear, but does not wait either.
+    // Asked for by the rule plume has for vsync on, on a new swapchain because of the third image.
+    // DT_TEST_NO_IMMEDIATE=1: as if there were no immediate mode; =2: nor a mailbox one.
+    static const int test = std::getenv("DT_TEST_NO_IMMEDIATE") ? std::atoi(std::getenv("DT_TEST_NO_IMMEDIATE")) : 0;
+    VsyncOffGives gives = VsyncOffGives::kTearing;
+    if (chain != nullptr && !chain->isEmpty() && !tear_free && !d3d12 &&
+        (test > 0 || std::string_view(chain->getPresentModeName()) != "immediate")) {
+        chain.reset();   // a window takes only one surface at a time
+        sc.textureCount = 3;
+        sc.preferMailbox = !FifoAsked() && test < 2;
+        chain = g_queue->createSwapChain(sc);
+        if (chain != nullptr) {
+            chain->setVsyncEnabled(true);
+            if (chain->isEmpty()) chain->resize();
+            gives = std::string_view(chain->getPresentModeName()) == "mailbox" ? VsyncOffGives::kNoTearing
+                                                                               : VsyncOffGives::kWaiting;
+        }
+    }
     if (chain == nullptr || chain->isEmpty()) {
         // Say WHICH, because they are different faults with the same symptom:
         // a null chain is a surface that could not be created, an empty one is
@@ -4603,9 +4627,12 @@ bool TrySwapchain(const char* reason) {
         } else {
             how = "tear-free present (vsync on; waits for the display when the game is ahead of it)";
         }
-    } else if (!d3d12 && mode != "immediate") {
+    } else if (gives == VsyncOffGives::kNoTearing) {
+        how = "vsync off was asked for, but this display offers no present that tears; the one that does not wait instead";
+    } else if (gives == VsyncOffGives::kWaiting) {
         how = "vsync off was asked for, but this display only offers a present that waits";
     }
+    g_vsync_off_gives.store(gives, std::memory_order_relaxed);
     REXLOG_WARN("plume: swapchain ready ({}) -- {}x{} for a {}x{} frame, {} buffers, {}{}{}{}",
                 reason, g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h,
                 g_swapchain->getTextureCount(), how, mode.empty() ? "" : " [", mode,

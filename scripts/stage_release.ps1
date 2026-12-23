@@ -17,8 +17,8 @@
 
     It refuses unless -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
-    a Release build of this checkout against the pinned SDK submodule; the exe is
-    not running; THIRD-PARTY-NOTICES.txt is what scripts\gen_third_party_notices.sh
+    a Release build of this checkout against the pinned SDK and ports_menu
+    submodules; the exe is not running; THIRD-PARTY-NOTICES.txt is what scripts\gen_third_party_notices.sh
     writes now; the staged tree is exactly the allow-list; no user folder (or, for
     the binaries, the build folder) of this machine is recorded in anything that
     ships; and every DLL the staged binaries import is staged or part of Windows.
@@ -317,7 +317,20 @@ try {
     if (-not $sdkDir -or (Slash $sdkDir) -ne ((Slash $Root) + '/thirdparty/rexglue-sdk')) {
         Fail "$Build builds against '$sdkDir', not the pinned thirdparty/rexglue-sdk submodule (reconfigure without -DREXSDK_DIR)"
     }
-    Info "build tree: Release, configured at $cacheVer for this checkout, SDK = the submodule"
+    $menuDir = Get-CacheValue $cache 'DAYTONA_PORTS_MENU_DIR'
+    if (-not $menuDir -or (Slash $menuDir) -ne ((Slash $Root) + '/thirdparty/ports_menu')) {
+        Fail "$Build builds against '$menuDir', not the pinned thirdparty/ports_menu submodule (reconfigure without -DDAYTONA_PORTS_MENU_DIR)"
+    }
+    # The exe does not say which commit of the library it holds, so the submodule at least has to be the recorded one, unchanged.
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $menuAt = [string](& git -C $Root submodule status -- thirdparty/ports_menu)
+        if ($LASTEXITCODE -ne 0 -or -not $menuAt.StartsWith(' ')) {
+            Fail "thirdparty/ports_menu is not at the recorded commit ('$menuAt'): git submodule update --init, then rebuild"
+        }
+        $menuDirt = @(& git -C (Join-Path $Root 'thirdparty\ports_menu') status --porcelain)
+        if ($LASTEXITCODE -ne 0 -or $menuDirt.Count -gt 0) { Fail "thirdparty/ports_menu has local changes: $($menuDirt -join ', ')" }
+    }
+    Info "build tree: Release, configured at $cacheVer for this checkout, SDK and ports_menu = the submodules"
 
     # --- the exe: the version it was built with --------------------------------
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)

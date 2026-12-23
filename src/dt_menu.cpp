@@ -4,6 +4,7 @@
 
 #include "dt_menu_keys.h"
 #include "dt_menu_wheel.h"
+#include "dt_plume.h"
 
 #include <ports_menu_rexglue/achievements_page.h>
 #include <ports_menu_rexglue/input_reader.h>
@@ -99,8 +100,16 @@ std::vector<Row> SettingRows(std::initializer_list<const char*> ids) {
 
 void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
     menu.add_category("Display", [] {
-        return SettingRows({"fullscreen", "window_size", "monitor", "vsync", "frame_rate", "internal_resolution",
-                            "aspect_ratio", "hud_position"});
+        std::vector<Row> rows = SettingRows({"fullscreen", "window_size", "monitor", "vsync", "frame_rate",
+                                             "internal_resolution", "aspect_ratio", "hud_position"});
+        // Off is not always what it says: under gamescope, for one.
+        if (const auto gives = dt_plume::WhatVsyncOffGives(); gives != dt_plume::VsyncOffGives::kTearing) {
+            rows.insert(rows.begin() + 4, Row::text("V-Sync now", [gives] {
+                return std::string(gives == dt_plume::VsyncOffGives::kNoTearing ? "No wait, but this screen never tears"
+                                                                                : "Still on: this screen always waits");
+            }));
+        }
+        return rows;
     });
     menu.add_category("Sound", [] { return SettingRows({"mute", "custom_music"}); });
     menu.add_category("Controls", [&menu, input = host.overlay.input] {

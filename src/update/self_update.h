@@ -42,7 +42,9 @@
  * Known limits: whoever can write to the repository's releases decides what is installed (the SHA-256 comes from the same place;
  * nothing is signed). A copy that starts in the very moment in which a swap begins can have loaded a DLL of the old version. After
  * a power cut on exFAT the order of the writes is the disk's own affair. A bundle holds plain files with plain names: one with two
- * names that differ in case only, with a name ending in .old or .new, or beginning with _update_, is refused.
+ * names that differ in case only, with a name ending in .old or .new, or beginning with _update_, is refused. Once a whole new
+ * version has started, its old files are gone: when it then turns out not to work, the player unpacks the earlier release's zip
+ * over the folder (every file except Config::keep). Nothing here goes back to an older version by itself.
  *
  * An update made by a version from before the list of checksums (2026-12-23) knows neither the list nor the lock: it leaves .old
  * files and their names only, which CleanUp deals with at the new version's first start.
@@ -65,8 +67,9 @@
  * the new files in, as when they cannot be moved; "lose:<n>" removes the n-th unpacked file, as a virus scanner would;
  * "stuck:<n>" lets the n-th file go in by the two steps only; "onestep" lets the install fail where it would need them; "gone"
  * removes the new exe right after the swap, "harm" changes it, "harmdll" the file before it, "late" removes the exe only when
- * the install has ended. In FinishInterrupted: "back:<n>" ends the process after n old files were put back; "refuse" does as if
- * Windows would not let the place of the running program be taken.
+ * the install has ended; "lostold", with one of those, removes a library's .old file too. In FinishInterrupted: "back:<n>"
+ * ends the process after n old files were put back; "refuse" does as if Windows would not let the place of the running program
+ * be taken.
  *
  * No message box for an unattended run: with RECOMP_NO_BOXES=1 in the environment, or a stand-in for GitHub as above, RunPrompt's
  * boxes are not shown; their text goes to stderr ("message box (not shown): ...") and a question is answered with No, or, with
@@ -142,7 +145,8 @@ bool Relaunch(const Config& config, const std::filesystem::path& exe_dir, const 
               std::string* message = nullptr, const std::vector<std::string>& with = {});
 
 // The files in the folder are another version's than this running program, or a mixture that the next start puts right: after an
-// install, or after one that failed and could not put everything back. This program must not go on into the game then.
+// install (also when another start has finished it meanwhile), or after one that failed and could not put everything back. This
+// program must not go on into the game then.
 bool Waiting(const std::filesystem::path& exe_dir);
 
 // For a port without a window of its own: check, ask, download, install and offer to start the new program, each

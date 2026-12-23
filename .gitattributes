@@ -7,6 +7,9 @@
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 
+# `rexglue codegen` writes it anew, with LF: checked out like that, it does not show as modified after a build.
+daytona_manifest.toml text eol=lf
+
 # The AppImage start script and desktop entry run on Linux.
 dist/AppRun text eol=lf
 *.desktop text eol=lf

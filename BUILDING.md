@@ -72,7 +72,8 @@ The package this tree was prepared against: title/media `XA-2845`, media ID
 ### The short road (Windows): `build.ps1`
 
 ```powershell
-git clone -c core.symlinks=true --recurse-submodules https://github.com/springah/daytona_recomp
+# (--branch ports-menu: this page describes that branch, which is not merged into the default one yet)
+git clone -c core.symlinks=true --recurse-submodules --branch ports-menu https://github.com/springah/daytona_recomp
 cd daytona_recomp
 .\build.ps1 -GameSource "D:\path\to\your\content\package" -Run
 ```
@@ -92,16 +93,16 @@ who wants to see what the script does.
 ### 1. Clone (SDK included)
 
 ```sh
-git clone -c core.symlinks=true --recurse-submodules <repo-url> daytona_recomp
+git clone -c core.symlinks=true --recurse-submodules --branch ports-menu <repo-url> daytona_recomp
 ```
 
 The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) is a submodule at
 `thirdparty/rexglue-sdk`, **pinned at a recorded commit** of the
-[springah/rexglue-sdk](https://github.com/springah/rexglue-sdk) fork (currently
-v0.9.3.1 plus 25 changes, on its `unified/main` branch; [PORTS.md](PORTS.md)
-says which) so every build links a recorded SDK SHA. To develop against a live SDK checkout
-instead, set `REXSDK_DIR` to it at configure time (step 4) — when unset, the
-build uses the submodule.
+[springah/rexglue-sdk](https://github.com/springah/rexglue-sdk) fork (on its
+`unified/main` branch; [PORTS.md](PORTS.md) says which) so every build links a
+recorded SDK SHA. To develop against a live SDK checkout instead, set
+`REXSDK_DIR` to it at configure time (step 4) — when unset, the build uses the
+submodule.
 
 > **Windows:** clone with `-c core.symlinks=true` (as above) or the SDK's
 > `libmspack` submodule checks out its symlinks as plain text files and the build
@@ -137,7 +138,7 @@ cmake --build out/build/win-amd64-release --target daytona
 ```
 
 The in-game settings menu is the [ports_menu](https://github.com/springah/ports_menu)
-library, a submodule at `thirdparty/ports_menu`. A clone made with
+library, a submodule at `thirdparty/ports_menu` (now `168cbf4`). A clone made with
 `--recurse-submodules` has it; for an older one, `git submodule update --init
 --recursive` brings it. To build against a copy elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
@@ -238,6 +239,10 @@ that names a version (`v1.2.3`, no number of more than six digits), and refuses 
 with two names that differ in case only, a name ending in `.old` or `.new`, or one
 beginning with `_update_`. Where there is no set-up window, `--update` installs on the
 window's own thread: Windows may call the program "not responding" meanwhile.
+
+`DT_TEST_NO_IMMEDIATE=1` (Vulkan; on Windows with `DT_PLUME_BACKEND=vulkan`) pretends a
+desktop without the present mode that tears, `=2` one without mailbox as well: with
+V-Sync off the log and the Display page have to say what is used instead.
 
 `DT_TEST_INI_CUT=1` lets the program's first save of `daytona.ini` break off half way,
 as on a full disk: all of the text has to be in `daytona.ini.saved` then.

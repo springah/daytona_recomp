@@ -871,11 +871,22 @@ SwapRecord ReadSwapRecord(const std::filesystem::path& path) {
   return record;
 }
 
+// Windows does not let a write-protected file be replaced in one step. Answers with the attributes it had, 0 when it was not one.
+DWORD Writable(const std::filesystem::path& path) {
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_READONLY) == 0 ||
+      !SetFileAttributesW(path.c_str(), attributes & ~DWORD(FILE_ATTRIBUTE_READONLY))) {
+    return 0;
+  }
+  return attributes;
+}
+
 // Puts one old file back in its place. Its place may hold the new file, nothing, or the same old file under both names.
 bool PutBack(const std::filesystem::path& target, const std::filesystem::path& aside) {
   if (!Exists(aside)) {
     return Exists(target);
   }
+  Writable(target);
   std::error_code ec;
   if (Exists(target) && std::filesystem::equivalent(target, aside, ec)) {
     return Patiently([&aside] { return RemoveFile(aside); });
@@ -907,7 +918,8 @@ bool TakeBack(const Config& config, const std::filesystem::path& exe_dir) {
     }
   }
   bool whole = true;
-  for (const SwapFile& f : record.files) {
+  for (size_t i = record.files.size(); i-- > 0;) {  // the exe first: from there on there is a program that can do the rest
+    const SwapFile& f = record.files[i];
     const std::filesystem::path target = target_of(f), aside = WithSuffix(target, kOldSuffix);
     if (f.replaces && Exists(aside)) {
       whole = PutBack(target, aside) && whole;
@@ -1485,21 +1497,30 @@ InstallResult RunInstall(const Config& config, const Release& release, const std
       return result;
     }
   }
-  // Puts everything back. The list goes only when that worked for every file: else the next start tries again.
+  // Puts everything back. The list goes only when every program file is the old one again: else the next start tries once more, or
+  // says what to do.
   const auto undo = [&items, &swap_list]() {
     bool whole = true;
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
+      bool back = true;
       if (it->moved_aside) {
-        whole = PutBack(it->target, it->aside) && whole;
+        back = Exists(it->aside) && PutBack(it->target, it->aside);
       } else if (it->placed) {
-        whole = Patiently([it] { return RemoveFile(it->target); }) && whole;
+        back = Patiently([it] { return RemoveFile(it->target); });
       }
-      if (it->read_only != 0) {
+      if (back && it->file.replaces && IsProgramFile(it->file.name)) {
+        Digest there;
+        Patiently([&there, it] { return !(there = DigestOfFile(it->target)).sha.empty() || !Exists(it->target); });
+        back = there.Same(it->file.old);
+      }
+      if (back && it->read_only != 0) {  // never onto a new file: the next start could not replace it
         SetFileAttributesW(it->target.c_str(), it->read_only);
       }
+      whole = back && whole;
     }
     whole = whole && RemoveFile(swap_list);
-    return std::string(whole ? "the old files are back, nothing was changed" : "the next start puts the old files back");
+    return std::string(whole ? "the old files are back, nothing was changed"
+                             : "not every old file could be put back; start the game again, it tries once more or says what to do");
   };
   const auto moved = [&moves, die_after]() {
     if (die_after > 0 && ++moves == die_after) {
@@ -1517,12 +1538,7 @@ InstallResult RunInstall(const Config& config, const Release& release, const std
     };
     bool linked = false;
     if (item.file.replaces) {
-      // Windows does not let a write-protected file be replaced in one step.
-      const DWORD attributes = GetFileAttributesW(item.target.c_str());
-      if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0 &&
-          SetFileAttributesW(item.target.c_str(), attributes & ~DWORD(FILE_ATTRIBUTE_READONLY))) {
-        item.read_only = attributes;
-      }
+      item.read_only = Writable(item.target);
       linked = !no_links && CreateHardLinkW(item.aside.c_str(), item.target.c_str(), nullptr);
       if (!linked && !rename_aside()) {
         const std::string why = Reason();
@@ -1579,6 +1595,13 @@ InstallResult RunInstall(const Config& config, const Release& release, const std
   // without it nothing could put the old one back. This program still can. Looked at twice, the second time after it had a moment.
   if (!wishes.empty()) {
     const fs::path& exe = items.back().target;
+    if (wishes.find("lostold") != std::string::npos) {
+      const auto dll = std::find_if(items.rbegin() + 1, items.rend(),
+                                    [](const Item& item) { return item.file.replaces && IsProgramFile(item.file.name); });
+      if (dll != items.rend()) {
+        RemoveFile(dll->aside);
+      }
+    }
     if (wishes.find("gone") != std::string::npos) {
       RemoveFile(exe);
     } else if (wishes.find("harm") != std::string::npos) {
@@ -1669,7 +1692,17 @@ std::future<InstallResult> DownloadAndInstall(const Config& config, const Releas
 
 bool Waiting(const std::filesystem::path& exe_dir) {
   std::error_code ec;
-  return std::filesystem::exists(exe_dir / kSwapList, ec);
+  if (std::filesystem::exists(exe_dir / kSwapList, ec)) {
+    return true;
+  }
+#ifdef _WIN32
+  // The list can be gone again: another start of the program has finished the update meanwhile.
+  std::wstring mine(32768, L'\0');
+  mine.resize(GetModuleFileNameW(nullptr, mine.data(), DWORD(mine.size())));
+  return !Exists(mine) || !RunsFromFile(mine);
+#else
+  return false;
+#endif
 }
 
 bool Relaunch(const Config& config, const std::filesystem::path& exe_dir, const std::vector<std::string>& without,
@@ -1883,8 +1916,9 @@ Recovery FinishInterrupted(const Config& config, const std::filesystem::path& ex
   const SwapRecord record = ReadSwapRecord(swap_list);
   if (!record.there || record.unreadable) {
     if (Exists(swap_list)) {
-      return stop("an update's list cannot be read", "An update of the game is not finished and its list cannot be read. Close other "
-                                                     "programs and start the game again.");
+      return stop("an update's list cannot be read",
+                  "An update of the game is not finished and its list cannot be read. Close other programs and start the game again. "
+                  "If this message comes again: " + by_hand);
     }
     return result;
   }

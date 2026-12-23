@@ -35,7 +35,7 @@
 #   JOBS=<n>              build jobs (default 10)
 #   PORTS_MENU=<repo>     the ports_menu library's git repository, only for a ref from before it was a
 #                         submodule (default: the public one, over the network). PORTS_MENU_REF=<commit>
-#                         (default: the commit the submodule began with) goes into thirdparty/ports_menu.
+#                         (default: the one below) goes into thirdparty/ports_menu.
 #   USERLAND=<folder>     an Ubuntu 22.04 userland that is already set up, used read-only (default:
 #                         J/root, set up when missing), for a second J beside the release one
 #   NAME_TAG=<text>       a test file: "-<text>" goes into the finished file's name in J/out
@@ -46,7 +46,7 @@ J="${J:-$HOME/dt-jammy}"
 SRC="${SRC:-/mnt/d/projects/daytona_recomp}"
 GAME_DATA="${GAME_DATA:-$HOME/dt1112/daytona_recomp/extracted}"
 PORTS_MENU="${PORTS_MENU:-https://github.com/springah/ports_menu.git}"
-PORTS_MENU_REF="${PORTS_MENU_REF:-35355f6}"
+PORTS_MENU_REF="${PORTS_MENU_REF:-168cbf4}"
 root="${USERLAND:-$J/root}"
 MAX_GLIBC=2.35
 clone="$J/src/daytona_recomp"
@@ -146,6 +146,8 @@ init_subs() {
     name="${l%% *}"; path="${l#* }"; name="${name#submodule.}"; name="${name%.path}"
     [ -e "$s/$path/.git" ] || die "submodule $path is not checked out in $s"
     "${G[@]}" -C "$d" config "submodule.$name.url" "$s/$path"
+    # An earlier ref may have left plain files here (ports_menu before it was a submodule): git does not clone into those.
+    if [ -d "$d/$path" ] && [ ! -e "$d/$path/.git" ]; then rm -rf "${d:?}/$path"; fi
     "${G[@]}" -C "$d" submodule update -q --init --force -- "$path" </dev/null
     "${G[@]}" -C "$d/$path" clean -fdxq -e out/
     init_subs "$d/$path" "$s/$path"

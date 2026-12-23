@@ -133,16 +133,21 @@ SETTINGS
   Text too small? "Menu text size" on the Debug page (Normal, Large, Larger;
   settings_text_size under [Display]) makes it bigger at once.
 
-  This menu is new. So far only scripted runs have tried it: on Windows, and
-  on Linux in WSL on software Vulkan only, never on a Steam Deck or on real
-  graphics hardware there. Not by hand, not with a real wheel.
+  V-Sync off does not do what it says everywhere: under gamescope, for one,
+  there is no picture that tears. The game then takes the nearest there is,
+  and the Display page has a line "V-Sync now" that says what that is.
+
+  This menu is new. So far only scripted runs have tried it: on Windows, on
+  Linux in WSL on software Vulkan, and on a Steam Deck in Desktop Mode. Not
+  in Gaming Mode, not by hand, not with a real wheel.
   settings_menu = old under [Display] in daytona.ini brings back the settings
   screen of the versions up to 1.2.16, for this one release: there "Save to
   config" writes the file.
 
   If a file daytona.ini.saved appears beside daytona.ini, a save failed half
   way (a full disk, for one): it holds all the settings of that moment.
-  Rename it to daytona.ini with the game closed, or delete it.
+  Rename it to daytona.ini with the game closed, or delete it. If there are
+  more (daytona.ini.saved2 and so on), the newest is the one to take.
 
   Or edit daytona-data/daytona.ini by hand, then restart; most keys have a
   comment. internal_resolution_scale under [Graphics] draws the game above

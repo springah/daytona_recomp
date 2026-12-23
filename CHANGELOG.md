@@ -46,9 +46,18 @@ per-platform build and packaging notes.
   Checked by scripted, unattended runs on Windows: every page and what it writes, the input kept from the game, the
   keys, F7 and the game's own Achievements entry, the unlock notice, Updates against a stand-in for GitHub, the wheel
   pages with joysticks that are not there, Window size and V-Sync on the running game, a race's pacing, and
-  `settings_menu = old`. On Linux it was built and run by script in WSL, on software Vulkan only.
-  **Not checked:** by hand; with a real pad or a real wheel, shifter or force feedback; on Linux with real graphics
-  hardware; on a Steam Deck at all; "Quit and update" to its end from this menu.
+  `settings_menu = old`. On Linux by script in WSL, on software Vulkan, and on a real Steam Deck in Desktop Mode: the
+  menu was drawn in 162 of 162 openings (51 of them in a gamescope of its own), the pages fit 1280x800, the unlock
+  notice's icon is uploaded before the overlay's pass, V-Sync and Window size change at once, and the pictures come as
+  evenly as in v1.2.16.
+  **Not checked:** by hand; with a real pad or a real wheel, shifter or force feedback; in the Deck's Gaming Mode;
+  "Quit and update" to its end from this menu.
+  Known limit: V-Sync off cannot tear where the desktop offers no picture that does, as under gamescope. It now takes the
+  nearest there is: one that does not wait for the screen, and only without that one that does. Until now it was always
+  the one that waits, so that off could be slower than on. The Display page has a line "V-Sync now" then, and the log
+  names the choice. Seen by script on Windows with Vulkan and such a desktop pretended, not on a Deck.
+  Found on a Deck: an empty tick box, or a slider at its lowest value, could not be seen on the highlighted row. Both
+  have a thin outline there now.
 - **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated
   renderer looked at: `letterbox`, `safe_area_x`, `safe_area_y`, `upscaler`, `cas_sharpness`, `fsr_quality`, `dither`
   and `debug_overlay`. A file that has them keeps them, and they are read as before. Checked by script on Windows and
@@ -94,6 +103,9 @@ per-platform build and packaging notes.
   stops nothing.
 - For builders: the four wheel pages of the new menu moved into the `ports_menu` library (`PMENU_REXGLUE_WHEEL`), for
   the sibling ports to use. The pages' pictures, settings and log lines are the same before and after.
+- The SDK's overlay (menu, notice, old settings screen) no longer shares its lists between threads without a lock, and
+  Dear ImGui is used by one thread at a time. No fault of that kind was ever reported; it was found by reading. Checked
+  by script as above, with the old settings screen opened and closed under mouse input in a race.
 - Removed: the test switch `DT_UPDATE_OPEN_PAGE`, which opened a browser.
 - **An option to hold the game still while the old F4 settings or the old F7 achievements list is open, anywhere:
   `[Display] menu_pauses_game`, off by default.** Only with `settings_menu = old`: the new menu never holds the game,

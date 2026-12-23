@@ -81,9 +81,9 @@ for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
 
 This menu is new and not in a release yet; v1.2.16 has another one. So far it
-has only been tried by scripted runs: on Windows, and on Linux in WSL on software
-Vulkan only, never on a Steam Deck or on real graphics hardware there. Not by
-hand, not with a real wheel. `settings_menu = old` under `[Display]` brings back
+has only been tried by scripted runs: on Windows, on Linux in WSL on software
+Vulkan, and on a Steam Deck in Desktop Mode. Not in Gaming Mode, not by hand,
+not with a real wheel. `settings_menu = old` under `[Display]` brings back
 the one of v1.2.16 for now.
 
 ## Build
@@ -91,7 +91,8 @@ the one of v1.2.16 for now.
 On Windows, with your own package:
 
 ```powershell
-git clone -c core.symlinks=true --recurse-submodules https://github.com/springah/daytona_recomp
+# (--branch ports-menu: what this page describes is not merged into the default branch yet)
+git clone -c core.symlinks=true --recurse-submodules --branch ports-menu https://github.com/springah/daytona_recomp
 cd daytona_recomp
 .\build.ps1 -GameSource "D:\path\to\your\content\package" -Run
 ```

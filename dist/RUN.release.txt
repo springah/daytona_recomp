@@ -243,16 +243,17 @@ SETTINGS AND LOGS
   after the start a line at the top of the picture names these keys;
   startup_hint = false under [Display] turns it off.
 
-  This menu is new. So far only scripted runs have tried it: on Windows, and
-  on Linux in WSL on software Vulkan only, never on a Steam Deck or on real
-  graphics hardware there. Not by hand, not with a real wheel.
+  This menu is new. So far only scripted runs have tried it: on Windows, on
+  Linux in WSL on software Vulkan, and on a real Steam Deck in Desktop Mode
+  (not in Gaming Mode). Not by hand, not with a real wheel.
   settings_menu = old under [Display] in daytona.ini brings back the
   settings screen of the versions up to 1.2.16, for this one release: there
   "Save to config" writes the file.
 
   If a file daytona.ini.saved appears beside daytona.ini, a save failed half
   way (a full disk, for one): it holds all the settings of that moment.
-  Rename it to daytona.ini with the game closed, or delete it.
+  Rename it to daytona.ini with the game closed, or delete it. If there are
+  more (daytona.ini.saved2 and so on), the newest is the one to take.
 
   Or edit daytona.ini next to the executable by hand, then restart - the file
   is read at startup, not live. It covers window size, fullscreen, monitor
@@ -309,7 +310,8 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   when there is one, offers to download it, check its SHA-256 and put it in
   place: the program files next to daytona.exe are replaced, your game
   files, saved games and daytona.ini are not touched. "Restart now" then
-  starts the new version; Play starts the one you have. Only full releases
+  starts the new version. Before that Play starts the one you have; after the
+  update there is no Play in the old window any more. Only full releases
   are offered: never a pre-release, a draft, or a version with a suffix such
   as -rc1.
   While playing: F4 > Updates > "Check now". It asks GitHub once, the game
@@ -323,15 +325,22 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   start: it checks every program file and brings back the old version when
   the new one is not whole. If it cannot, it says so and what to do, and does
   not start the game. A window closed while the files are being put in place
-  waits until that is done, 15 seconds at the most. The same goes for a
-  second start of the game while an update is being installed.
-  The next start can only do that when there is a daytona.exe that starts.
+  waits until that is done, 15 seconds at the most; when the update fails
+  meanwhile it stays open and says why. A Windows shutdown does not wait: the
+  next start puts it right.
+  A second start of the game while an update is downloading or being
+  installed waits too, 15 seconds at the most. Then it says so and ends.
+  The next start can only put things right when there is a daytona.exe that
+  starts.
   - daytona.exe is gone (a power cut on an exFAT or FAT32 stick, or a virus
     scanner took it): rename daytona.exe.old to daytona.exe and start it.
   - daytona.exe does not start: unpack the download (the zip) over the
     folder and let it replace every file except daytona.ini, which holds your
     settings. Your saved games and game files stay. The same is the way to
     update by hand.
+  - The new version starts but does not work: once it has started, the old
+    one is gone. Get the version before it from the Releases page and unpack
+    that zip in the same way, every file except daytona.ini.
   Do not keep a file of your own named daytona.exe.old there: it is removed.
   (The update from v1.2.16 itself is still made by v1.2.16's own way, which
   has none of this.)
