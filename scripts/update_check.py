@@ -61,7 +61,6 @@ kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
                                  wintypes.DWORD, wintypes.HANDLE]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 # Nor any box of Windows' own (a DLL that is missing or damaged, a crash); the programs started here inherit this.
 kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
@@ -343,6 +342,14 @@ class Check:
             f.truncate(0)
         return text
 
+    def peek(self):
+        """What the logs hold so far, left where they are."""
+        text, folder = "", os.path.join(self.inst, "logs")
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+                text += f.read()
+        return text
+
     def install(self, press="install", swap="", seconds=25, **more):
         return self.collect(self.start(update=True, press=press, swap=swap, seconds=seconds, **more))
 
@@ -581,16 +588,15 @@ class Check:
         self.want_log("the player is told what happened", r"for the player: The new version could not be started .*is back in its place")
         self.want_whole("old")
         self.want_start("old")
-        self.fresh("D9 another start finishes the update while this window is minimised")
-        first = self.start(update=True, press="install", swap="hold:5000", seconds=30)
+        self.fresh("D9 another start finishes the update before this window takes the result")
+        first = self.start(update=True, press="install", swap="hold:4000", seconds=45, more={"DT_UPDATE_LATE": "20"})
         self.wait_for("_update_swap.txt")
-        self.want("the window is minimised", self.windows_of(first, lambda w: user32.ShowWindowAsync(w, 6)))
         self.finished(self.start())  # waits, and goes on as the new version, which checks the files and removes the list
         self.wait_gone("_update_swap.txt")
-        time.sleep(1)
-        self.windows_of(first, lambda w: user32.ShowWindowAsync(w, 4))
+        self.want("the window has not taken the result yet", "update install:" not in self.peek())
         self.collect(first)
-        # (Seen: a minimised window goes on and takes the result at once. Waiting() would say the same later: the exe is another one.)
+        # No list says any more that something is waiting; only the exe on the disk does, which is another one by now.
+        self.want_log("it takes the result", r"update install: Updated to")
         self.want_log("it offers no Play", r"update install: Updated to .*no Play from here")
         self.want_whole("new")
         self.want_start("new")

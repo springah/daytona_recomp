@@ -2757,6 +2757,9 @@ bool g_window_tried = false;
 bool g_swapchain_warned = false;
 // Whether g_swapchain presents tear-free ([Display] vsync as it was taken up).
 bool g_swapchain_tear_free = true;
+// The window is on another screen than when the swapchain was made (WindowIsOn).
+std::atomic<bool> g_screen_changed{false};
+std::atomic<bool> g_test_screen_moved{false};   // DT_TEST_OTHER_SCREEN
 
 // Frame state. `g_frame_buffers` holds every per-draw upload alive until the
 // frame's fence signals -- a vertex buffer freed while the GPU is still reading
@@ -4570,21 +4573,29 @@ bool TrySwapchain(const char* reason) {
     }
     // Vulkan, vsync off, and the surface has no immediate mode: plume made a FIFO swapchain, which waits, and so
     // would "off" be slower than "on". The nearest it can have is mailbox: it does not tear, but does not wait either.
-    // Asked for by the rule plume has for vsync on, on a new swapchain because of the third image.
+    // Asked for by the rule plume has for vsync on, on a new swapchain because of the third image. Where that did not
+    // give mailbox either it is FIFO, and with two images again: a third one is a picture more that waits its turn.
     // DT_TEST_NO_IMMEDIATE=1: as if there were no immediate mode; =2: nor a mailbox one.
-    static const int test = std::getenv("DT_TEST_NO_IMMEDIATE") ? std::atoi(std::getenv("DT_TEST_NO_IMMEDIATE")) : 0;
+    static const int test_modes = std::getenv("DT_TEST_NO_IMMEDIATE") ? std::atoi(std::getenv("DT_TEST_NO_IMMEDIATE")) : 0;
+    const int test = g_test_screen_moved ? 0 : test_modes;
     VsyncOffGives gives = VsyncOffGives::kTearing;
     if (chain != nullptr && !chain->isEmpty() && !tear_free && !d3d12 &&
         (test > 0 || std::string_view(chain->getPresentModeName()) != "immediate")) {
-        chain.reset();   // a window takes only one surface at a time
-        sc.textureCount = 3;
-        sc.preferMailbox = !FifoAsked() && test < 2;
-        chain = g_queue->createSwapChain(sc);
-        if (chain != nullptr) {
+        const auto again = [&](bool mailbox) {
+            chain.reset();   // a window takes only one surface at a time
+            sc.textureCount = mailbox ? 3 : 2;
+            sc.preferMailbox = mailbox;
+            chain = g_queue->createSwapChain(sc);
+            if (chain == nullptr) return false;
             chain->setVsyncEnabled(true);
             if (chain->isEmpty()) chain->resize();
-            gives = std::string_view(chain->getPresentModeName()) == "mailbox" ? VsyncOffGives::kNoTearing
-                                                                               : VsyncOffGives::kWaiting;
+            return !chain->isEmpty() && std::string_view(chain->getPresentModeName()) == "mailbox";
+        };
+        gives = VsyncOffGives::kWaiting;
+        if (!FifoAsked() && test < 2 && again(true)) {
+            gives = VsyncOffGives::kNoTearing;
+        } else {
+            again(false);
         }
     }
     if (chain == nullptr || chain->isEmpty()) {
@@ -4677,6 +4688,15 @@ void DtSyncLayerDrawableSize() {
 }
 #endif
 
+// The swapchain made again, on a new surface, between two pictures.
+bool SwapchainAnew(const char* reason) {
+    WaitFence(g_fence, g_fence_pending);
+    WaitFence(g_fence_alt, g_fence_alt_pending);
+    g_blit_fbs.clear();
+    g_swapchain.reset();
+    return TrySwapchain(reason);
+}
+
 // V-Sync changed on the settings screen: taken up here, between two pictures
 // (nothing is acquired, and the overlay's pass is over). False when there is no
 // swapchain to present to for now.
@@ -4696,15 +4716,20 @@ bool FollowVsyncSetting() {
                                                              : "present may tear (vsync off)");
         return true;
     }
-    WaitFence(g_fence, g_fence_pending);
-    WaitFence(g_fence_alt, g_fence_alt_pending);
-    g_blit_fbs.clear();
-    g_swapchain.reset();
-    return TrySwapchain("V-Sync changed");
+    return SwapchainAnew("V-Sync changed");
+}
+
+// The window is on another screen (WindowIsOn). Plume asks a surface for its present modes once, when it is made, so
+// the choice made for the first screen (TrySwapchain) would stay, and with it what the settings say about it. On D3D12
+// every screen has the same. False when there is no swapchain to present to for now.
+bool FollowScreen() {
+    if (!g_screen_changed.load(std::memory_order_relaxed)) return true;
+    g_screen_changed.store(false, std::memory_order_relaxed);
+    return OnD3D12() || SwapchainAnew("the window is on another screen");
 }
 
 bool EnsureSwapchainSized() {
-    if (g_swapchain == nullptr || !FollowVsyncSetting()) return false;
+    if (g_swapchain == nullptr || !FollowVsyncSetting() || !FollowScreen()) return false;
     if (!g_swapchain->needsResize()) {
 #ifdef __APPLE__
         DtSyncLayerDrawableSize();
@@ -4716,7 +4741,10 @@ bool EnsureSwapchainSized() {
     WaitFence(g_fence, g_fence_pending);
     WaitFence(g_fence_alt, g_fence_alt_pending);
     g_blit_fbs.clear();   // these view the old images
-    g_swapchain->resize();
+    if (!g_swapchain->resize() && !OnD3D12() && g_swapchain->getWidth() != 0 && g_swapchain->getHeight() != 0) {
+        // The window has a size and yet it failed: this surface may not offer the present mode any more.
+        return SwapchainAnew("the resize failed");
+    }
     RebuildSwapchainTargets();
     REXLOG_WARN("plume: swapchain resized to {}x{} (frame is {}x{})",
                 g_swapchain->getWidth(), g_swapchain->getHeight(), g_frame_w, g_frame_h);
@@ -9123,6 +9151,23 @@ void Dump(const char* reason) {
     }
     if (g_decl_overflow) REXLOG_WARN("   (+{} more distinct declarations)", g_decl_overflow);
     REXLOG_WARN("===== end plume renderer =====");
+}
+
+void WindowIsOn(uint64_t screen) {
+    static std::atomic<uint64_t> last{0};
+    if (screen != 0) {
+        const uint64_t before = last.exchange(screen);
+        if (before != 0 && before != screen) g_screen_changed.store(true, std::memory_order_relaxed);
+    }
+    // DT_TEST_OTHER_SCREEN=<seconds>, for a check with one screen: that long after the first call the window counts as
+    // moved to another, which offers every present mode (DT_TEST_NO_IMMEDIATE stands for the first one).
+    static const char* const test = std::getenv("DT_TEST_OTHER_SCREEN");
+    if (test == nullptr) return;
+    static const auto first = std::chrono::steady_clock::now();
+    if (std::chrono::steady_clock::now() - first >= std::chrono::seconds(std::atoi(test)) &&
+        !g_test_screen_moved.exchange(true)) {
+        g_screen_changed.store(true, std::memory_order_relaxed);
+    }
 }
 
 void SetHostWindow(void* native_handle) {

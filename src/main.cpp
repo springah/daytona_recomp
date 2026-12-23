@@ -4154,7 +4154,7 @@ protected:
                 SendOverlayNoticeIfRace();
                 SendOverlayGoneIfDue();
                 UpdateFreeze();
-                RefreshDisplayRate();
+                RefreshDisplay();
                 // F11 is remembered for the next start without a "Save to
                 // config": only that one line of daytona.ini is written, when
                 // the window really went into or out of fullscreen in this run.
@@ -4687,14 +4687,22 @@ protected:
     // [Display] refresh_rate = display: the display's rate was read once, as the
     // window opened. A window moved to another monitor, or a Steam Deck put in
     // its dock, kept the first display's rate until the next start. Asked again
-    // every two seconds, on the thread the window belongs to.
-    void RefreshDisplayRate() {
-        if (g_ini_picked.rate != "display") return;
+    // every two seconds, on the thread the window belongs to. The renderer hears
+    // which display it is, whatever the rate: another one can offer other ways
+    // to show a picture (dt_plume::WindowIsOn).
+    void RefreshDisplay() {
         const auto now = std::chrono::steady_clock::now();
-        if (now - display_rate_asked_ < std::chrono::seconds(2)) return;
-        display_rate_asked_ = now;
-        app_context().CallInUIThread([this] {
-            if (rex::ui::Window* w = window()) dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
+        if (now - display_asked_ < std::chrono::seconds(2)) return;
+        display_asked_ = now;
+        app_context().CallInUIThread([this, rate = g_ini_picked.rate == "display"] {
+            rex::ui::Window* const w = window();
+            if (w == nullptr) return;
+            if (rate) dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
+            int count = 0;
+            if (SDL_Window** windows = SDL_GetWindows(&count)) {
+                if (count > 0) dt_plume::WindowIsOn(SDL_GetDisplayForWindow(windows[0]));
+                SDL_free(windows);
+            }
         });
     }
 
@@ -5072,7 +5080,7 @@ private:
     bool overlay_notice_sent_ = false;  // the game was told "up" and is owed "gone"
     bool overlay_gone_pending_ = false; // that "gone", waiting for the game to run after a hold
     static constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
-    std::chrono::steady_clock::time_point display_rate_asked_{};   // RefreshDisplayRate
+    std::chrono::steady_clock::time_point display_asked_{};   // RefreshDisplay
     std::atomic<int> achievements_key_requests_{0};
     bool startup_hint_done_ = false;
     bool toast_test_done_ = false;

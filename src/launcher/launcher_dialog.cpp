@@ -535,6 +535,14 @@ void LauncherDialog::PollUpdateInstall() {
   if (!update_install_.valid() || update_install_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
     return;
   }
+  // DT_UPDATE_LATE=<seconds> (test runs, and only with a stand-in for GitHub): the result is taken that much later, as by a
+  // window that stood still meanwhile.
+  if (const char* v = std::getenv("DT_UPDATE_LATE"); v != nullptr && recomp::update::HasStandIn()) {
+    static const auto ready = std::chrono::steady_clock::now();
+    if (std::chrono::steady_clock::now() - ready < std::chrono::seconds(std::atoi(v))) {
+      return;
+    }
+  }
   update_result_ = update_install_.get();
   update_installed_ = true;
   files_changed_ = recomp::update::Waiting(env_.exe_dir);

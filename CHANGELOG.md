@@ -54,7 +54,8 @@ per-platform build and packaging notes.
   "Quit and update" to its end from this menu.
   Known limit: V-Sync off cannot tear where the desktop offers no picture that does, as under gamescope. It now takes the
   nearest there is: one that does not wait for the screen, and only without that one that does. Until now it was always
-  the one that waits, so that off could be slower than on. The Display page has a line "V-Sync now" then, and the log
+  the one that waits, so that off could be slower than on. A window that is moved to another screen chooses again for
+  that one (Vulkan; tried with a pretended second screen only). The Display page has a line "V-Sync now" then, and the log
   names the choice. Seen by script on Windows with Vulkan and such a desktop pretended, not on a Deck.
   Found on a Deck: an empty tick box, or a slider at its lowest value, could not be seen on the highlighted row. Both
   have a thin outline there now.

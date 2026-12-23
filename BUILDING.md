@@ -243,6 +243,8 @@ window's own thread: Windows may call the program "not responding" meanwhile.
 `DT_TEST_NO_IMMEDIATE=1` (Vulkan; on Windows with `DT_PLUME_BACKEND=vulkan`) pretends a
 desktop without the present mode that tears, `=2` one without mailbox as well: with
 V-Sync off the log and the Display page have to say what is used instead.
+`DT_TEST_OTHER_SCREEN=<seconds>` with it moves the window, so to speak, to a screen
+that has them all: the choice has to be made again, and the line has to go.
 
 `DT_TEST_INI_CUT=1` lets the program's first save of `daytona.ini` break off half way,
 as on a full disk: all of the text has to be in `daytona.ini.saved` then.
