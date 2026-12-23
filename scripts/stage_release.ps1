@@ -26,9 +26,8 @@
     alive and responding after -BootSeconds, window title carries the version,
     no [error]/[critical] line in the log.
 
-    The same script, apart from the PER-GAME BLOCK below, stages daytona, zuma and
-    gh. asura_recomp (scripts\stage_release.ps1) and futari_recomp
-    (scripts\stage_win_zip.sh) have their own.
+    The same script, apart from the PER-GAME BLOCK below, stages the sibling
+    ports that ship a Windows zip this way.
 
     It makes no release, tag or upload; attaching the zip is a separate step.
 
@@ -96,7 +95,7 @@ $Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (t
 # ===================== END OF PER-GAME BLOCK =================================
 #
 # Everything below the END marker is shared by the ports that stage a Windows zip
-# with this script (daytona, zuma, gh) and is byte-identical in each of them;
+# with this script and is byte-identical in each of them;
 # everything above it (from line 1: the help text and parameters, which PowerShell
 # wants first, then the PER-GAME BLOCK) is the one place a game differs. Change
 # this part in every repo, or not at all.
@@ -529,7 +528,7 @@ try {
         if (($f.Extension -in '.exe', '.dll') -and -not $AllowBuildPaths) {
             $hit = Find-RootPath $b
             if ($hit) {
-                Fail ("the build folder is recorded in $($f.Name) ('$hit'): this build has no -ffile-prefix-map (see the CMakeLists.txt of daytona/zuma). " +
+                Fail ("the build folder is recorded in $($f.Name) ('$hit'): this build has no -ffile-prefix-map (see CMakeLists.txt). " +
                       'Fix the build, or pass -AllowBuildPaths to stage it anyway')
             }
         }

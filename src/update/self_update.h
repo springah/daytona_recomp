@@ -44,13 +44,13 @@ namespace recomp::update {
 
 struct Config {
   std::string owner;              // "springah"
-  std::string repo;               // "asura_recomp"
-  std::string product;            // User-Agent name, e.g. "asura_recomp"
-  std::string title;              // message box caption for RunPrompt, e.g. "Zuma"; empty: `product`
+  std::string repo;               // the GitHub repository, e.g. "daytona_recomp"
+  std::string product;            // User-Agent name, e.g. "daytona_recomp"
+  std::string title;              // message box caption for RunPrompt, e.g. "Daytona USA"; empty: `product`
   std::string current_version;    // this build, e.g. "0.4.2"
-  std::string asset_prefix;       // the bundle is <asset_prefix><tag>.zip, e.g. "AsurasWrath-PC-"
-  std::string exe_name;           // "asura.exe"
-  std::vector<std::string> keep;  // bundle files never copied over the player's own, e.g. {"asura.ini"}
+  std::string asset_prefix;       // the bundle is <asset_prefix><tag>.zip, e.g. "DaytonaUSA-PC-"
+  std::string exe_name;           // "daytona.exe"
+  std::vector<std::string> keep;  // bundle files never copied over the player's own, e.g. {"daytona.ini"}
 };
 
 struct Release {

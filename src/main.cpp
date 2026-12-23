@@ -3242,7 +3242,7 @@ protected:
         }
         // Leave config_path at the SDK default (<exe_dir>/daytona.ini) so the
         // "Save to config" overlay and any auto-loaded cvars use .ini, matching
-        // the sibling recomps (futari/gh/guwange/sdoj/sotn) -- no .toml.
+        // the sibling recomps -- no .toml.
         // Remembered for the settings dialog, which is app-owned here (see the
         // overlay block): its "Save to config" writes the same file.
         overlay_config_path_ = paths.config_path.empty() ? base_dir / "daytona.ini"
@@ -3262,7 +3262,7 @@ protected:
         // Default the game data root to an "assets" folder next to the
         // executable when no --game_data_root was provided, so the game runs on
         // a plain double-click (no launcher .bat needed), matching the sibling
-        // recomps (futari/gh/guwange/sotn). An explicit --game_data_root (cvar
+        // recomps. An explicit --game_data_root (cvar
         // non-empty) still takes precedence; then the folder daytona.ini
         // remembers ("Play from where it is" in the set-up window), if it is
         // still there.
