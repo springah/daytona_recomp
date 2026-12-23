@@ -4,7 +4,7 @@
 # generated/ is gitignored (large, derived). This script reproduces it from the
 # committed manifest + function hints (daytona_functions.toml) and the XEX in
 # assets/. daytona is a single-module title (only the shell default.xex), so
-# this is one codegen call — no per-module isolation dance (cf. futari/sdoj).
+# this is one codegen call — no per-module isolation dance.
 #
 # Emits:
 #   generated/rexglue.cmake          (SDK-discovery + rexglue_setup_target macro)

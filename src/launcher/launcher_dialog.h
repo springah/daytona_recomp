@@ -2,7 +2,7 @@
  * @file        launcher_dialog.h
  * @brief       The set-up window: first-run install of the player's own game files, drawn inside daytona.exe's window.
  *
- * The sibling ports' launcher (asura_recomp, futari_recomp; BSD 3-Clause), with this port's text. An ImGuiDialog (the
+ * The sibling ports' launcher (BSD 3-Clause), with this port's text. An ImGuiDialog (the
  * SDK's overlay stack) shown from ReXApp::OnFinalizePaths before the game's executable is loaded. Three pages: Setup
  * (what will be read, add files / folders / a typed path / a dropped file), Working (worker thread, progress bar,
  * current item, Cancel) and Done (summary, Play, Quit), plus an Updates page (src/update/self_update.h: nothing is

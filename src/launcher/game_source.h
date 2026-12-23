@@ -2,7 +2,7 @@
  * @file        game_source.h
  * @brief       The player's game files, from their own copy: what the set-up window does behind its screens.
  *
- * The same shape as the sibling ports' game_source (asura_recomp, futari_recomp; BSD 3-Clause), cut down to what an
+ * The same shape as the sibling ports' game_source (BSD 3-Clause), cut down to what an
  * Arcade title needs. Every source (a file or a folder, any mix) is recognised BY CONTENT, never by name:
  *   - the game as a package: the Daytona USA Arcade title package (LIVE/STFS, title 58410B1D), unpacked with
  *     dt_prepare's reader, the one `daytona --prepare` and extract_game.py use;

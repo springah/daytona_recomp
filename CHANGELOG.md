@@ -1805,8 +1805,8 @@ there.
 
 - **Windows: the game is one file, `daytona.exe`.** The SDK runtime, both renderers and the C++ runtime are linked
   into it; `rexruntime.dll`, `rexgpu-plume.dll` and `rexgpu-xenos.dll` are gone from the bundle, and the Visual C++
-  Redistributable is no longer needed. `--gpu_plugin=xenos` still selects the emulated renderer. This is asura's
-  release format (`REXGLUE_STATIC_RUNTIME` in the SDK; here `DAYTONA_STATIC_RUNTIME`, on by default on Windows).
+  Redistributable is no longer needed. `--gpu_plugin=xenos` still selects the emulated renderer. This is the SDK's
+  one-file release format (`REXGLUE_STATIC_RUNTIME` in the SDK; here `DAYTONA_STATIC_RUNTIME`, on by default on Windows).
   The SDK pin moves to `unified/main`, which has it. One SDK change came with it: daytona defines some kernel
   calls of its own (the blades that have no dialog here, among others), which collided with the SDK's once both
   were in one link, so in the static runtime the SDK's kernel exports are weak and a game's own definition
@@ -1814,7 +1814,7 @@ there.
 - An update in place (`daytona.exe --update`) from v1.1.10 or earlier leaves the three old DLLs next to the exe.
   Nothing loads them; they can be deleted.
 - `scripts/stage_release.ps1` stages and checks the one file (and refuses a build tree that still holds
-  `rexruntime.dll`). Its shared body changed, so the zuma and gh copies need the same change before they are
+  `rexruntime.dll`). Its shared body changed, so the sibling ports' copies need the same change before they are
   next used.
 - Tested (Windows, 2026-12-07): `daytona.exe` imports only Windows DLLs; with no DLL beside it it boots, runs a
   Beginner race at 60 fps, opens the settings overlay (F4), quits on the held chord, and boots with

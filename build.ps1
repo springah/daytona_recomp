@@ -121,8 +121,8 @@ function Invoke-GameData {
 # ===================== END OF PER-GAME BLOCK =================================
 
 #
-# Everything below the END marker is shared by the recomp ports (daytona, zuma,
-# asura, gh) and is byte-identical in each of them; everything above it (from line
+# Everything below the END marker is shared by the recomp ports and is
+# byte-identical in each of them; everything above it (from line
 # 1: the help text and parameters, which PowerShell wants first, then the
 # PER-GAME BLOCK) is the one place a game differs. Change this part in every
 # repo, or not at all.

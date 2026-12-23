@@ -148,7 +148,7 @@ endif()
 # and Tracy off. All of this has to be decided before the SDK is added
 # (generated/rexglue.cmake). Turn the option off for the old form: daytona.exe +
 # rexruntime.dll + rexgpu-plume.dll + rexgpu-xenos.dll with the DLL C runtime.
-# Same switch and shape as asura_recomp's ASURA_STATIC_RUNTIME. Linux and macOS
+# Linux and macOS
 # keep the shared libraries.
 if(WIN32)
     option(DAYTONA_STATIC_RUNTIME "Link the SDK runtime and GPU plugins statically into daytona.exe (one exe, no DLLs)" ON)
