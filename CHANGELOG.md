@@ -49,14 +49,15 @@ per-platform build and packaging notes.
   `settings_menu = old`. On Linux by script in WSL, on software Vulkan, and on a real Steam Deck in Desktop Mode: the
   menu was drawn in 162 of 162 openings (51 of them in a gamescope of its own), the pages fit 1280x800, the unlock
   notice's icon is uploaded before the overlay's pass, V-Sync and Window size change at once, and the pictures come as
-  evenly as in v1.2.16.
-  **Not checked:** by hand; with a real pad or a real wheel, shifter or force feedback; in the Deck's Gaming Mode;
-  "Quit and update" to its end from this menu.
+  evenly as in v1.2.16. In its Gaming Mode, started through Steam, by script as well: 20 of 20 openings, ten of them in a
+  race, the main page, the wheel pages and Updates, Window size and V-Sync, and nothing pressed reached the game.
+  **Not checked:** by hand; with a real pad or a real wheel, shifter or force feedback; Steam's own overlay over the
+  game; "Quit and update" to its end from this menu.
   Known limit: V-Sync off cannot tear where the desktop offers no picture that does, as under gamescope. It now takes the
   nearest there is: one that does not wait for the screen, and only without that one that does. Until now it was always
   the one that waits, so that off could be slower than on. A window that is moved to another screen chooses again for
   that one (Vulkan; tried with a pretended second screen only). The Display page has a line "V-Sync now" then, and the log
-  names the choice. Seen by script on Windows with Vulkan and such a desktop pretended, not on a Deck.
+  names the choice. In a Deck's Gaming Mode off came to the one that does not wait, and the line said so.
   Found on a Deck: an empty tick box, or a slider at its lowest value, could not be seen on the highlighted row. Both
   have a thin outline there now.
 - **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated

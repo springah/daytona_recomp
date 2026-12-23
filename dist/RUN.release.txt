@@ -245,7 +245,7 @@ SETTINGS AND LOGS
 
   This menu is new. So far only scripted runs have tried it: on Windows, on
   Linux in WSL on software Vulkan, and on a real Steam Deck in Desktop Mode
-  (not in Gaming Mode). Not by hand, not with a real wheel.
+  and in Gaming Mode. Not by hand, not with a real wheel.
   settings_menu = old under [Display] in daytona.ini brings back the
   settings screen of the versions up to 1.2.16, for this one release: there
   "Save to config" writes the file.

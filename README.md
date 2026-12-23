@@ -82,7 +82,7 @@ once you change them.
 
 This menu is new and not in a release yet; v1.2.16 has another one. So far it
 has only been tried by scripted runs: on Windows, on Linux in WSL on software
-Vulkan, and on a Steam Deck in Desktop Mode. Not in Gaming Mode, not by hand,
+Vulkan, and on a Steam Deck in Desktop Mode and in Gaming Mode. Not by hand,
 not with a real wheel. `settings_menu = old` under `[Display]` brings back
 the one of v1.2.16 for now.
 
