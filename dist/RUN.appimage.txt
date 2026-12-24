@@ -112,7 +112,8 @@ SETTINGS
   the game cannot read is named in the log.
 
   Quit is at the bottom of the list and asks first; on a pad, Start+Select
-  held for 3 seconds quits from anywhere. Achievements lists the game's
+  held for 3 seconds asks the same from anywhere (with settings_menu = old it
+  quits without asking). Achievements lists the game's
   achievements with the ones you have unlocked; the Main Menu's Achievements
   entry and F7 open it too. A line at the top names the keys for ten seconds
   after the start (startup_hint = false under [Display] turns it off).

@@ -140,7 +140,7 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
   builds. `LOCAL_CHANGES=1` also carries the checkout's uncommitted changes (for a
   test, not a release), but not a submodule moved to another commit: the recorded
   one is built.
-- The settings menu's library, `ports_menu` (now `5663279`), is a submodule like
+- The settings menu's library, `ports_menu` (now `989c071`), is a submodule like
   the others. Only for a ref from before it was one the script fetches it from the
   network, from https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default
   `168cbf4`; `PORTS_MENU=<repository>` names another source).

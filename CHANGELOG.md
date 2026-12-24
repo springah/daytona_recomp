@@ -40,8 +40,8 @@ per-platform build and packaging notes.
     Mode it only has the address.
   - **Debug**: the log switches, and "Reset all settings", which asks first; "Undo changes" takes it back until the menu
     closes.
-  - **Quit** asks "Are you sure?" on a page of its own, with the cursor on "Go back". Start+Back held for 3 seconds still
-    quits without asking.
+  - **Quit** asks "Are you sure?" on a page of its own, with the cursor on "Go back". Start+Back held for 3 seconds asks
+    the same from anywhere; the old settings screen (`settings_menu = old`) still quits without asking.
 
   For builders: the menu is the [ports_menu](https://github.com/springah/ports_menu) library, shared with other ports,
   and its second part for games on this SDK. It is a new submodule: `git submodule update --init --recursive` brings it

@@ -228,7 +228,8 @@ SETTINGS AND LOGS
   start says how many there are.
 
   Quit is at the bottom of the list and asks first; on a pad, Start+Back
-  held for 3 seconds quits from anywhere.
+  held for 3 seconds asks the same from anywhere (with settings_menu = old it
+  quits without asking).
 
   The game runs on behind the menu, and nothing you press reaches it until
   the menu is closed (only the lever of an H-pattern shifter keeps its
