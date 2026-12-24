@@ -659,7 +659,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "game_resolution = 1280x720\n"
         << "fullscreen = false\n"
         << "monitor = 0\n"
-        << "# true shows the picture without tearing; it does not slow the game.\n"
+        << "# true: no tearing, where the screen can do that without waiting.\n"
         << "vsync = true\n"
         << "# Pictures per second. The game itself always runs 60 steps a second, at\n"
         << "# its normal speed; this only adds pictures in between, with the scene and\n"

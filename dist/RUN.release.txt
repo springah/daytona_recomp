@@ -274,8 +274,9 @@ SETTINGS AND LOGS
   and does not have it. hud_position = edges under [Graphics] (or "HUD
   position" in the F4 settings) puts the race HUD's lap and lap times at the
   left edge of a wide picture and position, traffic radar and course map at
-  the right edge; centre, the default, keeps them in the middle. vsync = true under [Display] shows the
-  picture without tearing; it does not slow the game. Leave game_resolution at 1280x720 - it is the video mode the
+  the right edge; centre, the default, keeps them in the middle. vsync = true under [Display]
+  means no tearing, where the screen can do that without waiting (on Windows
+  it can). Leave game_resolution at 1280x720 - it is the video mode the
   game is told it has, not the window size and not how sharply it is drawn.
   refresh_rate under [Display] is how many pictures a second are drawn:
   60 (as on the console, the default), display (as many as your monitor
