@@ -44,7 +44,7 @@ can set a setting's default; and `8147e210`, keyboard binds with several
 keys, a stick ramp and scripted keys for tests. The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture);
-v1.2.16 was built at the current pin (`12540c60`); v1.2.15 at `4518dae6`, one change before it.
+v1.2.16 was built at `12540c60`, 11 changes before the current pin; v1.2.15 at `4518dae6`, one change before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

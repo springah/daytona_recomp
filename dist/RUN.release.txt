@@ -366,8 +366,8 @@ STATUS - THIS IS A BETA
   * Steam Deck: releases up to v1.2.16 were run on an OLED Deck through
     Steam in Gaming Mode before they went out (a scripted race: pacing,
     sound, processor time) and played by hand; tracks and modes beyond that
-    have had less testing on that hardware. The new settings menu has not
-    been run on a Deck yet.
+    have had less testing on that hardware. The new settings menu has been
+    run there by script only.
   Worth reporting, with as much detail as you can: anything that freezes or
   stops updating while the window stays open; anything that looks wrong on
   screen (missing geometry, wrong colours, flicker, HUD over the wrong thing);
