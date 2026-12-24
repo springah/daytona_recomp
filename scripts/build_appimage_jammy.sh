@@ -26,7 +26,8 @@
 # Variables:
 #   SRC=<checkout>        where to clone from (default /mnt/d/projects/daytona_recomp)
 #   LOCAL_CHANGES=1       also carry SRC's uncommitted changes (tracked diffs and
-#                         new untracked files, top repo and submodules) into the clone
+#                         new untracked files, top repo and submodules) into the clone: a rehearsal, named -TEST
+#   REHEARSAL=1           for stage_appimage.sh: stage all the same, and say so in the file's name (never for a release)
 #   KEEP_BUILD=1          reuse the clone's build folder (faster; not for a release)
 #   APPIMAGETOOL, RUNTIME_FILE   as for stage_appimage.sh (defaults: the WSL paths
 #                         ~/tools/appimagetool/appimagetool-x86_64.AppImage, ~/dt120/runtime-x86_64)
@@ -42,6 +43,7 @@
 #   J=<folder>            the one folder (default ~/dt-jammy)
 set -euo pipefail
 NAME_TAG="${NAME_TAG:-${LOCAL_CHANGES:+TEST}}"   # with changes that no commit holds it is never named like a release
+NAME_TAG="${NAME_TAG:-${REHEARSAL:+REHEARSAL-DO-NOT-UPLOAD}}"
 
 J="${J:-$HOME/dt-jammy}"
 SRC="${SRC:-/mnt/d/projects/daytona_recomp}"
@@ -69,7 +71,7 @@ enter() {
     --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     # The build asks git for the commit (scripts/write_commit.cmake), and git may call the clone somebody else's in here.
     --setenv GIT_CONFIG_COUNT 1 --setenv GIT_CONFIG_KEY_0 safe.directory --setenv GIT_CONFIG_VALUE_0 '*'
-    --setenv REHEARSAL "${LOCAL_CHANGES:+1}"
+    --setenv REHEARSAL "${REHEARSAL:-${LOCAL_CHANGES:+1}}"
   )
   # The display (WSLg: X11 socket + /mnt/wslg; on plain Linux the X11 socket) for test runs.
   [ -d /tmp/.X11-unix ] && args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
@@ -210,7 +212,7 @@ say "4. stage the AppImage"
 cp -u "${APPIMAGETOOL:-$HOME/tools/appimagetool/appimagetool-x86_64.AppImage}" "$J/work/tools/appimagetool-x86_64.AppImage"
 cp -u "${RUNTIME_FILE:-$HOME/dt120/runtime-x86_64}" "$J/work/tools/runtime-x86_64"
 name="Daytona-USA-Deck-v$version-x86_64.AppImage"
-rehearsed="Daytona-USA-Deck-v$version-REHEARSAL-DO-NOT-UPLOAD-x86_64.AppImage"   # with LOCAL_CHANGES (an older ref has no such name)
+rehearsed="Daytona-USA-Deck-v$version-REHEARSAL-DO-NOT-UPLOAD-x86_64.AppImage"   # with REHEARSAL or LOCAL_CHANGES (an older ref has no such name)
 rm -f "$clone/out/release/$name" "$clone/out/release/$rehearsed"
 enter "cd /src/daytona_recomp && APPIMAGETOOL=/work/tools/appimagetool-x86_64.AppImage \
   RUNTIME_FILE=/work/tools/runtime-x86_64 bash scripts/stage_appimage.sh $version"

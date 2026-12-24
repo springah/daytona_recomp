@@ -127,8 +127,9 @@ such a program.
 A build on the WSL Ubuntu (26.04) needs that system's glibc 2.43 and a GCC 13
 or newer libstdc++ on the player's machine. Release AppImages are therefore
 built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
-`scripts/build_appimage_jammy.sh <git ref> <version>` (run in WSL; copy it to
-`~/dt-jammy/build_release.sh` if you like). Everything lives in `~/dt-jammy`:
+`scripts/build_appimage_jammy.sh <git ref> <version>`, run in WSL from the
+checkout, of the commit to be released (not a copy kept elsewhere: an old one lacks
+the commit check). Everything it makes lives in `~/dt-jammy`:
 
 - `root/`: ubuntu-base 22.04.5 (cdimage.ubuntu.com, 29 MB) plus about 200 MB
   of packages: clang-20, lld, libc++ / libc++abi / libunwind from apt.llvm.org,
@@ -145,9 +146,13 @@ built inside an Ubuntu 22.04 ("jammy") userland, against LLVM's libc++, by
   **The submodules come from that checkout's own folders, at the commits the ref
   records, and not from their public addresses:** the script needs a checkout
   whose submodules are filled, and a build by it does not show that a public clone
-  builds. `LOCAL_CHANGES=1` also carries the checkout's uncommitted changes (for a
-  test, not a release), but not a submodule moved to another commit: the recorded
-  one is built.
+  builds. `LOCAL_CHANGES=1` also carries the checkout's uncommitted changes. That is not
+  refused: it goes through as a rehearsal, the file is named `-TEST` and its commit
+  file lists the changes. A submodule moved to another commit is not carried: the
+  recorded one is built. `REHEARSAL=1` names the file `-REHEARSAL-DO-NOT-UPLOAD`.
+- Staging the same commit twice gives two files with different SHA-256 (the packing
+  puts times in), with the same program inside; the Windows zip is no different. So
+  the file that was tested is the one to publish, never one staged again.
 - The settings menu's library, `ports_menu` (now `989c071`), is a submodule like
   the others. Only for a ref from before it was one the script fetches it from the
   network, from https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default
