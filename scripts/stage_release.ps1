@@ -103,7 +103,9 @@ $RepoFiles   = [ordered]@{
     'scripts\extract_game.py' = 'extract_game.py'
     'recomplauncher.json'     = 'recomplauncher.json'
 }
-$Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
+# Opcode names of the SDK's GPL disassembler (thirdparty/disasm, for its recompiler tool only) that must not be in the exe.
+$GplNames    = @('bdnzflrl+', 'evmhogsmiaa', 'nmacchwso.', 'addme64o')
+$Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
 # ===================== END OF PER-GAME BLOCK =================================
 #
 # Everything below the END marker is shared by the ports that stage a Windows zip
@@ -113,7 +115,7 @@ $Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (t
 # this part in every repo, or not at all.
 # The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
 # $RehearsalName, $SilentVar, $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
-# $IniFromRepo, $Placeholder.
+# $IniFromRepo, $GplNames, $Placeholder.
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -375,8 +377,8 @@ try {
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)
     $exeText = Latin1 $exeBytes
     if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
-    # An opcode name that only GNU binutils' disassembler has (the SDK's thirdparty/disasm, for its recompiler tool): GPL code.
-    if ($exeText.Contains('addme64o')) { Fail "$GameExe holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm" }
+    $gpl = @($GplNames | Where-Object { $exeText.Contains($_) })
+    if ($gpl.Count -gt 0) { Fail "$GameExe holds GNU binutils' PowerPC disassembler ($($gpl -join ', ')), which is under the GPL: find out what links the SDK's thirdparty/disasm" }
     $stamps = @([regex]::Matches($exeText, [regex]::Escape($TitleStamp) + '([0-9]+(?:\.[0-9]+)+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     if ($stamps.Count -ne 1 -or $stamps[0] -ne $TreeVer) {
         Fail "$GameExe carries the title stamp '$($stamps -join ', ')' (looked for '$TitleStamp$TreeVer'): it is stale, rebuild it"

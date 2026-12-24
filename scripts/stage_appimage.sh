@@ -83,9 +83,9 @@ esac
 if grep -qa DT_TEST_NO_RESIZE "$build/daytona"; then
   die "the binary holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it"
 fi
-# An opcode name that only GNU binutils' disassembler has (the SDK's thirdparty/disasm, for its recompiler tool): GPL code.
+# Opcode names of the SDK's GPL disassembler (thirdparty/disasm, for its recompiler tool only), as in stage_release.ps1.
 for f in "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" "$sdk_lib/librexruntime.so"; do
-  if grep -qa addme64o "$f"; then
+  if grep -qaF -e 'bdnzflrl+' -e evmhogsmiaa -e nmacchwso. -e addme64o "$f"; then
     die "$f holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm"
   fi
 done
