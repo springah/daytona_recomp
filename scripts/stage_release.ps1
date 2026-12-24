@@ -426,7 +426,7 @@ try {
     $genOut = Join-Path $Out '_notices.tmp'
     Push-Location $Root
     try {
-        cmd /c "`"$bash`" scripts/gen_third_party_notices.sh > `"$genOut`""
+        cmd.exe /c "`"$bash`" scripts/gen_third_party_notices.sh > `"$genOut`""
         if ($LASTEXITCODE -ne 0) { Fail 'gen_third_party_notices.sh failed' }
     } finally { Pop-Location }
     if ((Get-FileHash -Algorithm SHA256 $genOut).Hash -ne (Get-FileHash -Algorithm SHA256 (Join-Path $Root 'THIRD-PARTY-NOTICES.txt')).Hash) {
