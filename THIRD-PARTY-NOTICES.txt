@@ -59,6 +59,7 @@ COMPONENTS
   volk                                                               MIT                    https://github.com/zeux/volk
   DES implementation                                                 see text               (vendored in the SDK)
   Roboto Medium (font, settings overlay; Latin subset embedded in the executable) Apache-2.0             https://github.com/googlefonts/roboto
+  ProggyClean (font inside Dear ImGui) and ProggyTiny (font of the SDK's own screens) MIT                    https://github.com/bluescan/proggyfonts
   puff (zlib contrib; the music import's deflate decoder is adapted from it) Zlib                   https://github.com/madler/zlib/tree/develop/contrib/puff
   MAME chd.cpp / huffman.cpp / chdcodec.cpp (the music import's CHD reading is adapted from them) BSD-3-Clause           https://github.com/mamedev/mame
   picosha2 (SHA-256)                                                 MIT                    https://github.com/okdshin/PicoSHA2
@@ -66,8 +67,6 @@ COMPONENTS
   TinySHA1 (SHA-1)                                                   see text               https://github.com/mohaps/TinySHA1
   SHA-256 by Stephan Brumme                                          zlib (named, no text)  http://create.stephan-brumme.com
   Parts of the shader description, by Rob Clark (freedreno)          MIT                    https://github.com/freedreno/freedreno
-  ProggyClean (font inside Dear ImGui)                               MIT (named, no text)   http://www.proggyfonts.net
-  ProggyTiny (font of the SDK's own screens)                         MIT (named, no text)   http://www.proggyfonts.net
   rijndael-alg-fst (AES)                                             public domain          (vendored in the SDK)
   RenderDoc's interface, renderdoc_app.h (RenderDoc is not included) MIT                    https://github.com/baldurk/renderdoc
   DXBCChecksum, derived from the RSA Data Security, Inc. MD5 Message Digest Algorithm see text               https://github.com/GPUOpen-Archive/common-src-ShaderUtils
@@ -78,7 +77,7 @@ COMPONENTS
     - disruptorplus (a queue, headers only): no copyright line and no licence in its files
     - pe_image.h (the layout of Windows program files): "Copyright (c) Microsoft Corporation. All rights reserved." and no licence
     - DXBCChecksum: AMD's copyright line comes with no licence of AMD's in the file; the RSA text below is the only one there
-    - SHA-256 by Stephan Brumme, ProggyClean, ProggyTiny: the tree names their licence (zlib; MIT; MIT) and does not hold its text; what it says is below
+    - SHA-256 by Stephan Brumme: its file names the licence (zlib) and does not hold its text; what it says is below
 
   On macOS the bundle also ships MoltenVK (Apache-2.0), copied from Homebrew.
   Its licence is placed beside this file as MoltenVK-LICENSE.txt when the
@@ -3442,6 +3441,34 @@ Copyright 2011 Google Inc. All Rights Reserved. Upstream: https://github.com/goo
 
 
 ===============================================================================
+ProggyClean (font inside Dear ImGui) and ProggyTiny (font of the SDK's own screens)
+MIT -- https://github.com/bluescan/proggyfonts
+===============================================================================
+
+MIT License
+
+Copyright (c) 2004, 2005 Tristan Grimmer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+===============================================================================
 puff (zlib contrib; the music import's deflate decoder is adapted from it)
 Zlib -- https://github.com/madler/zlib/tree/develop/contrib/puff
 ===============================================================================
@@ -3652,27 +3679,6 @@ As it stands in the SDK's include/rex/graphics/format/ucode.h:
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
-
-
-===============================================================================
-ProggyClean (font inside Dear ImGui)
-MIT (named, no text) -- http://www.proggyfonts.net
-As it stands in the SDK's thirdparty/imgui/imgui_draw.cpp:
-===============================================================================
-
-// ProggyClean.ttf
-// Copyright (c) 2004, 2005 Tristan Grimmer
-// MIT license (see License.txt in http://www.proggyfonts.net/index.php?menu=download)
-
-
-===============================================================================
-ProggyTiny (font of the SDK's own screens)
-MIT (named, no text) -- http://www.proggyfonts.net
-As it stands in the SDK's thirdparty/imgui/docs/FONTS.md:
-===============================================================================
-
-**ProggyTiny.ttf**, by Tristan Grimmer
-<br>MIT License
 
 
 ===============================================================================
