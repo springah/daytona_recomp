@@ -69,7 +69,7 @@ enter() {
     --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     # The build asks git for the commit (scripts/write_commit.cmake), and git may call the clone somebody else's in here.
     --setenv GIT_CONFIG_COUNT 1 --setenv GIT_CONFIG_KEY_0 safe.directory --setenv GIT_CONFIG_VALUE_0 '*'
-    --setenv ALLOW_UNSTAMPED "${LOCAL_CHANGES:+1}"
+    --setenv REHEARSAL "${LOCAL_CHANGES:+1}"
   )
   # The display (WSLg: X11 socket + /mnt/wslg; on plain Linux the X11 socket) for test runs.
   [ -d /tmp/.X11-unix ] && args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
@@ -209,12 +209,19 @@ enter "set -e; cd /src/daytona_recomp
 say "4. stage the AppImage"
 cp -u "${APPIMAGETOOL:-$HOME/tools/appimagetool/appimagetool-x86_64.AppImage}" "$J/work/tools/appimagetool-x86_64.AppImage"
 cp -u "${RUNTIME_FILE:-$HOME/dt120/runtime-x86_64}" "$J/work/tools/runtime-x86_64"
+name="Daytona-USA-Deck-v$version-x86_64.AppImage"
+rehearsed="Daytona-USA-Deck-v$version-REHEARSAL-DO-NOT-UPLOAD-x86_64.AppImage"   # with LOCAL_CHANGES (an older ref has no such name)
+rm -f "$clone/out/release/$name" "$clone/out/release/$rehearsed"
 enter "cd /src/daytona_recomp && APPIMAGETOOL=/work/tools/appimagetool-x86_64.AppImage \
   RUNTIME_FILE=/work/tools/runtime-x86_64 bash scripts/stage_appimage.sh $version"
-name="Daytona-USA-Deck-v$version-x86_64.AppImage"
+[ ! -f "$clone/out/release/$rehearsed" ] || name="$rehearsed"
 final="Daytona-USA-Deck-v$version${NAME_TAG:+-$NAME_TAG}-x86_64.AppImage"
 cp "$clone/out/release/$name" "$J/out/$final"
 ( cd "$J/out" && sha256sum "$final" > "$final.sha256" )
+# The commit it came from (an older ref writes none). Not for upload.
+rm -f "$J/out/${final%.AppImage}.commit.txt"
+[ ! -f "$clone/out/release/${name%.AppImage}.commit.txt" ] ||
+  sed "1s/.*/$final/" "$clone/out/release/${name%.AppImage}.commit.txt" > "$J/out/${final%.AppImage}.commit.txt"
 
 # --- 5. what the file asks of the system ------------------------------------
 say "5. check every ELF in the AppImage (glibc <= $MAX_GLIBC, no libstdc++)"

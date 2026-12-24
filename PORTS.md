@@ -113,9 +113,11 @@ such a program.
   script, the icon and desktop entry, `recomplauncher.json` at the top, and
   `RUN.txt` (from `dist/RUN.appimage.txt`) and the notices under
   `usr/share/doc/daytona/`. The script refuses on a version or SDK-stamp
-  mismatch, a program that was not built from the checkout's commit or a checkout
-  with changes (`ALLOW_UNSTAMPED=1` for a test), a runtime with no SDK version, game data, a build-machine path or
-  an unresolved library. Rule 5 below. For a release, build it as "The Linux
+  mismatch, a checkout with changes or a program that was not built from its commit
+  (`REHEARSAL=1` stages all the same, never for a release, and the file's name says
+  so), a runtime with no SDK version, game data, a build-machine path or an
+  unresolved library. A `.commit.txt` beside the file names the commit, as on
+  Windows. Rule 5 below. For a release, build it as "The Linux
   AppImage for older systems" below says, so the file also starts on older systems.
 - **macOS:** as rule 8 below. On hold since v1.2.8: releases are the Windows
   zip and the Linux AppImage only.

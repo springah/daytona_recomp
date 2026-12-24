@@ -7,6 +7,9 @@
 #   build-dir    default out/build/linux-amd64-release
 #   out-dir      default out/release
 #
+# Stages only a commit: it refuses a checkout with changes and a program built from anything else, and writes the commit
+# into <file>.commit.txt. REHEARSAL=1 goes on all the same, never for a release.
+#
 # Needs appimagetool: set APPIMAGETOOL to its path (the tool is itself an
 # AppImage; it is run with --appimage-extract-and-run, so FUSE is not needed
 # on the build machine). RUNTIME_FILE, if set, is the AppImage runtime to use
@@ -41,6 +44,24 @@ name="Daytona-USA-Deck-v$version-x86_64"
 say() { printf '== %s\n' "$*"; }
 die() { printf 'REFUSED: %s\n' "$*" >&2; exit 1; }
 
+say "the checkout"
+# What is staged has to be a commit, so that the release tag can go on it. REHEARSAL=1 goes on all the same (never for a
+# release); the file's name says so then.
+tree_state() {
+  git -C "$repo" rev-parse HEAD && git -C "$repo" status --porcelain &&
+    { git -C "$repo" submodule status --recursive | grep -v '^ ' || true; }
+}
+commit="$(git -C "$repo" rev-parse --verify HEAD 2>&1)" ||
+  die "git does not say which commit $repo is at, and the file has to be traced to one: $commit"
+before="$(tree_state)" || die "git status failed in $repo"
+changes="$(printf '%s\n' "$before" | tail -n +2)"
+if [ -n "$changes" ] && [ -z "${REHEARSAL:-}" ]; then
+  die "the checkout is not what commit ${commit:0:7} holds (REHEARSAL=1 stages it all the same, never for a release):
+$changes"
+fi
+[ -z "${REHEARSAL:-}" ] || name="Daytona-USA-Deck-v$version-REHEARSAL-DO-NOT-UPLOAD-x86_64"
+echo "   commit $commit$([ -z "$changes" ] || echo '; REHEARSAL, not that commit')"
+
 say "version"
 grep -q "project(daytona VERSION $version " "$repo/CMakeLists.txt" ||
   die "CMakeLists.txt is not at version $version"
@@ -68,21 +89,17 @@ for f in "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so
     die "$f holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm"
   fi
 done
-# The commit the build wrote into the program (scripts/write_commit.cmake) has to be this checkout's, with nothing changed.
-# For a test: ALLOW_UNSTAMPED=1.
-here="$(git -C "$repo" rev-parse --verify HEAD 2>&1)" || { [ -n "${ALLOW_UNSTAMPED:-}" ] || die "git does not say which commit $repo is at: $here"; here=unknown; }
-changed="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
+# The commit the build wrote into the program (scripts/write_commit.cmake) has to be the one staged.
 from="$(grep -aoE -m1 'daytona built from commit ([0-9a-f]+|unknown)(\+changed)?\.' "$build/daytona" | head -1 || true)"
-wrong=""
-if [ -n "$changed" ]; then wrong="the checkout is not what commit $here holds: $(printf '%s' "$changed" | tr '\n' ';')"
-elif [ -z "$from" ]; then wrong="the program does not say which commit it was built from"
-elif [ "$from" != "daytona built from commit $here." ]; then wrong="the program says '$from', the checkout is at $here"
+other=""
+if [ -z "$from" ]; then other="the program does not say which commit it was built from"
+elif [ "$from" != "daytona built from commit $commit." ]; then other="the program says '$from', the checkout is at $commit"
 fi
-if [ -n "$wrong" ]; then
-  [ -n "${ALLOW_UNSTAMPED:-}" ] || die "$wrong: commit or put it back, and build again (ALLOW_UNSTAMPED=1 for a test)"
-  echo "   A TEST, NOT FOR A RELEASE: $wrong"
+if [ -n "$other" ]; then
+  [ -n "${REHEARSAL:-}" ] || die "$other: build it again"
+  echo "   REHEARSAL: $other"
 else
-  echo "   the program was built from commit $here, which this checkout is at"
+  echo "   the program was built from that commit"
 fi
 # The SDK version a component was built against, without the platform and build-type tail.
 sdk_of() { strings "$1" | grep -m1 -o 'rexglue-v[0-9.]*\(-dev\.[0-9A-Za-z]*\)\{0,1\}' || true; }
@@ -162,14 +179,31 @@ echo "   no game data, no build-machine path, one SDK stamp, every library resol
 
 say "make the AppImage"
 target="$out/$name.AppImage"
-rm -f "$target"
+rm -f "$target" "$target.sha256" "$out/$name.commit.txt"
 args=(--appimage-extract-and-run --no-appstream)
 [ -z "${RUNTIME_FILE:-}" ] || args+=(--runtime-file "$RUNTIME_FILE")
 ARCH=x86_64 "$tool" "${args[@]}" "$app" "$target" > "$work/appimagetool.log" 2>&1 ||
   { tail -20 "$work/appimagetool.log"; die "appimagetool failed"; }
 chmod 755 "$target"
 ( cd "$out" && sha256sum "$name.AppImage" > "$name.AppImage.sha256" )
+# Which commit it was, for the tag; not for upload.
+if [ "$(tree_state)" != "$before" ]; then
+  rm -f "$target" "$target.sha256"
+  die "the checkout changed while it was staged: start again"
+fi
+{
+  echo "$name.AppImage"
+  echo "sha256 $(cut -d' ' -f1 "$target.sha256")"
+  echo "commit $commit"
+  git -C "$repo" submodule status | sed 's/^/submodule /'
+  if [ -n "${REHEARSAL:-}" ]; then
+    printf '\nREHEARSAL, NOT FOR A RELEASE.\n'
+    [ -z "$changes" ] || printf 'Not that commit:\n%s\n' "$changes"
+    [ -z "$other" ] || printf '%s\n' "$other"
+  fi
+} > "$out/$name.commit.txt"
 
 say "done"
 ls -l "$target" | awk '{print "   " $5 " bytes  " $9}'
 sed 's/^/   sha256 /' "$out/$name.AppImage.sha256"
+echo "   the commit it came from: $out/$name.commit.txt"
