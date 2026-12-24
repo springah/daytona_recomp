@@ -88,13 +88,16 @@ such a program.
   `RUN.txt` from `dist/RUN.release.txt`, the extractor,
   `THIRD-PARTY-NOTICES.txt`, `recomplauncher.json`, `assets\PUT_GAME_FILES_HERE.txt`;
   no DLL) and runs rules 1, 3, 6 and 7 for it:
-  it refuses unless `<version>` equals `project(daytona VERSION ...)`, the build
+  it refuses unless everything is committed and every submodule is at its
+  recorded commit (`-Rehearsal` stages all the same, never for a release),
+  `<version>` equals `project(daytona VERSION ...)`, the build
   tree's cache and the `Daytona USA v` stamp in `daytona.exe`; the tree is a
   Release build of this checkout against the pinned SDK; `daytona.exe` is not
   running; the notices are current; the staged tree is exactly the list; no user
   folder or build folder is recorded in a binary; and every DLL import is staged
   or part of Windows. It then boots the unzipped copy against `extracted\` for
-  40 s (`-SkipBoot` to skip). Rule 4 (diff the file list against the previous
+  40 s (`-SkipBoot` to skip). `Daytona-USA-PC-v<version>.commit.txt` beside the
+  zip names the commit it came from: the release tag goes on that one. Rule 4 (diff the file list against the previous
   release) stays a manual step. Nothing is uploaded.
 - **Steam Deck / Linux:** build the `linux-amd64-release` preset in a git clone
   (WSL counts; a copy without `.git` cannot stamp the SDK version into the

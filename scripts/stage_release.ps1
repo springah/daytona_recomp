@@ -10,12 +10,15 @@
       <bundle>-v<Version>\       the staged folder
       <bundle>-v<Version>.zip    one root folder, forward slashes, text files CRLF
       <bundle>-v<Version>.zip.sha256
+      <bundle>-v<Version>.commit.txt   the commit and submodules it was staged from (not for upload):
+                                 the release tag goes on that commit
 
     The bundle holds: daytona.exe, daytona.ini (the repo's), RUN.txt (dist\RUN.release.txt), THIRD-PARTY-NOTICES.txt, extract_game.bat + extract_game.py, recomplauncher.json, assets\PUT_GAME_FILES_HERE.txt.
     Nothing else goes in: no game data (assets\, extracted\, generated\, dlc\,
     packages), no log, no cache, no DLL.
 
-    It refuses unless -Version matches project() in CMakeLists.txt, the build
+    It refuses unless everything in the checkout is committed and every submodule is at its
+    recorded commit (-Rehearsal goes on all the same); -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
     a Release build of this checkout against the pinned SDK and ports_menu
     submodules, without RECOMP_TEST_HOOKS; the exe is not running; THIRD-PARTY-NOTICES.txt is what
@@ -55,6 +58,10 @@
     Do not refuse when the binaries record the build folder (a build without
     -ffile-prefix-map). User folders are refused regardless.
 
+.PARAMETER Rehearsal
+    Not for a release: stage although the checkout has changes that are not committed, or a
+    submodule is not at its recorded commit. The .commit.txt says so and names them.
+
 .EXAMPLE
     .\scripts\stage_release.ps1 1.1.10
 #>
@@ -66,7 +73,8 @@ param(
     [string]$BootGameData = '',
     [int]$BootSeconds = 40,
     [switch]$SkipBoot,
-    [switch]$AllowBuildPaths
+    [switch]$AllowBuildPaths,
+    [switch]$Rehearsal
 )
 
 # ===================== PER-GAME BLOCK (the only part that differs) ===========
@@ -275,6 +283,20 @@ function Find-RootPath([byte[]]$b) {
     return $null
 }
 
+# The commit of the checkout, its submodules, and what differs from it: files that are not committed, a submodule at
+# another commit or with changes of its own. (Files that git ignores do not count.)
+function Get-TreeState {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail 'git is needed to say which commit this is staged from' }
+    $id = [string](& git -C $Root rev-parse HEAD)
+    if ($LASTEXITCODE -ne 0 -or -not $id) { Fail "$Root is not a git checkout: the bundle could not be traced to a commit" }
+    $subs = @(& git -C $Root submodule status)
+    if ($LASTEXITCODE -ne 0) { Fail 'git submodule status failed' }
+    $changes = @(& git -C $Root status --porcelain)
+    if ($LASTEXITCODE -ne 0) { Fail 'git status failed' }
+    $changes += @($subs | Where-Object { -not $_.StartsWith(' ') } | ForEach-Object { "submodule not at its recorded commit: $_" })
+    return @{ Id = $id; Subs = $subs; Changes = $changes }
+}
+
 # ------------------------------------------------------------ the checks ----
 
 try {
@@ -287,6 +309,15 @@ try {
     $ProbeDir = Join-Path $Out '_probe'
     $BootDir = Join-Path $Out '_boot'
     $ScratchDir = Join-Path $Out '_userdata'
+    $CommitFile = Join-Path $Out "$Name.commit.txt"
+
+    # --- the checkout: what is staged has to be a commit, so that the tag can go on it ---
+    Step 'the checkout'
+    $tree = Get-TreeState
+    if ($tree.Changes.Count -gt 0 -and -not $Rehearsal) {
+        Fail "the checkout is not what commit $($tree.Id.Substring(0, 7)) holds: $($tree.Changes -join '; '). Commit it or put it back (-Rehearsal stages it all the same, never for a release)"
+    }
+    Info "commit $($tree.Id)$(if ($tree.Changes.Count) { "; REHEARSAL, not that commit: $($tree.Changes -join '; ')" } else { ', nothing uncommitted, every submodule at its recorded commit' })"
 
     # --- the version: command line == CMakeLists.txt == build tree == exe ------
     Step 'version'
@@ -320,15 +351,6 @@ try {
     $menuDir = Get-CacheValue $cache 'DAYTONA_PORTS_MENU_DIR'
     if (-not $menuDir -or (Slash $menuDir) -ne ((Slash $Root) + '/thirdparty/ports_menu')) {
         Fail "$Build builds against '$menuDir', not the pinned thirdparty/ports_menu submodule (reconfigure without -DDAYTONA_PORTS_MENU_DIR)"
-    }
-    # The exe does not say which commit of the library it holds, so the submodule at least has to be the recorded one, unchanged.
-    if (Get-Command git -ErrorAction SilentlyContinue) {
-        $menuAt = [string](& git -C $Root submodule status -- thirdparty/ports_menu)
-        if ($LASTEXITCODE -ne 0 -or -not $menuAt.StartsWith(' ')) {
-            Fail "thirdparty/ports_menu is not at the recorded commit ('$menuAt'): git submodule update --init, then rebuild"
-        }
-        $menuDirt = @(& git -C (Join-Path $Root 'thirdparty\ports_menu') status --porcelain)
-        if ($LASTEXITCODE -ne 0 -or $menuDirt.Count -gt 0) { Fail "thirdparty/ports_menu has local changes: $($menuDirt -join ', ')" }
     }
     # The scripted checks' hooks: asked here, and looked for in the exe below, which may be older than the cache.
     $hooks = Get-CacheValue $cache 'RECOMP_TEST_HOOKS'
@@ -437,7 +459,7 @@ try {
 
     # --- stage into a fresh folder ----------------------------------------------
     Step "stage $Stage"
-    foreach ($p in @($Stage, $Zip, "$Zip.sha256", $ProbeDir, $BootDir, $ScratchDir)) {
+    foreach ($p in @($Stage, $Zip, "$Zip.sha256", $CommitFile, $ProbeDir, $BootDir, $ScratchDir)) {
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
     }
     New-Item -ItemType Directory -Force -Path $Stage | Out-Null
@@ -674,6 +696,13 @@ try {
         if ($nErr -gt 0) { Fail "$nErr [error]/[critical] line(s) in the boot log; compare with the same run from the build tree" }
         Remove-Item -LiteralPath $BootDir, $ScratchDir -Recurse -Force
     }
+
+    # --- which commit it was, and that it still is the same -----------------------
+    $after = Get-TreeState
+    if ($after.Id -ne $tree.Id -or ($after.Changes -join "`n") -ne ($tree.Changes -join "`n")) { Fail 'the checkout changed while it was staged: start again' }
+    $said = @("$Name.zip", "sha256 $hash", "commit $($tree.Id)") + @($tree.Subs | ForEach-Object { "submodule $($_.Trim())" })
+    if ($tree.Changes.Count) { $said += @('', 'REHEARSAL, NOT FOR A RELEASE. Not that commit:') + $tree.Changes }
+    [System.IO.File]::WriteAllText($CommitFile, ($said -join "`r`n") + "`r`n")
 
     # --- done -------------------------------------------------------------------
     Step 'done'
