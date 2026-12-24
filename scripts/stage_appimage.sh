@@ -62,6 +62,28 @@ esac
 if grep -qa DT_TEST_NO_RESIZE "$build/daytona"; then
   die "the binary holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it"
 fi
+# An opcode name that only GNU binutils' disassembler has (the SDK's thirdparty/disasm, for its recompiler tool): GPL code.
+for f in "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" "$sdk_lib/librexruntime.so"; do
+  if grep -qa addme64o "$f"; then
+    die "$f holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm"
+  fi
+done
+# The commit the build wrote into the program (scripts/write_commit.cmake) has to be this checkout's, with nothing changed.
+# For a test: ALLOW_UNSTAMPED=1.
+here="$(git -C "$repo" rev-parse --verify HEAD 2>&1)" || { [ -n "${ALLOW_UNSTAMPED:-}" ] || die "git does not say which commit $repo is at: $here"; here=unknown; }
+changed="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
+from="$(grep -aoE -m1 'daytona built from commit ([0-9a-f]+|unknown)(\+changed)?\.' "$build/daytona" | head -1 || true)"
+wrong=""
+if [ -n "$changed" ]; then wrong="the checkout is not what commit $here holds: $(printf '%s' "$changed" | tr '\n' ';')"
+elif [ -z "$from" ]; then wrong="the program does not say which commit it was built from"
+elif [ "$from" != "daytona built from commit $here." ]; then wrong="the program says '$from', the checkout is at $here"
+fi
+if [ -n "$wrong" ]; then
+  [ -n "${ALLOW_UNSTAMPED:-}" ] || die "$wrong: commit or put it back, and build again (ALLOW_UNSTAMPED=1 for a test)"
+  echo "   A TEST, NOT FOR A RELEASE: $wrong"
+else
+  echo "   the program was built from commit $here, which this checkout is at"
+fi
 # The SDK version a component was built against, without the platform and build-type tail.
 sdk_of() { strings "$1" | grep -m1 -o 'rexglue-v[0-9.]*\(-dev\.[0-9A-Za-z]*\)\{0,1\}' || true; }
 sdk_stamp="$(sdk_of "$sdk_lib/librexruntime.so")"

@@ -4,6 +4,7 @@
 #include "daytona_init.h"
 #include "daytona_debug.h"
 #include "dt_aspect.h"
+#include "dt_commit.h"
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
 #include "dt_menu.h"
@@ -3648,6 +3649,7 @@ protected:
             }
         }
 
+        REXLOG_WARN("{}", DaytonaCommitStamp());
         for (const std::string& note : g_ini_warnings) REXLOG_WARN("daytona.ini: {}", note);
         for (const std::string& note : g_ini_notes) REXLOG_WARN("daytona.ini: {}", note);
         if (!g_ini_retired_reverse.empty()) {

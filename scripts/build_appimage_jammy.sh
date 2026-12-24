@@ -41,6 +41,7 @@
 #   NAME_TAG=<text>       a test file: "-<text>" goes into the finished file's name in J/out
 #   J=<folder>            the one folder (default ~/dt-jammy)
 set -euo pipefail
+NAME_TAG="${NAME_TAG:-${LOCAL_CHANGES:+TEST}}"   # with changes that no commit holds it is never named like a release
 
 J="${J:-$HOME/dt-jammy}"
 SRC="${SRC:-/mnt/d/projects/daytona_recomp}"
@@ -66,6 +67,9 @@ enter() {
     --clearenv
     --setenv HOME /root --setenv TERM "${TERM:-xterm}" --setenv LANG C.UTF-8
     --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    # The build asks git for the commit (scripts/write_commit.cmake), and git may call the clone somebody else's in here.
+    --setenv GIT_CONFIG_COUNT 1 --setenv GIT_CONFIG_KEY_0 safe.directory --setenv GIT_CONFIG_VALUE_0 '*'
+    --setenv ALLOW_UNSTAMPED "${LOCAL_CHANGES:+1}"
   )
   # The display (WSLg: X11 socket + /mnt/wslg; on plain Linux the X11 socket) for test runs.
   [ -d /tmp/.X11-unix ] && args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)

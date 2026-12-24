@@ -18,7 +18,7 @@
     packages), no log, no cache, no DLL.
 
     It refuses unless everything in the checkout is committed and every submodule is at its
-    recorded commit (-Rehearsal goes on all the same); -Version matches project() in CMakeLists.txt, the build
+    recorded commit, and the exe was built from that commit (-Rehearsal goes on all the same); -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
     a Release build of this checkout against the pinned SDK and ports_menu
     submodules, without RECOMP_TEST_HOOKS; the exe is not running; THIRD-PARTY-NOTICES.txt is what
@@ -60,7 +60,9 @@
 
 .PARAMETER Rehearsal
     Not for a release: stage although the checkout has changes that are not committed, or a
-    submodule is not at its recorded commit. The .commit.txt says so and names them.
+    submodule is not at its recorded commit, or the exe was built from something else. The
+    .commit.txt says so and names them, and the zip and its folder are called
+    "Daytona USA PC REHEARSAL DO NOT UPLOAD".
 
 .EXAMPLE
     .\scripts\stage_release.ps1 1.1.10
@@ -83,7 +85,9 @@ $GameId      = 'daytona'                     # project(<id> VERSION ...), <id>.i
 $GameExe     = 'daytona.exe'
 $GameName    = 'Daytona USA'                 # the placeholder text in assets\
 $BundleName  = 'Daytona-USA-PC'              # <BundleName>-v<Version>\ and .zip, as the releases are named
-$TitleStamp  = 'Daytona USA v'               # window-title stamp compiled into the exe, before the version
+$RehearsalName = 'Daytona USA PC'            # -Rehearsal: "<this> REHEARSAL DO NOT UPLOAD", which no updater looks for
+$SilentVar   = 'DT_NOAUDIO'                  # environment variable that keeps the game silent
+$TitleStamp  = 'Daytona USA v'              # window-title stamp compiled into the exe, before the version
 $DataRoot    = 'extracted'                   # --game_data_root for the boot check, relative to the repo root
 $LogPrefix   = 'daytona_'                    # logs\<prefix>NNN.log next to the exe
 # From the build tree, in this order. This is the whole list of binaries.
@@ -108,7 +112,7 @@ $Placeholder = $true                         # assets\PUT_GAME_FILES_HERE.txt (t
 # wants first, then the PER-GAME BLOCK) is the one place a game differs. Change
 # this part in every repo, or not at all.
 # The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
-# $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
+# $RehearsalName, $SilentVar, $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
 # $IniFromRepo, $Placeholder.
 
 $ErrorActionPreference = 'Stop'
@@ -283,6 +287,16 @@ function Find-RootPath([byte[]]$b) {
     return $null
 }
 
+# Nobody may be watching while the game is started here: no sound, and no message box that stays on the screen.
+function Set-Quiet {
+    $was = @{ Silent = [Environment]::GetEnvironmentVariable($SilentVar); Boxes = $env:RECOMP_NO_BOXES }
+    [Environment]::SetEnvironmentVariable($SilentVar, '1'); $env:RECOMP_NO_BOXES = '1'
+    return $was
+}
+function Reset-Quiet($was) {
+    [Environment]::SetEnvironmentVariable($SilentVar, $was.Silent); $env:RECOMP_NO_BOXES = $was.Boxes
+}
+
 # The commit of the checkout, its submodules, and what differs from it: files that are not committed, a submodule at
 # another commit or with changes of its own. (Files that git ignores do not count.)
 function Get-TreeState {
@@ -303,7 +317,7 @@ try {
     $startedAt = Get-Date
     $Build = Resolve-Under $BuildDir
     $Out = Resolve-Under $OutDir
-    $Name = "$BundleName-v$Version"
+    $Name = if ($Rehearsal) { "$RehearsalName REHEARSAL DO NOT UPLOAD" } else { "$BundleName-v$Version" }
     $Stage = Join-Path $Out $Name
     $Zip = Join-Path $Out "$Name.zip"
     $ProbeDir = Join-Path $Out '_probe'
@@ -361,6 +375,8 @@ try {
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)
     $exeText = Latin1 $exeBytes
     if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
+    # An opcode name that only GNU binutils' disassembler has (the SDK's thirdparty/disasm, for its recompiler tool): GPL code.
+    if ($exeText.Contains('addme64o')) { Fail "$GameExe holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm" }
     $stamps = @([regex]::Matches($exeText, [regex]::Escape($TitleStamp) + '([0-9]+(?:\.[0-9]+)+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     if ($stamps.Count -ne 1 -or $stamps[0] -ne $TreeVer) {
         Fail "$GameExe carries the title stamp '$($stamps -join ', ')' (looked for '$TitleStamp$TreeVer'): it is stale, rebuild it"
@@ -368,6 +384,16 @@ try {
     $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
     if ($fvi.ProductVersion -ne $TreeVer) { Fail "$GameExe's VERSIONINFO says '$($fvi.ProductVersion)', the tree is ${TreeVer}: rebuild it" }
     Info "$GameExe reports '$TitleStamp$($stamps[0])' (window title) and ProductVersion $($fvi.ProductVersion)"
+
+    # The commit its build wrote into it (scripts\write_commit.cmake) has to be the one staged.
+    $from = [regex]::Match($exeText, [regex]::Escape($GameId) + ' built from commit ([0-9a-f]+|unknown)(\+changed)?\.')
+    $wrongBuild = ''
+    if (-not $from.Success) { $wrongBuild = "$GameExe does not say which commit it was built from" }
+    elseif ($from.Groups[1].Value -eq 'unknown') { $wrongBuild = "$GameExe does not know which commit it was built from (git was missing or refused)" }
+    elseif ($from.Groups[2].Success) { $wrongBuild = "$GameExe was built from a checkout with changes, at $($from.Groups[1].Value)" }
+    elseif ($from.Groups[1].Value -ne $tree.Id) { $wrongBuild = "$GameExe was built from $($from.Groups[1].Value), the checkout is at $($tree.Id)" }
+    if ($wrongBuild -and -not $Rehearsal) { Fail "${wrongBuild}: build it again" }
+    Info $(if ($wrongBuild) { "REHEARSAL: $wrongBuild" } else { "$GameExe was built from that commit" })
 
     # --- nothing is running from this checkout ---------------------------------
     $running = @(Get-OwnProcesses $GameExe)
@@ -418,13 +444,13 @@ try {
         Step "$IniFromRepo is what the game writes for a new install"
         $fresh = Join-Path ([System.IO.Path]::GetTempPath()) ('dt-fresh-ini-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $fresh | Out-Null
-        $savedQuit = $env:DT_QUIT_AFTER; $savedDeck = $env:SteamDeck
+        $savedQuit = $env:DT_QUIT_AFTER; $savedDeck = $env:SteamDeck; $quiet = Set-Quiet
         try {
             $env:DT_QUIT_AFTER = '5'; $env:SteamDeck = $null   # a Deck gets other values: not what ships
             $p = Start-Process -FilePath $exe -ArgumentList "--data_root `"$fresh`"" -WorkingDirectory $Build -PassThru
             if (-not $p.WaitForExit(60000)) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
         } finally {
-            $env:DT_QUIT_AFTER = $savedQuit; $env:SteamDeck = $savedDeck
+            $env:DT_QUIT_AFTER = $savedQuit; $env:SteamDeck = $savedDeck; Reset-Quiet $quiet
         }
         $written = Join-Path $fresh 'daytona.ini'
         if (-not (Test-Path -LiteralPath $written)) { Fail "$GameExe wrote no daytona.ini into an empty data folder" }
@@ -451,7 +477,10 @@ try {
         cmd.exe /c "`"$bash`" scripts/gen_third_party_notices.sh > `"$genOut`""
         if ($LASTEXITCODE -ne 0) { Fail 'gen_third_party_notices.sh failed' }
     } finally { Pop-Location }
-    if ((Get-FileHash -Algorithm SHA256 $genOut).Hash -ne (Get-FileHash -Algorithm SHA256 (Join-Path $Root 'THIRD-PARTY-NOTICES.txt')).Hash) {
+    # (Line ends aside: git may write either kind into a checkout.)
+    $generated = (Latin1 ([System.IO.File]::ReadAllBytes($genOut))) -replace "`r", ''
+    $kept = (Latin1 ([System.IO.File]::ReadAllBytes((Join-Path $Root 'THIRD-PARTY-NOTICES.txt')))) -replace "`r", ''
+    if (-not [string]::Equals($generated, $kept, [System.StringComparison]::Ordinal)) {
         Fail 'THIRD-PARTY-NOTICES.txt is not what scripts\gen_third_party_notices.sh writes now (a submodule pin moved?): regenerate and commit it'
     }
     Remove-Item -LiteralPath $genOut -Force
@@ -665,8 +694,11 @@ try {
         New-Item -ItemType Directory -Force -Path $BootDir, $ScratchDir | Out-Null
         [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $BootDir)
         $bootRoot = Join-Path $BootDir $Name
-        $proc = Start-Process -FilePath (Join-Path $bootRoot $GameExe) -WorkingDirectory $bootRoot -PassThru `
-            -ArgumentList "--game_data_root=`"$BootGameData`"", "--user_data_root=`"$ScratchDir`""
+        $quiet = Set-Quiet
+        try {
+            $proc = Start-Process -FilePath (Join-Path $bootRoot $GameExe) -WorkingDirectory $bootRoot -PassThru `
+                -ArgumentList "--game_data_root=`"$BootGameData`"", "--user_data_root=`"$ScratchDir`""
+        } finally { Reset-Quiet $quiet }
         $alive = $false; $resp = $false; $title = ''
         try {
             for ($i = 0; $i -lt $BootSeconds; $i++) {

@@ -89,7 +89,12 @@ such a program.
   `THIRD-PARTY-NOTICES.txt`, `recomplauncher.json`, `assets\PUT_GAME_FILES_HERE.txt`;
   no DLL) and runs rules 1, 3, 6 and 7 for it:
   it refuses unless everything is committed and every submodule is at its
-  recorded commit (`-Rehearsal` stages all the same, never for a release),
+  recorded commit, and `daytona.exe` was built from that commit (every build
+  writes it into the program and the log's first lines, `scripts/write_commit.cmake`;
+  a new commit means a new build, a few seconds, also when only documents changed).
+  What no commit vouches for is `generated/`: the recompiled game code is not in
+  git. (`-Rehearsal` stages all the same, never for a release: the zip is then
+  called `Daytona USA PC REHEARSAL DO NOT UPLOAD`.) It also refuses unless
   `<version>` equals `project(daytona VERSION ...)`, the build
   tree's cache and the `Daytona USA v` stamp in `daytona.exe`; the tree is a
   Release build of this checkout against the pinned SDK; `daytona.exe` is not
@@ -108,7 +113,8 @@ such a program.
   script, the icon and desktop entry, `recomplauncher.json` at the top, and
   `RUN.txt` (from `dist/RUN.appimage.txt`) and the notices under
   `usr/share/doc/daytona/`. The script refuses on a version or SDK-stamp
-  mismatch, a runtime with no SDK version, game data, a build-machine path or
+  mismatch, a program that was not built from the checkout's commit or a checkout
+  with changes (`ALLOW_UNSTAMPED=1` for a test), a runtime with no SDK version, game data, a build-machine path or
   an unresolved library. Rule 5 below. For a release, build it as "The Linux
   AppImage for older systems" below says, so the file also starts on older systems.
 - **macOS:** as rule 8 below. On hold since v1.2.8: releases are the Windows

@@ -199,6 +199,7 @@ set(DAYTONA_SOURCES
     src/dt_stick.cpp
     # DT_WHEEL_PROBE=1: a wheel with no device behind it, and a log of what the game sends it (test switch).
     src/dt_wheel_probe.cpp
+    src/dt_commit.cpp
     # DT_AUTOPILOT=1: reach a race and drive with no key presses (test switch for unattended runs).
     src/dt_autopilot.cpp
     # DT_ASPECT: a wider display mode than 16:9, from the game's own mode record.
@@ -405,6 +406,17 @@ if(DAYTONA_TEST_VERSION)
 else()
     target_compile_definitions(daytona PRIVATE DAYTONA_VERSION=${PROJECT_VERSION})
 endif()
+
+# The commit the program is built from, looked up at every build: the stage scripts refuse a program that was not built
+# from the commit they stage.
+set(DAYTONA_COMMIT_DIR "${CMAKE_BINARY_DIR}/daytona_commit")
+add_custom_target(daytona_commit
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${DAYTONA_COMMIT_DIR}/daytona_commit_id.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/write_commit.cmake"
+    BYPRODUCTS "${DAYTONA_COMMIT_DIR}/daytona_commit_id.h"
+    COMMENT "Looking up the commit" VERBATIM)
+add_dependencies(daytona daytona_commit)
+target_include_directories(daytona PRIVATE "${DAYTONA_COMMIT_DIR}")
 
 # The SDK's rex_app.cpp puts up a message box when a launch fails. Through ShowOrLogMessageBox (main.cpp) an unattended
 # run gets it in its log instead (RECOMP_NO_BOXES).
