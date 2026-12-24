@@ -200,12 +200,13 @@ void FrameTargetSize(uint32_t* width, uint32_t* height);
 void SetVsync(bool on);
 // What is asked for now (DT_PLUME_VSYNC has the last word).
 bool Vsync();
-// What "off" comes to where the display has no present that tears (gamescope, for one): the nearest there is. First
-// one that does not wait (mailbox), else the one that does (FIFO). kTearing also while vsync is on.
-enum class VsyncOffGives { kTearing, kNoTearing, kWaiting };
-VsyncOffGives WhatVsyncOffGives();
+// What the setting comes to where the display does not offer what it stands for (Vulkan): the nearest there is.
+// Off, no present that tears (gamescope, for one): one that does not wait (mailbox), else the one that does (FIFO).
+// On, no tear-free present that does not wait (macOS, for one): one that may tear, and only without that FIFO.
+enum class VsyncGives { kWhatItSays, kOffNoTearing, kOffWaiting, kOnMayTear, kOnWaiting };
+VsyncGives WhatVsyncGives();
 // Which screen the window is on, asked for now and then on the window's thread (0 = not known). When it is another one
-// than before, the present mode is chosen again for it (Vulkan), and WhatVsyncOffGives says what that came to.
+// than before, the present mode is chosen again for it (Vulkan), and WhatVsyncGives says what that came to.
 void WindowIsOn(uint64_t screen);
 // The window as the swapchain has it, in pixels (0x0 before there is one).
 void WindowPixels(uint32_t* width, uint32_t* height);

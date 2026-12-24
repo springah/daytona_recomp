@@ -56,11 +56,13 @@ per-platform build and packaging notes.
   Known limit: V-Sync off cannot tear where the desktop offers no picture that does, as under gamescope. It now takes the
   nearest there is: one that does not wait for the screen, and only without that one that does. Until now it was always
   the one that waits, so that off could be slower than on. The Display page then has a line "V-Sync now", and the log
-  names the choice. In a Deck's Gaming Mode off came to the one that does not wait, and the line said so. A window
-  that is moved to another screen chooses again for that one, with V-Sync on or off, also while the set-up window is open
-  (Vulkan; tried with a pretended second screen only). Where the desktop gives the window nothing to draw on for a
-  moment, the game tries again at its next picture (Vulkan); until now that could end in a frozen picture. Tried only
-  with refusals made on purpose, not with a driver that really refused.
+  names the choice. In a Deck's Gaming Mode off came to the one that does not wait, and the line said so. With
+  V-Sync on the line is there too where the screen offers no picture that neither tears nor waits: "May tear on this
+  screen", or "Waits for the screen" where nothing else is left (Vulkan; seen with pretended screens only). What is shown
+  then is as before, only the line is new. A window that is moved to another screen chooses again for that one, with
+  V-Sync on or off, also while the set-up window is open (Vulkan; tried with a pretended second screen only). Where
+  the desktop gives the window nothing to draw on for a moment, the game tries again at its next picture (Vulkan); until
+  now that could end in a frozen picture. Tried only with refusals made on purpose, not with a driver that really refused.
   Found on a Deck: an empty tick box, or a slider at its lowest value, could not be seen on the highlighted row. Both
   have a thin outline there now.
 - **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated
