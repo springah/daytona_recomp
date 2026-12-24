@@ -70,6 +70,10 @@ per-platform build and packaging notes.
   with refusals made on purpose, not with a driver that really refused.
   Found on a Deck: an empty tick box, or a slider at its lowest value, could not be seen on the highlighted row. Both
   have a thin outline there now.
+- **Known, and not new: on a PC that is very busy while the game starts, it can stay without a picture.** Seen only
+  under a heavy load made on purpose, on Linux in WSL with the picture drawn by the processor: 7 of 10 starts of this
+  version and 8 of 11 of v1.2.16 had none after 20 seconds, and 12 of 12 had one without that load. Not seen on a Deck.
+  The cause is not known. Closing the game and starting it again when the PC is calmer is the way round it.
 - **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated
   renderer looked at: `letterbox`, `safe_area_x`, `safe_area_y`, `upscaler`, `cas_sharpness`, `fsr_quality`, `dither`
   and `debug_overlay`. A file that has them keeps them, and they are read as before. Checked by script on Windows and
