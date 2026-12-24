@@ -138,7 +138,7 @@ cmake --build out/build/win-amd64-release --target daytona
 ```
 
 The in-game settings menu is the [ports_menu](https://github.com/springah/ports_menu)
-library, a submodule at `thirdparty/ports_menu` (now `168cbf4`). A clone made with
+library, a submodule at `thirdparty/ports_menu` (now `5663279`). A clone made with
 `--recurse-submodules` has it; for an older one, `git submodule update --init
 --recursive` brings it. To build against a copy elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
