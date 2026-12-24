@@ -4551,7 +4551,10 @@ bool TrySwapchain(const char* reason) {
     const bool d3d12 = OnD3D12();
     plume::RenderSwapChainDesc sc(g_window, kRenderTargetFormat, (tear_free && !d3d12) ? 3 : 2,
                                   d3d12, 2);
-    sc.preferMailbox = tear_free && !d3d12 && !FifoAsked();
+    // DT_TEST_NO_MAILBOX=1, with vsync on: as if this screen had no mailbox mode; =2: as if DT_TEST_OTHER_SCREEN's had none.
+    static const int test_mailbox = std::getenv("DT_TEST_NO_MAILBOX") ? std::atoi(std::getenv("DT_TEST_NO_MAILBOX")) : 0;
+    const bool hide_mailbox = test_mailbox == (g_test_screen_moved ? 2 : 1);
+    sc.preferMailbox = tear_free && !d3d12 && !FifoAsked() && !hide_mailbox;
     if (!d3d12) TestRefuseSurfaces(reason);
     bool no_surface = false;
     const auto create = [&] {
@@ -4737,13 +4740,12 @@ bool FollowVsyncSetting() {
 
 // The window is on another screen (WindowIsOn). Plume asks a surface for its present modes once, when it is made, so
 // the choice made for the first screen (TrySwapchain) would stay, and with it what the settings say about it. On D3D12
-// every screen has the same. With vsync on nothing is made again either: the old surface goes before the new one is
-// there, a risk for a choice that only vsync off depends on, and switching it off chooses anew (FollowVsyncSetting).
-// False when there is no swapchain to present to for now.
+// every screen has the same. Vsync on chooses by the screen too: mailbox, or what there is without it. False when there
+// is no swapchain to present to for now.
 bool FollowScreen() {
     if (!g_screen_changed.load(std::memory_order_relaxed)) return true;
     g_screen_changed.store(false, std::memory_order_relaxed);
-    return OnD3D12() || g_swapchain_tear_free || SwapchainAnew("the window is on another screen");
+    return OnD3D12() || SwapchainAnew("the window is on another screen");
 }
 
 bool EnsureSwapchainSized() {

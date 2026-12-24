@@ -245,7 +245,9 @@ desktop without the present mode that tears, `=2` one without mailbox as well: w
 V-Sync off the log and the Display page have to say what is used instead.
 `DT_TEST_OTHER_SCREEN=<seconds>` with it moves the window, so to speak, to a screen
 that has them all: the choice has to be made again, and the line has to go.
-`DT_TEST_NO_SURFACE=<n>:<word>` refuses the window's next `n` surfaces, from the first
+`DT_TEST_NO_MAILBOX=1` does the same for V-Sync on: no mailbox on the first screen, with
+`=2` none on the other one. The log names the mode taken before and after the move.
+`DT_TEST_NO_SURFACE=<n>:<word>` (Vulkan) refuses the window's next `n` surfaces, from the first
 swap chain on whose reason in the log has the word in it (`first frame`, `V-Sync changed`,
 `another screen`, `set-up window`): one log line for each, and then the picture is back.
 
