@@ -68,7 +68,9 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
         all.push_back(OfCvar(std::move(s), "monitor"));
     }
     {
-        Setting s = Toggle(Base("vsync", "V-Sync", "No tearing. It does not slow the game down.", "Display", "vsync"),
+        // (Only what always holds: the row "V-Sync now" says it when a screen cannot, dt_menu.cpp.)
+        Setting s = Toggle(Base("vsync", "V-Sync", "No tearing, where the screen can do that without waiting.",
+                                "Display", "vsync"),
                            "true");
         s.apply = [](const std::string& v) {
             rex::cvar::SetFlagByName("vsync", v);
