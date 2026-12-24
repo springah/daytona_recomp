@@ -75,6 +75,10 @@ shipped bundle needs no Homebrew. `build_app.sh` reads the pinned SDK's
 
 ## Build & stage
 
+If a build folder was last configured with `RECOMP_TEST_HOOKS` (the scripted checks,
+[BUILDING.md](BUILDING.md)), turn it off first and build again: both stage scripts refuse
+such a program.
+
 - **Windows:** `build.ps1` (or the `win-amd64-release` preset by hand) builds
   `out\build\win-amd64-release\`. Then `.\scripts\stage_release.ps1 <version>`
   stages the public zip from that tree into the git-ignored `out\release\`:

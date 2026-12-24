@@ -387,6 +387,16 @@ if(UNIX)
     endforeach()
 endif()
 
+# For the scripted checks only: the switches that put a function of their own in front of the system's
+# (src/dt_plume_surface.cpp). Never in a release: a virus scanner may take offence at such code, whether it runs or not.
+# scripts/stage_release.ps1 and scripts/stage_appimage.sh refuse it.
+option(RECOMP_TEST_HOOKS "Build the test switches that replace system functions (never for a release)" OFF)
+if(RECOMP_TEST_HOOKS)
+    set_source_files_properties(src/dt_plume.cpp src/dt_plume_surface.cpp PROPERTIES
+        COMPILE_DEFINITIONS RECOMP_TEST_HOOKS)
+    message(STATUS "daytona: RECOMP_TEST_HOOKS is on: not for a release")
+endif()
+
 # Version for the window title (see main.cpp OnPreLaunchModule). Passed unquoted
 # and stringized in-source so it survives both the clang-cl and clang++ drivers.
 # -DDAYTONA_TEST_VERSION=9.9.9: a build that calls itself that, the "newer release" of scripts/update_check.py.

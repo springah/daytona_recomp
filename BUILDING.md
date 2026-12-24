@@ -248,9 +248,15 @@ that has them all: the choice has to be made again, and the line has to go.
 `DT_TEST_NO_MAILBOX=1` does the same for V-Sync on: no mailbox on the first screen, with
 `=2` none on the other one. The log and the Display page have to say "May tear on this
 screen", and "Waits for the screen" with `DT_TEST_NO_IMMEDIATE=1` as well.
-`DT_TEST_NO_SURFACE=<n>:<word>` (Vulkan) refuses the window's next `n` surfaces, from the first
-swap chain on whose reason in the log has the word in it (`first frame`, `V-Sync changed`,
-`another screen`, `set-up window`): one log line for each, and then the picture is back.
+`DT_TEST_NO_SURFACE=<n>:<word>` refuses the window's next `n` surfaces (on D3D12 the swap
+chains), from the first swap chain on whose reason in the log has the word in it (`first
+frame`, `set-up window`, `resize failed`; on Vulkan also `V-Sync changed` and `another
+screen`): one log line for each, and then the picture is back. `DT_TEST_NO_RESIZE=<n>` lets
+the first `n` resizes fail: the swap chain has to be made anew. These two put a function of
+their own in front of the driver's (Vulkan), so they are only in a build made for the checks:
+`cmake --preset win-amd64-release -DRECOMP_TEST_HOOKS=ON` (or the Linux preset), then build.
+CMake remembers it: go back with `=OFF` and build again. An ordinary build, and a release,
+does not have them and ignores the variables; the other switches here are in every build.
 
 `DT_TEST_INI_CUT=1` lets the program's first save of `daytona.ini` break off half way,
 as on a full disk: all of the text has to be in `daytona.ini.saved` then.

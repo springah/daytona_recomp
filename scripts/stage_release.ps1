@@ -18,8 +18,8 @@
     It refuses unless -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
     a Release build of this checkout against the pinned SDK and ports_menu
-    submodules; the exe is not running; THIRD-PARTY-NOTICES.txt is what scripts\gen_third_party_notices.sh
-    writes now; the staged tree is exactly the allow-list; no user folder (or, for
+    submodules, without RECOMP_TEST_HOOKS; the exe is not running; THIRD-PARTY-NOTICES.txt is what
+    scripts\gen_third_party_notices.sh writes now; the staged tree is exactly the allow-list; no user folder (or, for
     the binaries, the build folder) of this machine is recorded in anything that
     ships; and every DLL the staged binaries import is staged or part of Windows.
     It then re-reads the zip and boots the unzipped copy (no game data inside):
@@ -330,11 +330,15 @@ try {
         $menuDirt = @(& git -C (Join-Path $Root 'thirdparty\ports_menu') status --porcelain)
         if ($LASTEXITCODE -ne 0 -or $menuDirt.Count -gt 0) { Fail "thirdparty/ports_menu has local changes: $($menuDirt -join ', ')" }
     }
+    # The scripted checks' hooks: asked here, and looked for in the exe below, which may be older than the cache.
+    $hooks = Get-CacheValue $cache 'RECOMP_TEST_HOOKS'
+    if ($hooks -and $hooks -notin 'OFF', 'FALSE', 'NO', 'N', '0') { Fail "$Build has RECOMP_TEST_HOOKS=${hooks}: that is a build for the scripted checks (configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it)" }
     Info "build tree: Release, configured at $cacheVer for this checkout, SDK and ports_menu = the submodules"
 
     # --- the exe: the version it was built with --------------------------------
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)
     $exeText = Latin1 $exeBytes
+    if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
     $stamps = @([regex]::Matches($exeText, [regex]::Escape($TitleStamp) + '([0-9]+(?:\.[0-9]+)+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     if ($stamps.Count -ne 1 -or $stamps[0] -ne $TreeVer) {
         Fail "$GameExe carries the title stamp '$($stamps -join ', ')' (looked for '$TitleStamp$TreeVer'): it is stale, rebuild it"

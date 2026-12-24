@@ -4558,10 +4558,12 @@ bool TrySwapchain(const char* reason) {
     static const int test_mailbox = std::getenv("DT_TEST_NO_MAILBOX") ? std::atoi(std::getenv("DT_TEST_NO_MAILBOX")) : 0;
     const bool hide_mailbox = test_mailbox == (g_test_screen_moved ? 2 : 1);
     sc.preferMailbox = tear_free && !d3d12 && !FifoAsked() && !hide_mailbox;
-    if (!d3d12) TestRefuseSurfaces(reason);
+    TestRefuseSurfaces(reason, d3d12);
     bool no_surface = false;
     const auto create = [&] {
-        auto made = g_queue->createSwapChain(sc);
+        auto asked = sc;
+        if (TestRefuseChain()) asked.format = plume::RenderFormat::UNKNOWN;
+        auto made = g_queue->createSwapChain(asked);
         no_surface = made != nullptr && !d3d12 && !HasSurface(*made);
         if (no_surface) made.reset();   // nothing may be asked of that one
         return made;
@@ -4574,7 +4576,8 @@ bool TrySwapchain(const char* reason) {
     // and the VkSwapchainKHR (and the width/height isEmpty() checks) appear on
     // the first resize(). D3D12's is born fully sized, which is why this was
     // invisible on Windows -- and why a Deck retried "0x0" forever against a
-    // perfectly good 1280x722 window.
+    // perfectly good 1280x722 window. (A D3D12 one is empty only when it could
+    // not be created, and stays so.)
     if (chain != nullptr && chain->isEmpty()) {
         chain->resize();
     }
@@ -4766,8 +4769,14 @@ bool EnsureSwapchainSized() {
     WaitFence(g_fence, g_fence_pending);
     WaitFence(g_fence_alt, g_fence_alt_pending);
     g_blit_fbs.clear();   // these view the old images
-    if (!g_swapchain->resize() && !OnD3D12() && g_swapchain->getWidth() != 0 && g_swapchain->getHeight() != 0) {
-        // The window has a size and yet it failed: this surface may not offer the present mode any more.
+    bool resized = false;
+    {
+        const TestResizeFails test(*g_swapchain, OnD3D12());
+        resized = g_swapchain->resize();
+    }
+    if (!resized && g_swapchain->getWidth() != 0 && g_swapchain->getHeight() != 0) {
+        // The window has a size and yet it failed. On Vulkan this surface may not offer the present mode any more; on
+        // D3D12 the old pictures are gone, and nothing but the answer of resize() says so.
         return SwapchainAnew("the resize failed");
     }
     RebuildSwapchainTargets();

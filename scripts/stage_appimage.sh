@@ -52,6 +52,16 @@ for f in librexruntime.so libTracyClient.so; do
 done
 stamp="$(strings "$build/daytona" | grep -m1 -o 'Daytona USA v[0-9][0-9.]*' || true)"
 [ "$stamp" = "Daytona USA v$version" ] || die "the binary says '$stamp', not 'Daytona USA v$version'"
+# The scripted checks' hooks (BUILDING.md): asked of the build folder and looked for in the binary, which may be older.
+[ -f "$build/CMakeCache.txt" ] || die "$build has no CMakeCache.txt: it is not a CMake build folder"
+hooks="$(sed -n 's/^RECOMP_TEST_HOOKS:[A-Z]*=//p' "$build/CMakeCache.txt" | tr -d '\r')"
+case "$hooks" in
+  '' | OFF | FALSE | NO | N | 0) ;;
+  *) die "$build has RECOMP_TEST_HOOKS=$hooks: a build for the scripted checks (configure with it OFF and rebuild)" ;;
+esac
+if grep -qa DT_TEST_NO_RESIZE "$build/daytona"; then
+  die "the binary holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it"
+fi
 # The SDK version a component was built against, without the platform and build-type tail.
 sdk_of() { strings "$1" | grep -m1 -o 'rexglue-v[0-9.]*\(-dev\.[0-9A-Za-z]*\)\{0,1\}' || true; }
 sdk_stamp="$(sdk_of "$sdk_lib/librexruntime.so")"
