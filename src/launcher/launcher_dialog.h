@@ -76,6 +76,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     bool auto_no_copy = false;          // --daytona_setup_no_copy: the scripted route plays from where it is
     recomp::update::Config update;      // which repository and bundle the Updates page asks about
     std::string no_updates;             // not empty: said instead of the "Check for updates" button
+    std::string old_saves;              // not empty: a sentence about saves this start does not use
     bool open_update = false;           // --update: open on the Updates page and check at once
     ImFont* (*pick_font)(float display_height) = nullptr;  // the overlay font for a window this tall; may be null
     std::function<void(const std::filesystem::path& game_root)>

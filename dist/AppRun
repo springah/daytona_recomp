@@ -29,6 +29,9 @@ bin="$here/usr/bin"
 doc="$here/usr/share/doc/daytona"
 
 data=""
+# Whose word the folder is, for the game's log and messages: it only sees the
+# --data_root that this script always gives it.
+from=argument
 for arg in "$@"; do
   case "$arg" in
     --readme) cat "$doc/RUN.txt"; exit 0 ;;
@@ -41,18 +44,24 @@ for arg in "$@"; do
   esac
 done
 
+[ "$data" != "$RECOMPLAUNCHER_DATA" ] || from=launcher
 if [ -z "$data" ]; then
   # $APPIMAGE is the path of the .AppImage file; it is not set when the
   # unpacked folder is run directly (--appimage-extract), where the folder
   # holding it serves instead. Under RecompLauncher its own data folder comes
   # before that one (and after DAYTONA_DATA, which is the player's own word).
   data="${DAYTONA_DATA:-${RECOMPLAUNCHER_DATA:-$(dirname "${APPIMAGE:-$here}")/daytona-data}}"
+  from=beside
+  [ -z "$RECOMPLAUNCHER_DATA" ] || from=launcher
+  [ -z "$DAYTONA_DATA" ] || from=variable
   if ! mkdir -p "$data" 2>/dev/null || [ ! -w "$data" ]; then
+    from=home
     data="${XDG_DATA_HOME:-$HOME/.local/share}/daytona_recomp"
     mkdir -p "$data"
   fi
   set -- "--data_root=$data" "$@"
 fi
+export DAYTONA_DATA_FROM="$from"
 
 # A note for bug reports: which C library this system has, and whether the
 # game found all of its own.

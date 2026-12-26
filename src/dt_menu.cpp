@@ -2,6 +2,7 @@
 
 #include "dt_menu.h"
 
+#include "dt_data_folder.h"
 #include "dt_menu_keys.h"
 #include "dt_menu_music.h"
 #include "dt_menu_wheel.h"
@@ -14,6 +15,7 @@
 #include <ports_menu_rexglue/updates_page.h>
 #include <ports_menu_rexglue/wheel_pages.h>
 
+#include <rex/filesystem.h>
 #include <rex/logging.h>
 
 #include <chrono>
@@ -159,6 +161,31 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
             rows.push_back(owner->LogFolderRow(log_name, [logs_dir] { return recomp::update::OpenFolder(logs_dir); }));
         }
         rows.push_back(owner->ResetAllRow());
+        // Only for who may wonder where his settings and saves are.
+        const auto say = [&rows](const char* label, std::string text, std::string help, pmenu::Tone tone) {
+            Row row = Row::text(label, [text = std::move(text)] { return text; }, tone);
+            row.takes_cursor = true;
+            row.help = std::move(help);
+            rows.push_back(std::move(row));
+        };
+        const auto& folder = dt_data_folder::InUse();
+        if (folder.from == dt_data_folder::From::kVariable) {
+            const std::string where = rex::path_to_utf8(folder.root);
+            say("Data folder", where,
+                where + ": settings, saves, logs. Named by the variable RECOMPLAUNCHER_DATA, which RecompLauncher sets. "
+                        "If you do not use the launcher, remove that variable; the game then uses its own folder" +
+#ifdef _WIN32
+                        " and Documents"
+#endif
+                        " again.",
+                pmenu::Tone::Normal);
+        }
+        if (std::string kept = dt_data_folder::KeptInWords(); !kept.empty()) {
+            say("Data folder", "Where it was before", std::move(kept), pmenu::Tone::Normal);
+        }
+        if (const std::string& old = dt_data_folder::OldSaves(); !old.empty()) {
+            say("Old saves", dt_data_folder::OldSavesPlace(), old, pmenu::Tone::Marker);
+        }
         return rows;
     });
     menu.add_action("Quit", [quit = host.overlay.quit] { quit("the menu"); }, "Quit Daytona USA?");

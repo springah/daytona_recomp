@@ -19,6 +19,7 @@
 #include "dt_prepare.h"
 #include "dt_shader_dump.h"
 #include "launcher/game_source.h"
+#include "dt_data_folder.h"
 #include "launcher/launcher_dialog.h"
 
 #include "update/self_update.h"
@@ -28,7 +29,6 @@
 #include <rex/graphics/flags.h>
 #include <rex/logging/api.h>
 #include <rex/platform.h>
-#include <rex/platform/env.h>
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
 #include <rex/system/kernel_state.h>
@@ -316,6 +316,23 @@ std::filesystem::path ResolveIniPath(const std::filesystem::path& exe_dir, std::
         return {};
     }
     return resolved(path);
+}
+
+// The port's own folder for the game: game/ in the data folder, assets/ beside the executable without one. Where only
+// the launcher's variable names a data folder, the other of the two counts as well when the game is there alone: put
+// into assets/ by hand, or unpacked by the launcher's own set-up.
+std::filesystem::path OwnGameFolder(const std::filesystem::path& exe_dir) {
+    using dt_data_folder::From;
+    const dt_data_folder::Folder& folder = dt_data_folder::InUse();
+    const std::filesystem::path assets = exe_dir / "assets";
+    const std::filesystem::path own = folder.root.empty() ? assets : folder.root / "game";
+#ifdef _WIN32
+    if (folder.from == From::kVariable || folder.from == From::kKept) {
+        const std::filesystem::path other = folder.root.empty() ? folder.named / "game" : assets;
+        if (!daytona::launcher::GameInPlace(own) && daytona::launcher::GameInPlace(other)) return other;
+    }
+#endif
+    return own;
 }
 
 // [Storage] game_path from daytona.ini: the folder the game is played from when the set-up window
@@ -3234,12 +3251,11 @@ public:
         // First of all, whatever this start is for: an update that an earlier run did not finish.
         FinishUpdate();
         // --prepare runs here, before any window or runtime exists, and never
-        // returns. RecompLauncher passes --data_root; RECOMPLAUNCHER_DATA is
-        // the same folder.
+        // returns.
         // --import_music=<disc image>: the music of another version of the game into the music
         // folder (dt_music_import.h), then the program ends without starting the game.
         if (!REXCVAR_GET(import_music).empty()) {
-            const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+            const std::filesystem::path data_root = dt_data_folder::InUse().root;
             const std::filesystem::path base_dir =
                 data_root.empty() ? rex::filesystem::GetExecutableFolder() : data_root;
             const int code = dt_music::RunImportCommand(rex::to_path(REXCVAR_GET(import_music)), base_dir);
@@ -3249,10 +3265,7 @@ public:
             std::_Exit(code);
         }
         if (REXCVAR_GET(prepare)) {
-            std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
-            if (data_root.empty()) {
-                data_root = rex::to_path(rex::platform::env::get("RECOMPLAUNCHER_DATA").value_or(""));
-            }
+            const std::filesystem::path data_root = dt_data_folder::InUse().named;
             const int code = dt_prepare::Run(rex::to_path(REXCVAR_GET(game)), data_root);
             if (code == 0) WriteDefaultIni(data_root / "daytona.ini");
             rex::FlushLogging();  // drain the background log file writer
@@ -3358,17 +3371,19 @@ public:
     }
 
 protected:
+    // The log is open, and nothing has been written to it yet.
+    void OnPostInitLogging() override { dt_data_folder::HideProfileInLog(); }
+
     void OnConfigurePaths(rex::PathConfig& paths) override {
         const std::filesystem::path exe_dir = rex::filesystem::GetExecutableFolder();
         // --data_root moves everything below from beside the executable into
         // that folder: daytona.ini, cache/, logs/, the saves (saves/) and the
         // game (game/). Explicit --game_data_root, --user_data_root and
         // --log_file still win. Without it, nothing here changes.
-        const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+        const std::filesystem::path data_root = dt_data_folder::InUse().root;
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
+        dt_data_folder::EndIfNotWritable(exe_dir);
         if (!data_root.empty()) {
-            std::error_code ec;
-            std::filesystem::create_directories(data_root, ec);
             paths.config_path = data_root / "daytona.ini";
             if (rex::cvar::GetFlagByName("user_data_root").empty()) {
                 paths.user_data_root = data_root / "saves";
@@ -3396,6 +3411,7 @@ protected:
         SetKeyboardDefaults();
         SetNewFileDefaults();
         ini_settings_ = LoadDaytonaIni(base_dir, paths);
+        dt_data_folder::LookForOldSaves(paths.user_data_root);
         // Said at every start until the player has seen to it: which of the two files is the better
         // one is his to say.
         if (const std::string saved = SavedBeside(base_dir / "daytona.ini"); !saved.empty()) {
@@ -3427,9 +3443,7 @@ protected:
                 g_missing_game_path = g_ini_game_path;
             }
         }
-        if (paths.game_data_root.empty()) {
-            paths.game_data_root = data_root.empty() ? exe_dir / "assets" : data_root / "game";
-        }
+        if (paths.game_data_root.empty()) paths.game_data_root = OwnGameFolder(exe_dir);
     }
 
     // UI thread; the window exists, the game has not started. The set-up window (src/launcher, the
@@ -3448,9 +3462,11 @@ protected:
         for (const std::string& note : g_update_notes) REXLOG_WARN("update: {}", note);
         g_update_notes.clear();
         const std::filesystem::path exe_dir = rex::filesystem::GetExecutableFolder();
-        const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
+        const std::filesystem::path data_root = dt_data_folder::InUse().root;
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
         const std::string auto_source = REXCVAR_GET(daytona_setup_source);
+        REXLOG_WARN("{}", dt_data_folder::LogLine(defaults.user_data_root));
+        if (!dt_data_folder::OldSaves().empty()) REXLOG_WARN("data folder: {}", dt_data_folder::OldSaves());
         const bool by_launcher = launcher::UpdatesByLauncher();
         const bool update_asked = REXCVAR_GET(update) && !by_launcher;
         if (by_launcher) REXLOG_WARN("update: off. {}", launcher::kUpdatesByLauncher);
@@ -3460,8 +3476,7 @@ protected:
         // Install puts the game in the port's own folder: the game data root, unless that is a
         // folder the player chose to play from (never written to).
         const std::filesystem::path install_dir =
-            g_root_source != RootSource::kIni ? defaults.game_data_root
-                                              : (data_root.empty() ? exe_dir / "assets" : data_root / "game");
+            g_root_source != RootSource::kIni ? defaults.game_data_root : OwnGameFolder(exe_dir);
         // What a set-up that was closed in the middle of opening an archive left beside it.
         // (Not beside a folder named with --game_data_root: that one is the player's.)
         if (const int gone = g_root_source == RootSource::kExplicit
@@ -3513,6 +3528,7 @@ protected:
         env.update = UpdaterConfig();
         env.open_update = update_asked;
         if (by_launcher) env.no_updates = launcher::kUpdatesByLauncher;
+        env.old_saves = dt_data_folder::OldSaves();
         env.pick_font = &PickOverlayFont;
         env.reason = !auto_source.empty() || asked ? launcher::LauncherDialog::Reason::kAsked
                      : game_missing                ? launcher::LauncherDialog::Reason::kGameMissing
@@ -3598,10 +3614,9 @@ protected:
         {
             int keep = 20;
             if (const char* v = std::getenv("DT_KEEP_LOGS"); v && *v) keep = std::atoi(v);
-            const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
             std::filesystem::path logs_dir;
             if (g_log_file_from_data_root) {
-                logs_dir = data_root / "logs";
+                logs_dir = dt_data_folder::InUse().root / "logs";
             } else if (rex::cvar::GetFlagByName("log_file").empty()) {
                 logs_dir = rex::filesystem::GetExecutableFolder() / "logs";
             }
@@ -4586,6 +4601,12 @@ protected:
             trouble = "daytona.ini: " + std::to_string(g_ini_warnings.size()) +
                       (g_ini_warnings.size() == 1 ? " line was" : " lines were") +
                       " not understood (the log says which)";
+        }
+        // So are saves this start does not use.
+        if (const std::string& old = dt_data_folder::OldSaves(); !old.empty()) {
+            trouble += (trouble.empty() ? "" : "\n") + ("Your earlier saves are still in " +
+                       dt_data_folder::WithoutProfile(dt_data_folder::OldSavesPlace())) +
+                       (settings_menu_ ? "\n(what to do: Settings, Debug, Old saves)" : "\n(the log says what to do)");
         }
         if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
             if (!trouble.empty()) DtStartupHint::Show(overlay_imgui_.get(), std::move(trouble));

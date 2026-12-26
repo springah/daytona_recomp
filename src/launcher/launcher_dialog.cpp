@@ -370,6 +370,12 @@ void LauncherDialog::DrawSetup() {
                   " Files are recognised by what they hold, not by name.");
       break;
   }
+  if (!env_.old_saves.empty()) {
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
+    WrappedText(env_.old_saves);
+    ImGui::PopStyleColor();
+  }
   ImGui::Spacing();
   if (env_.reason == Reason::kNewFiles && !env_.gamedata.fresh.empty()) {
     ImGui::TextDisabled("New or changed:");

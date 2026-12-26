@@ -188,6 +188,8 @@ set(DAYTONA_SOURCES
     src/main.cpp
     # Shared between the recomp ports (names no game): check for a newer release, download it, put it in place.
     src/update/self_update.cpp
+    # Where everything the game writes goes: --data_root, a launcher's variable, or neither.
+    src/dt_data_folder.cpp
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
     # The set-up window (the sibling ports' launcher): first-run install of the player's own game files, inside
