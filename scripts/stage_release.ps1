@@ -20,7 +20,7 @@
     It refuses unless everything in the checkout is committed and every submodule is at its
     recorded commit, and the exe was built from that commit (-Rehearsal goes on all the same); -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
-    a Release build of this checkout against the pinned SDK and ports_menu
+    a Release build (optimised, no assertions: asked of its options and of the exe) of this checkout against the pinned SDK and ports_menu
     submodules, without RECOMP_TEST_HOOKS; the exe is not running; THIRD-PARTY-NOTICES.txt is what
     scripts\gen_third_party_notices.sh writes now; the staged tree is exactly the allow-list; no user folder (or, for
     the binaries, the build folder) of this machine is recorded in anything that
@@ -105,6 +105,8 @@ $RepoFiles   = [ordered]@{
 }
 # Opcode names of the SDK's GPL disassembler (thirdparty/disasm, for its recompiler tool only) that must not be in the exe.
 $GplNames    = @('bdnzflrl+', 'evmhogsmiaa', 'nmacchwso.', 'addme64o')
+# An assertion's text (thirdparty\plume\plume_d3d12.cpp), UTF-16 in an exe that was built without NDEBUG.
+$AssertText  = 'bufferStructuredView->structureByteStride > 0'
 $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
 # ===================== END OF PER-GAME BLOCK =================================
 #
@@ -115,7 +117,7 @@ $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the
 # this part in every repo, or not at all.
 # The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
 # $RehearsalName, $SilentVar, $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
-# $IniFromRepo, $GplNames, $Placeholder.
+# $IniFromRepo, $GplNames, $AssertText, $Placeholder.
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -356,6 +358,16 @@ try {
     # --- the build tree: a release build of THIS checkout ----------------------
     $bt = Get-CacheValue $cache 'CMAKE_BUILD_TYPE'
     if ($bt -ne 'Release') { Fail "$Build is a '$bt' build, not Release" }
+    # The name alone says little: a configure that failed half-way can leave these options empty, and the build then
+    # "works", unoptimised and with every assertion on.
+    foreach ($o in 'CMAKE_C_FLAGS_RELEASE', 'CMAKE_CXX_FLAGS_RELEASE') {
+        $flags = Get-CacheValue $cache $o
+        $words = @("$flags" -split '\s+')
+        $level = @($words | Where-Object { $_ -match '^[-/]O' }) | Select-Object -Last 1    # the last one counts
+        if ($level -notmatch '^[-/]O[23]$' -or $words -notcontains '-DNDEBUG') {
+            Fail "$Build has ${o}='$flags', not an optimised build without assertions (-O3 -DNDEBUG): delete that folder and build again with build.ps1"
+        }
+    }
     $home_ = Get-CacheValue $cache 'CMAKE_HOME_DIRECTORY'
     if (-not $home_ -or (Slash $home_) -ne (Slash $Root)) { Fail "$Build was configured for '$home_', not for $Root" }
     $cacheVer = Get-CacheValue $cache 'CMAKE_PROJECT_VERSION'
@@ -377,6 +389,8 @@ try {
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)
     $exeText = Latin1 $exeBytes
     if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
+    # The exe may be older than the options above: the text of an assertion is in it only when it was built without NDEBUG.
+    if ($exeText.Contains(($AssertText.ToCharArray() -join "`0"))) { Fail "$GameExe was built with assertions on (no NDEBUG): delete $Build and build again with build.ps1" }
     $gpl = @($GplNames | Where-Object { $exeText.Contains($_) })
     if ($gpl.Count -gt 0) { Fail "$GameExe holds GNU binutils' PowerPC disassembler ($($gpl -join ', ')), which is under the GPL: find out what links the SDK's thirdparty/disasm" }
     $stamps = @([regex]::Matches($exeText, [regex]::Escape($TitleStamp) + '([0-9]+(?:\.[0-9]+)+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
