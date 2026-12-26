@@ -3,6 +3,7 @@
 #include "dt_menu.h"
 
 #include "dt_menu_keys.h"
+#include "dt_menu_music.h"
 #include "dt_menu_wheel.h"
 #include "dt_plume.h"
 
@@ -114,7 +115,11 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         if (now != nullptr) rows.insert(rows.begin() + 4, Row::text("V-Sync now", [now] { return std::string(now); }));
         return rows;
     });
-    menu.add_category("Sound", [] { return SettingRows({"mute", "custom_music"}); });
+    menu.add_category("Sound", [&menu] {
+        std::vector<Row> rows = SettingRows({"mute", "custom_music"});
+        rows.push_back(MusicImportRow(menu));
+        return rows;
+    });
     menu.add_category("Controls", [&menu, input = host.overlay.input] {
         std::vector<Row> rows = SettingRows({"stick_dead_zone", "stick_response", "stick_speed", "key_ramp"});
         rows.push_back(Row::open_page("Keyboard keys",

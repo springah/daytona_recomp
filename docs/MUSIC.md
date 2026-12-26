@@ -45,6 +45,27 @@ A race song loops from its start to its end, or over the loop stored in the WAV
 If you own Daytona USA on the Dreamcast or the Saturn, the port can take the music
 from an image of your disc (`.chd`, `.cue` + `.bin`, or `.gdi`).
 
+### In the game
+
+Press F4 (Start+Back on a pad) and go to Sound > "Music from another version" >
+"Import from a disc image". Pick the image in the list; a pad alone is enough, also
+in a Steam Deck's Gaming Mode. The game goes on while it imports, and the import goes
+on with the menu closed. (v1.3.0 does not have this page yet: use the command below.)
+
+The same page says what the three courses play, and chooses it: the game's own songs,
+or those of a disc you have imported. A new choice plays from the next start. Your own
+song for a course (`beginner.wav`, say) always goes first, and no file in the `music`
+folder is changed or deleted for a choice. In `daytona.ini` it is `course_songs` under
+`[Audio]`:
+
+- `auto`, the default: whatever is in the `music` folder plays;
+- `game`: the game's own three songs;
+- `dreamcast`, `saturn-cce` ...: that folder of `music/imported`.
+
+The first disc you import on this page is chosen by itself.
+
+### As a command
+
 On Windows:
 
 ```
@@ -58,36 +79,42 @@ On the Steam Deck / Linux:
 ```
 
 It does not start the game: it imports, prints what it did, and ends. The songs play
-from the next start.
+from the next start. The command also puts the beginner, advanced and expert songs
+into `music` as `beginner.adx`, `advanced.adx` and `expert.adx`, where you have no song
+for that course yet; your own songs are never replaced. Once something is chosen on the
+page in the game, that goes before these copies.
 
-Copy the image to the PC first: reading it straight from a network share works, but
-a share that stalls can hold the import up.
+Importing the same disc again changes nothing, either way. Copy the image to the PC
+first: reading it straight from a network share works, but a share that stalls can
+hold the import up.
 
 ### Where the songs go
 
 Every song of the disc goes to `music/imported/<dreamcast | saturn-cce | ...>/`, with
 an `import.txt` saying what each one is as far as known. Copy one into `music` under
-a slot's name to use it.
+a song's name (see "File names") to use it there.
 
-The beginner, advanced and expert songs also go straight into `music` as
-`beginner.adx`, `advanced.adx` and `expert.adx`, but only where you have no song for
-that slot yet: your own songs are never replaced. Importing the same disc again
-changes nothing.
+`course_songs.txt` beside them says which three are the courses' songs. For a disc the
+port does not know it is empty: put file names in, and the set can be chosen like the
+others. An import never overwrites that file.
+
+To remove an imported disc, delete its folder in `music/imported`, and `beginner.adx`,
+`advanced.adx` and `expert.adx` in `music` if the command put them there.
 
 ### What each disc gives
 
 - **Dreamcast** (Daytona USA, MK-51037, the US disc): the 65 music files, levelled to
   the XBLA game's loudness like any other song (they are 1 to 4 dB quieter on the
   disc) and written again in the game's own format; a song that loops keeps its loop.
-  The three placed songs are the Dreamcast arrangements of the three courses' songs.
-  Another region's Dreamcast disc is imported to the library only.
+  The courses get the Dreamcast arrangements of their songs. Another region's Dreamcast
+  disc is imported too, but which songs are the courses' is not known.
 - **Saturn Championship Circuit Edition** (MK-81213): the 26 CD audio tracks, with the
-  silence at each end cut off, levelled and converted. The three placed songs are the
+  silence at each end cut off, levelled and converted. The courses get the
   Circuit Edition remixes of The King of Speed, Let's Go Away and Sky High; which
   track is which was worked out from the disc's track lengths and the songs' key and
   tempo, not by ear, and the other tracks are named in `import.txt` as guesses.
 - **Saturn Daytona USA** (1995) and any other disc with CD audio tracks: the tracks are
-  imported by number, with no slots filled. (No image of the 1995 Saturn disc with its
+  imported by number, and which are the courses' is not known. (No image of the 1995 Saturn disc with its
   audio tracks was at hand to make a table for it.)
 
 ### What is refused, and limits

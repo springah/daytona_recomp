@@ -8,6 +8,7 @@
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
 #include "dt_menu.h"
+#include "dt_menu_music.h"
 #include "dt_d3d9_trace.h"
 #include "dt_music.h"
 #include "dt_music_import.h"
@@ -789,6 +790,11 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# files are named. false = the game's own music, whatever is in the folder.\n"
         << "# Read when the game starts.\n"
         << "custom_music = true\n"
+        << "# Whose songs the three courses play: auto = the songs in the music folder,\n"
+        << "# game = the game's own, or a set imported from another version's disc, by\n"
+        << "# its folder's name under music/imported (dreamcast, saturn-cce). F4, Sound,\n"
+        << "# Music from another version sets it. Read when the game starts.\n"
+        << "course_songs = auto\n"
         << "\n"
         << "[Storage]\n"
         << "cache_path = cache\n"
@@ -1241,6 +1247,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
 
     // [Audio]: the music folder's songs (dt_music.cpp).
     if (auto value = ini_bool("audio.custom_music")) SetCvarBool("custom_music", *value);
+    ini_word("audio.course_songs", "course_songs", true);
 
     if (auto value = ini_bool("diagnostics.debug_overlay")) settings.debug_overlay = *value;
     if (auto value = ini_bool("diagnostics.stick_log")) SetCvarBool("stick_log", *value);
@@ -1300,6 +1307,7 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "device", "wheel_device", nullptr},
     {"wheel", "log", "wheel_log", nullptr},
     {"audio", "custom_music", "custom_music", nullptr},
+    {"audio", "course_songs", "course_songs", nullptr},
     {"diagnostics", "log_level", "log_level", nullptr},
     {"diagnostics", "stick_log", "stick_log", nullptr},
     {"diagnostics", "log_max_files", "log_max_files", nullptr},
@@ -1673,7 +1681,7 @@ bool OverlayCvarIsAdvanced(std::string_view name) {
         "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
         "window_width",     "window_height",     "fullscreen",    "overlay_scale",
         "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
-        "wheel_buttons",    "wheel_log",         "stick_log",
+        "wheel_buttons",    "wheel_log",         "stick_log",     "course_songs",
     };
     return std::find(std::begin(kAdvanced), std::end(kAdvanced), name) != std::end(kAdvanced);
 }
@@ -3825,7 +3833,9 @@ protected:
         REXLOG_WARN("Quit requested ({})", source);
         app_context().CallInUIThread([this] {
             if (settings_menu_) settings_menu_->SaveNow();   // quit from the open menu
-            if (MayEnd()) CloseWindow();
+            if (!MayEnd()) return;
+            dt_menu::StopMusicImport();
+            CloseWindow();
         });
     }
 
@@ -3834,7 +3844,9 @@ protected:
     // stands: an exchange of the files that this cuts off is put right at the next start.)
     bool OnWindowCloseRequested() override {
         if (settings_menu_) settings_menu_->SaveNow();
-        return MayEnd();
+        if (!MayEnd()) return false;
+        dt_menu::StopMusicImport();
+        return true;
     }
 
     void CloseWindow() {
@@ -4175,6 +4187,7 @@ protected:
                 // The new settings menu reads its own key and pad shortcuts, opens and
                 // closes. Nothing below is for it: that is the old dialog's.
                 if (settings_menu_) {
+                    dt_menu::FollowMusicImport(*settings_menu_);
                     settings_menu_->Frame();
                     return;
                 }

@@ -194,20 +194,27 @@ YOUR OWN MUSIC
   the game's own music.
 
   Own the Dreamcast or Saturn version? Its music can be taken from an image
-  of your disc (.chd, .cue + .bin, or .gdi). From a terminal (Konsole), in
-  the folder that holds the AppImage:
+  of your disc (.chd, .cue + .bin, or .gdi). In the game: Start+Select (or
+  F4), Sound, "Music from another version", "Import from a disc image", and
+  pick the file; the controls alone do it, in Gaming Mode too. The game goes
+  on meanwhile. The same page chooses whose songs the three courses play, the
+  game's own or an imported disc's, from the next start; it is course_songs
+  under [Audio] in daytona.ini. Your own song for a course always goes first.
+  Or from a terminal (Konsole), in the folder that holds the AppImage:
       ./Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage --import_music="<path to your disc image>"
-  The game does not start: it imports, prints what it did and ends. Every
-  song of the disc goes to daytona-data/music/imported/<disc>/ with an
-  import.txt that says what each one is (copy one into music under a slot's
-  name to use it). The beginner, advanced and expert songs also go into
-  music as beginner.adx, advanced.adx and expert.adx where you have no song
-  for that slot yet; your own songs are never replaced. Doing it again
-  changes nothing. Dreamcast (Daytona USA, US disc): the 65 music files,
-  levelled to the game's loudness (another region's disc: to the library
-  only). Saturn Championship Circuit Edition: its 26 CD audio tracks,
-  converted. Saturn Daytona USA (1995) and other discs with CD audio: the
-  tracks by number only. An image without its audio tracks, or one that is
+  The game does not start then: it imports, prints what it did and ends. It
+  also puts the beginner, advanced and expert songs into music as
+  beginner.adx, advanced.adx and expert.adx where you have no song for that
+  course yet; your own songs are never replaced.
+  Either way every song of the disc goes to
+  daytona-data/music/imported/<disc>/ with an import.txt that says what each
+  one is (copy one into music under a song's name to use it), and doing it
+  again changes nothing. To remove a disc's songs, delete that folder.
+  Dreamcast (Daytona USA, US disc): the 65 music files, levelled to the
+  game's loudness. Saturn Championship Circuit Edition: its 26 CD audio
+  tracks, converted. Another region's Dreamcast disc, Saturn Daytona USA
+  (1995) and other discs with CD audio: the songs by number only;
+  course_songs.txt beside them says how to give them to the courses. An image without its audio tracks, or one that is
   cut short or damaged, is refused with the reason. Copy the image to the
   Deck first: a network share that stalls can hold the import up.
 

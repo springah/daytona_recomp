@@ -38,13 +38,17 @@
 
 #include "dt_disc.h"
 #include "dt_music_internal.h"
+#include "dt_music_sets.h"
 
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 
 #include <fmt/format.h>
 
+#include <ports_menu/ports_menu.h>
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +60,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
 #endif
 
 namespace dt_music {
@@ -310,7 +316,7 @@ bool Identify(dt_disc::Disc& disc, const fs::path& image, Identity& id, std::str
         return false;
     }
     id.kind = Identity::Kind::kAudioCd;
-    id.source = "cd-" + Slug(rex::path_to_utf8(image.stem()));
+    id.source = "cd-" + Slug(PathText(image.stem()));
     id.what = "a disc with CD audio tracks (not one this import knows: the tracks are imported by number)";
     return true;
 }
@@ -331,17 +337,6 @@ int WriteSong(const fs::path& path, const std::vector<uint8_t>& data) {
         if (ReadFile(path, old) && old == data) return 0;
     }
     return WriteFileAtomically(path, data) ? 1 : -1;
-}
-
-// The slot suffix (bgm07_beg ...) a file name in music/ stands for, or "".
-std::string SlotOf(const std::string& key) {
-    for (const Friendly& f : kFriendly) {
-        if (key == f.name) return std::string(f.slot);
-    }
-    for (const std::string_view set : kSets) {
-        if (key.size() > set.size() && key.compare(0, set.size(), set) == 0) return key.substr(set.size());
-    }
-    return {};
 }
 
 // A Dreamcast ADX file: read, checked, decoded, levelled like any other song and encoded again in
@@ -436,7 +431,7 @@ std::vector<fs::path> FindDiscImages(const fs::path& music_dir) {
         std::error_code ec;
         for (const auto& item : fs::directory_iterator(dir, ec)) {
             if (!item.is_regular_file(ec)) continue;
-            const std::string ext = LowerAscii(rex::path_to_utf8(item.path().extension()));
+            const std::string ext = LowerAscii(PathText(item.path().extension()));
             if (ext == ".chd" || ext == ".cue" || ext == ".gdi") found.push_back(item.path());
         }
     }
@@ -446,7 +441,7 @@ std::vector<fs::path> FindDiscImages(const fs::path& music_dir) {
 
 namespace {
 
-ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const std::atomic<bool>* cancel,
+ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, bool copies, const std::atomic<bool>* cancel,
                        const std::function<void(double, const std::string&)>& progress) {
     ImportReport r;
     const auto say = [&r](std::string line) { r.lines.push_back(std::move(line)); };
@@ -462,7 +457,7 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const s
             r.refusal = "stopped";
             return r;
         }
-        r.refusal = fmt::format("{} cannot be read: {}", rex::path_to_utf8(image.filename()), why);
+        r.refusal = fmt::format("{} cannot be read: {}", PathText(image.filename()), why);
         return r;
     }
     Identity id;
@@ -478,6 +473,15 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const s
             "the library only.");
     }
     const fs::path out_dir = music_dir / "imported" / id.source;   // id.source: letters, digits, '-' only
+    // What an import that was cut off (the program ended) left half written.
+    {
+        std::error_code ec;
+        std::vector<fs::path> left;
+        for (fs::directory_iterator it(out_dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (PathText(it->path().filename()).ends_with(".adx.tmp")) left.push_back(it->path());
+        }
+        for (const fs::path& p : left) fs::remove(p, ec);
+    }
     // What this import may write in all (DT_IMPORT_MAX_MB, a test switch, makes it smaller).
     uint64_t budget = kMaxImportBytes;
     if (const char* v = std::getenv("DT_IMPORT_MAX_MB"); v && std::atoi(v) > 0) budget = uint64_t(std::atoi(v)) << 20;
@@ -608,14 +612,28 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const s
     say(fmt::format("Library: {} new, {} already there, {} not imported -> {}", r.imported, r.unchanged, r.failed,
                     rex::path_to_utf8(out_dir)));
 
+    // Which of them are the courses' songs, for the settings menu (dt_music_sets.h); also for a disc
+    // that is not known, where the player can fill it in. Not after an import with gaps.
+    if (r.refusal.empty() && !r.cancelled && r.failed == 0 && r.imported + r.unchanged > 0) {
+        std::array<std::string, kCourses> course;
+        for (const Song& s : songs) {
+            for (size_t c = 0; c < kCourses; ++c) {
+                if (id.place && s.known && s.known->place && std::string_view(s.known->place) == kCourseList[c].place) {
+                    course[c] = s.out_name;
+                }
+            }
+        }
+        WriteCourseNote(out_dir, course);
+    }
+
     // The known places in music/: only where nothing is there for that place yet.
-    if (!placed_bytes.empty() && r.refusal.empty() && !r.cancelled) {
+    if (copies && !placed_bytes.empty() && r.refusal.empty() && !r.cancelled) {
         std::map<std::string, std::string> taken;   // slot suffix -> the player's file there
         std::error_code ec;
         for (const auto& item : fs::directory_iterator(music_dir, ec)) {
             if (!item.is_regular_file(ec)) continue;
-            const std::string slot = SlotOf(NameKey(rex::path_to_utf8(item.path().stem())));
-            if (!slot.empty() && taken.count(slot) == 0) taken[slot] = rex::path_to_utf8(item.path().filename());
+            const std::string slot = SlotOf(NameKey(PathText(item.path().stem())));
+            if (!slot.empty() && taken.count(slot) == 0) taken[slot] = PathText(item.path().filename());
         }
         for (const auto& [place, bytes] : placed_bytes) {
             const std::string slot = SlotOf(place);
@@ -645,7 +663,7 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const s
     if (r.placed > 0) say("The songs put in music/ play from the next start of the game.");
 
     // import.txt in the library: what each song is.
-    std::string text = fmt::format("Imported from {}\n{}\n\n", rex::path_to_utf8(image.filename()), id.what);
+    std::string text = fmt::format("Imported from {}\n{}\n\n", PathText(image.filename()), id.what);
     for (const std::string& l : r.lines) text += l + "\n";
     text += "\nSongs (copy one into the music folder under a slot's name to use it):\n";
     for (const std::string& l : index_lines) text += l + "\n";
@@ -660,11 +678,12 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, const s
 
 }  // namespace
 
-ImportReport ImportFromDisc(const fs::path& image, const fs::path& music_dir, const std::atomic<bool>* cancel,
+ImportReport ImportFromDisc(const fs::path& image, const fs::path& music_dir, bool copies,
+                            const std::atomic<bool>* cancel,
                             const std::function<void(double, const std::string&)>& progress) {
     // Nothing the image does may end the program: whatever goes wrong becomes a refusal.
     try {
-        return ImportNow(image, music_dir, cancel, progress);
+        return ImportNow(image, music_dir, copies, cancel, progress);
     } catch (const std::exception& e) {
         ImportReport r;
         r.refusal = fmt::format("the import stopped: {}", e.what());
@@ -681,7 +700,7 @@ ImportJob::~ImportJob() {
     if (thread_.joinable()) thread_.join();
 }
 
-bool ImportJob::Start(const fs::path& image, const fs::path& music_dir) {
+bool ImportJob::Start(const fs::path& image, const fs::path& music_dir, bool copies) {
     if (running_.load()) return false;
     if (thread_.joinable()) thread_.join();
     cancel_.store(false);
@@ -692,10 +711,16 @@ bool ImportJob::Start(const fs::path& image, const fs::path& music_dir) {
         report_ = ImportReport{};
     }
     running_.store(true);
-    thread_ = std::thread([this, image, music_dir] {
+    thread_ = std::thread([this, image, music_dir, copies] {
+        // Behind everything the game does: it may be running a race meanwhile.
+#if defined(_WIN32)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__linux__)
+        setpriority(PRIO_PROCESS, 0, 10);   // 0 is this thread alone on Linux
+#endif
         ImportReport r;
         try {
-            r = ImportFromDisc(image, music_dir, &cancel_, [this](double f, const std::string& text) {
+            r = ImportFromDisc(image, music_dir, copies, &cancel_, [this](double f, const std::string& text) {
                 fraction_.store(f);
                 std::lock_guard<std::mutex> lock(mutex_);
                 status_ = text;
@@ -736,7 +761,7 @@ int RunImportCommand(const fs::path& image, const fs::path& base_dir) {
     std::fflush(stdout);
     // On a thread of its own, as the settings screen will run it, with the progress printed.
     ImportJob job;
-    job.Start(image, music_dir);
+    job.Start(image, music_dir, true);
     // DT_IMPORT_CANCEL_MS=<n> (a test switch): stop the import after n milliseconds, as closing the
     // settings screen will, to check that a stop leaves only whole files.
     const char* cancel_env = std::getenv("DT_IMPORT_CANCEL_MS");
@@ -761,6 +786,16 @@ int RunImportCommand(const fs::path& image, const fs::path& base_dir) {
     else if (!r.ok && r.imported + r.unchanged > 0) std::fprintf(stderr, "Stopped part way: %s\n", r.refusal.c_str());
     else if (!r.ok) std::fprintf(stderr, "Not imported: %s\n", r.refusal.c_str());
     else std::printf("Done: %d songs new in the library, %d unchanged, %d put in music/.\n", r.imported, r.unchanged, r.placed);
+    // The settings menu may have chosen whose songs the courses play; that goes before the copies.
+    std::string choice;
+    if (r.ok && pmenu::IniFile(PathText(base_dir / "daytona.ini")).read("Audio", "course_songs", choice)) {
+        choice = LowerAscii(choice);
+        if (!choice.empty() && choice != kAuto && choice != r.source) {
+            std::printf("Note: daytona.ini has course_songs = %s, so the three courses do not play these songs yet. Choose "
+                        "them in the game: F4, Sound, Music from another version.\n",
+                        choice.c_str());
+        }
+    }
     std::fflush(stdout);
     std::fflush(stderr);
     return r.ok ? 0 : 1;

@@ -77,6 +77,13 @@ struct Pcm {
 std::string LowerAscii(std::string_view s);
 // "Name Entry", "name-entry" and "NAME_ENTRY" are all name_entry.
 std::string NameKey(std::string_view stem);
+// The slot suffix (bgm07_beg ...) a file name in music/ stands for, or "" (dt_music_sets.cpp).
+std::string SlotOf(const std::string& key);
+// How good a song's kind of file is (".adx" first), or -1 for one that is not read.
+int ReadableRank(std::string_view ext);
+// A path as text for a line or a comparison. Never throws: what is not valid text in it, which a
+// file name can hold on every system, comes out as '?'. Not for opening the file again.
+std::string PathText(const std::filesystem::path& path);
 bool ReadFile(const std::filesystem::path& path, std::vector<uint8_t>& out, size_t limit = SIZE_MAX);
 // Written beside the target and renamed over it: never half a file.
 bool WriteFileAtomically(const std::filesystem::path& path, const std::vector<uint8_t>& data);

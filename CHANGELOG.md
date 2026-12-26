@@ -6,6 +6,26 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music from another version": a
+  list of folders and disc images (`.chd`, `.cue`, `.gdi`) to pick from with a pad, the keyboard or the mouse, no window
+  of another program, so it works in a Steam Deck's Gaming Mode. The import is the one `--import_music` does, on a thread
+  of its own behind the game: the game and its sound go on, the import goes on with the menu closed, "Stop" and quitting
+  the game end it, and every song it wrote by then is whole. A page says what came of it, or why the image was refused.
+  The same page chooses whose songs the three courses play from the next start: the game's own, or an imported disc's.
+  That is `[Audio] course_songs` (`auto`, `game`, or a folder of `music/imported`); no file in the `music` folder is
+  copied, replaced or deleted for it, and your own song for a course always goes first. Songs the command put into
+  `music` are known by their content and give way to what is chosen here. For a disc the port does not know,
+  `course_songs.txt` beside its songs says which are the courses'. The list never waits for a slow drive, and never
+  writes; the folder used last is remembered in `cache/music`, not in `daytona.ini`.
+  Checked by script on Windows: both known discs from their images and forged ones made of test tones, every state of the
+  page, refusals (damaged, empty, without audio, gone since the list was read), stopping and quitting half way, a folder
+  of odd names, links that go round in circles, and the forged disc's beginner song found in the game's sound in a race.
+  A race with an import running came at 2500 ms per 300 pictures, as without. **Not checked:** by hand; with a real pad;
+  on a Steam Deck; a network share that stalls. File names in letters the menu's font does not have show as "?", with
+  their size and date beside them.
+
 ## v1.3.0 — 2026-12-26
 
 - **A new settings menu behind F4, Start+Back or both stick clicks.** A list on the left (Display, Sound, Controls,

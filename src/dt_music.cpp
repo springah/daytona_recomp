@@ -14,6 +14,8 @@
 //     (beginner, advanced, expert, extra, course_select, ...) replaces that song in the arcade
 //     set (d1_) AND the arranged set (d1a_), so it plays whichever music the game is set to.
 //     An exact name wins over a friendly one.
+//   * Where the player has no song of his own for one of the three courses, [Audio] course_songs may
+//     give it one from an imported disc (music/imported/<set>/; dt_music_sets.cpp).
 //   * A ready-made .adx is played as it is. If the game's own file loops and it does not, it is
 //     given a loop over the whole song (the same audio, a new header; kept in the cache).
 //   * A .wav (or .mp3 where the build has FFmpeg's MP3 decoder) is converted to ADX here, by
@@ -39,6 +41,7 @@
 
 #include "dt_music.h"
 #include "dt_music_internal.h"
+#include "dt_music_sets.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -77,6 +80,10 @@ extern "C" {
 REXCVAR_DEFINE_BOOL(custom_music, true, "Audio",
                     "Play your own songs from the music folder beside daytona.ini in place of the "
                     "game's (read when the game starts)");
+REXCVAR_DEFINE_STRING(course_songs, "auto", "Audio",
+                      "Whose songs the three courses play: auto (the songs in the music folder), game (the "
+                      "game's own), or an imported set, by its folder's name under music/imported (read when "
+                      "the game starts)");
 
 namespace dt_music {
 // The converter's parts, shared with the import from a disc (dt_music_internal.h).
@@ -914,6 +921,8 @@ void SetFolders(const std::filesystem::path& music_dir, const std::filesystem::p
     g_music_dir = music_dir;
     g_cache_dir = cache_dir;
 }
+std::filesystem::path MusicFolder() { return g_music_dir; }
+std::filesystem::path CacheFolder() { return g_cache_dir; }
 
 namespace {
 
@@ -928,16 +937,42 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     std::vector<std::string> not_read;
     for (const auto& item : fs::directory_iterator(g_music_dir, ec)) {
         if (!item.is_regular_file(ec)) continue;
-        const std::string ext = LowerAscii(rex::path_to_utf8(item.path().extension()));
-        Song song{item.path(), rex::path_to_utf8(item.path().filename()),
-                  NameKey(rex::path_to_utf8(item.path().stem())), ext};
+        const std::string ext = LowerAscii(PathText(item.path().extension()));
+        Song song{item.path(), PathText(item.path().filename()), NameKey(PathText(item.path().stem())), ext};
         if (ReadableRank(ext) >= 0) {
             songs.push_back(std::move(song));
         } else if (std::find(std::begin(kNotRead), std::end(kNotRead), ext) != std::end(kNotRead)) {
             not_read.push_back(song.name);
         }
     }
-    if (songs.empty() && not_read.empty()) return;   // an empty folder: the game as it is
+    // Whose songs the three courses play ([Audio] course_songs, dt_music_sets.cpp).
+    const Library library = ReadLibrary(g_music_dir);
+    std::string why_auto;
+    const std::string choice = UsableChoice(library, REXCVAR_GET(course_songs), &why_auto);
+    if (!why_auto.empty()) {
+        REXLOG_WARN("music: course_songs = {} is taken as auto, the songs in the music folder: {}",
+                    REXCVAR_GET(course_songs), why_auto);
+    }
+    std::vector<Song> from_set;
+    if (choice != kAuto) {
+        // A copy an import once put in the music folder gives way (and stays where it is).
+        for (size_t i = 0; i < kCourses; ++i) {
+            if (library.folder[i].copy_of.empty()) continue;
+            std::erase_if(songs, [&](const Song& s) { return s.key == kCourseList[i].place && s.ext == ".adx"; });
+            REXLOG_WARN("music: {}.adx in the music folder is a copy of the imported song (from {}); course_songs = {} "
+                        "goes before it",
+                        kCourseList[i].place, library.folder[i].copy_of, choice);
+        }
+        if (const ImportedSet* set = library.Find(choice); set != nullptr) {
+            for (size_t i = 0; i < kCourses; ++i) {
+                if (set->course[i].empty()) continue;
+                const fs::path file = g_music_dir / "imported" / set->id / rex::to_path(set->course[i]);
+                from_set.push_back(Song{file, set->id + "/" + set->course[i], kCourseList[i].place,
+                                        LowerAscii(PathText(file.extension()))});
+            }
+        }
+    }
+    if (songs.empty() && not_read.empty() && from_set.empty()) return;   // nothing: the game as it is
     if (!REXCVAR_GET(custom_music)) {
         REXLOG_WARN("music: custom_music = false, so the songs in {} are not played", folder);
         return;
@@ -950,7 +985,7 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     for (const std::string& name : not_read) {
         REXLOG_WARN("music: {} is not used: this kind of file is not read yet (use {})", name, kReadableText);
     }
-    if (songs.empty()) return;
+    if (songs.empty() && from_set.empty()) return;
 
     // The game's songs: every .adx in its sound folder, by name.
     rex::filesystem::Entry* dir = vfs->ResolvePath("game:\\media\\rom\\sound\\adx");
@@ -977,7 +1012,8 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
         }
     }
 
-    // Which song goes where: an exact name (rank 0) before a friendly one (rank 1); with two files
+    // Which song goes where: an exact name (rank 0) before a friendly one (rank 1), and both, which
+    // are the player's own, before the chosen imported set's (rank 2); with two files
     // of one name, the readable kind listed first in kReadable. Each slot keeps its candidates in
     // that order, and the next is tried when one cannot be used.
     struct Pick {
@@ -1006,6 +1042,12 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
             }
         }
         if (!known) unknown.push_back(song.name);
+    }
+    for (const Song& song : from_set) {
+        for (std::string_view set : kSets) {
+            const std::string slot = std::string(set) + SlotOf(song.key);
+            if (slots.count(slot) != 0) offer(slot, song, 2);
+        }
     }
     for (const std::string& name : unknown) {
         REXLOG_WARN("music: {} is not used: its name is not one of the game's songs (beginner, advanced, expert, "

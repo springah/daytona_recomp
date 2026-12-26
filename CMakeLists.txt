@@ -216,6 +216,7 @@ set(DAYTONA_SOURCES
     # [Display] settings_menu = new: what of the in-game settings menu is this game's own (the ports_menu library, below).
     src/dt_menu.cpp
     src/dt_menu_keys.cpp
+    src/dt_menu_music.cpp
     src/dt_menu_settings.cpp
     src/dt_menu_wheel.cpp
     src/daytona_debug.cpp
@@ -229,6 +230,9 @@ set(DAYTONA_SOURCES
     # --import_music: the music of the player's Dreamcast / Saturn disc image (.chd, .cue, .gdi).
     src/dt_disc.cpp
     src/dt_music_import.cpp
+    # [Audio] course_songs: the imported sets, and the menu's file list to import from.
+    src/dt_music_sets.cpp
+    src/dt_image_list.cpp
     src/dt_shader_dump.cpp
     # Guarded guest-memory reads: a wrong reverse-engineered offset must log,
     # not segfault.
