@@ -37,7 +37,7 @@
 // the whole-song loop has no fade (a song that does not end near silence clicks as it loops),
 // and the downmix keeps only the first two channels of a file with more.
 //
-// With no music folder, an empty one, or custom_music = false, nothing here touches the game.
+// With no song in the music folder, or custom_music = false, nothing here touches the game.
 
 #include "dt_music.h"
 #include "dt_music_internal.h"
@@ -1146,12 +1146,52 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     REXLOG_WARN("music: {} of the game's music files play your songs from {} ({} ms)", replaced, folder, ms);
 }
 
+// The folder for the player's songs, with a note in it on how to use it, so that nobody has to read
+// up on where it goes. Only when there is none: one that is there is the player's, whatever is or
+// is not in it. (A .txt is no song, and is not looked at.)
+void MakeFolder() {
+    std::error_code ec;
+    if (g_music_dir.empty() || fs::exists(g_music_dir, ec) || ec) return;
+#if DT_MUSIC_MP3
+    constexpr std::string_view kKinds = ".wav, .mp3 or .adx";
+#else
+    constexpr std::string_view kKinds = ".wav or .adx";
+#endif
+    std::string text = fmt::format(
+        "YOUR OWN MUSIC\n"
+        "\n"
+        "Put songs in this folder ({}), named after what they replace:\n"
+        "\n"
+        "  beginner, advanced, expert              the three courses\n"
+        "  course_select, name_entry, game_over    those screens\n"
+        "  attract                                 the title's demo\n"
+        "  beginner_goal, beginner_replay          and the same for the other courses\n"
+        "\n"
+        "For example: beginner{}. They play from the next start of the game, which\n"
+        "converts each one once. The game's own files are never changed.\n"
+        "\n"
+        "You own Daytona USA on the Dreamcast or the Saturn? The game can take the music\n"
+        "from an image of your disc: F4 (Start+Back on a pad), Sound, \"Music from another\n"
+        "version\".\n"
+        "\n"
+        "More: https://github.com/springah/daytona_recomp/blob/main/docs/MUSIC.md\n"
+        "\n"
+        "You can delete this file. The folder is made again only when it is gone.\n",
+        kKinds, ".wav");
+#if defined(_WIN32)
+    for (size_t at = 0; (at = text.find('\n', at)) != std::string::npos; at += 2) text.insert(at, 1, '\r');
+#endif
+    // (Nothing to say when it fails: a place that cannot be written to has no songs either.)
+    WriteFileAtomically(g_music_dir / "HOW TO USE THIS FOLDER.txt", std::vector<uint8_t>(text.begin(), text.end()));
+}
+
 }  // namespace
 
 void Apply(rex::filesystem::VirtualFileSystem* vfs) {
     // A song that cannot be read must never stop the game: whatever was put in place before the
     // failure stays (each is a whole, finished file), the rest is the game's own.
     try {
+        MakeFolder();
         ApplyNow(vfs);
     } catch (const std::exception& e) {
         REXLOG_ERROR("music: stopped early ({}); the songs not put in place by then are the game's own", e.what());

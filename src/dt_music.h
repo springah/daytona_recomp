@@ -16,8 +16,8 @@ void SetFolders(const std::filesystem::path& music_dir, const std::filesystem::p
 
 // Before the game starts (OnPostSetup): every song in the music folder that names one of the
 // game's music files is converted if it has to be (once; the result is kept in the cache) and
-// the game's file is pointed at it. Nothing happens with no music folder, an empty one, or
-// custom_music = false.
+// the game's file is pointed at it. With no music folder it is made, with a note in it that says
+// how to use it; an empty one, or custom_music = false, leaves the game as it is.
 void Apply(rex::filesystem::VirtualFileSystem* vfs);
 
 }  // namespace dt_music

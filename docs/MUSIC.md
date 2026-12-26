@@ -10,8 +10,10 @@ plays the game's own music, whatever is in the folder. It is read at start.
 
 ## Your own songs
 
-Make a folder named `music` beside `daytona.ini` (on the Steam Deck / Linux, inside
-`daytona-data`) and put songs in it, named after what they replace.
+Put songs in the folder named `music` beside `daytona.ini` (on the Steam Deck / Linux,
+inside `daytona-data`), named after what they replace. The game makes the folder at its
+first start, with a short note in it. (v1.3.0 does not yet: make it yourself.) A folder
+that is there is never touched.
 
 ### File names
 

@@ -170,8 +170,9 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   it is. enabled = false switches all of it off.
 
 YOUR OWN MUSIC
-  Make a folder named music next to daytona.ini (next to daytona.exe) and put
-  songs in it, named after what they replace: beginner, advanced, expert,
+  Put songs in the folder named music next to daytona.ini (next to
+  daytona.exe; the game makes it at its first start, and never touches one
+  that is there), named after what they replace: beginner, advanced, expert,
   extra (the race songs), course_select, name_entry, game_over, attract,
   online_lobby, and beginner_goal, beginner_replay and the same for the
   other courses. Such a name replaces that song in both the arcade and the

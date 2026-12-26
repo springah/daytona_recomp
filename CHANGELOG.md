@@ -25,6 +25,8 @@ per-platform build and packaging notes.
   A race with an import running came at 2500 ms per 300 pictures, as without. **Not checked:** by hand; with a real pad;
   on a Steam Deck; a network share that stalls. File names in letters the menu's font does not have show as "?", with
   their size and date beside them.
+- **The `music` folder is there from the first start**, with a short note in it: the names a song can have, and where the
+  import is. A folder that is there already is never touched, whatever is or is not in it. Checked by script on Windows.
 
 ## v1.3.0 — 2026-12-26
 
