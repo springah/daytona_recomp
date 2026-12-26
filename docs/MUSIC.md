@@ -40,8 +40,8 @@ A game file's own name (`d1a_bgm04_int.wav`, as in the game's
   is used. Opus, AAC (`.m4a`) and WMA are not read. Of an `.ogg` made of several
   songs joined end to end, only the first is played, and not always to its end.
 - A song is converted to the game's format on the first start after it is added or
-  changed. That takes about a second for a four-minute song, and the result is kept
-  in `cache/music`.
+  changed. That takes a second or two for a four-minute song, and happens once: the
+  result is kept in `cache/music`.
 - Songs are cut at ten minutes and levelled to the game's own loudness.
 - A song at 88.2 kHz or more is brought down to 44.1 or 48 kHz as it is read.
 - A ready-made `.adx` is used as it is if it is the plain kind the game's own songs

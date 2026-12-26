@@ -181,8 +181,8 @@ YOUR OWN MUSIC
   file and wins over the friendly name.
 
   .mp3, .ogg (Vorbis), .flac, .wav and ready-made .adx files are read. The
-  first start after a song is added or changed converts it (about a second
-  for a four-minute song) and keeps the result in cache\music; songs longer
+  first start after a song is added or changed converts it once (a second or
+  two for a four-minute song) and keeps the result in cache\music; songs longer
   than ten minutes are cut there. Songs are levelled to the game's own
   loudness. A race song loops from its start to its end, or over the loop
   stored in the WAV if it has one. A ready-made .adx is used as it is if it
