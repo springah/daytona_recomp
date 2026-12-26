@@ -3248,6 +3248,8 @@ public:
     using rex::ReXApp::ReXApp;
 
     static std::unique_ptr<rex::ui::WindowedApp> Create(rex::ui::WindowedAppContext& ctx) {
+        // (Before this, before wWinMain even: dt_exe_path.cpp ends a start from a path that is too long for the
+        // graphics driver.)
         // First of all, whatever this start is for: an update that an earlier run did not finish.
         FinishUpdate();
         // --prepare runs here, before any window or runtime exists, and never
