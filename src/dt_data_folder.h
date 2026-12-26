@@ -17,8 +17,8 @@ enum class From {
     kArgument,   // --data_root=<folder>
     kVariable,   // RECOMPLAUNCHER_DATA, the same folder as RecompLauncher names it for every game
                  // it starts: with its "Skip Easy Setup" it passes no arguments at all
-    kKept,       // that too, but the player's saves are in the usual place and none in the
-                 // launcher's: everything stays where it was, as if none had been named
+    kKept,       // that too, but the player's saves are in the usual place and none, or older ones, in
+                 // the launcher's: everything stays where it was, as if none had been named
     kOwnWord,    // Linux: the player's variable DAYTONA_DATA
     kBeside,     // Linux: daytona-data beside the AppImage
     kHome,       // Linux: in the home folder, since the one beside the AppImage cannot be written to
@@ -28,10 +28,18 @@ struct Folder {
     std::filesystem::path root;    // empty: none (kDefault, kKept)
     From from = From::kDefault;
     std::filesystem::path named;   // what was named, also when it is not used (kKept)
+    bool newer_kept = false;       // kKept: there are saves in the launcher's folder too, older ones
+    std::filesystem::path unread;  // a place whose saves cannot be read at this start: the folder used
+                                   // last is used again (kKept or kVariable)
+    bool other_ini = false;        // kVariable: a daytona.ini beside the executable, none in this folder yet
 };
 
-// Decided at the first call, from the command line and then the variable.
+// Decided at the first call, from the command line and then the variable. Never throws.
 const Folder& InUse();
+
+// [Storage] user_data_path of the daytona.ini in `dir`, read as the game reads it; empty: none. Never
+// throws. In main.cpp, which has the reader.
+std::filesystem::path SavesFromIni(const std::filesystem::path& dir);
 
 // The program's exit code when it could not write where it has to.
 // recomplauncher.json has words for it (exit_codes).
@@ -57,8 +65,8 @@ std::string WithoutProfile(std::string text);
 // library, the SDK. Once, right after the log is opened (DaytonaApp::OnPostInitLogging).
 void HideProfileInLog();
 
-// Windows, with a folder in use: are there saves in the usual place without one, and none yet in
-// `saves`? Nothing is moved or copied: OldSaves then has a sentence for the player, and
+// Windows, with a folder in use: are there saves in the usual place without one, and none yet, or
+// older ones, in `saves`? Nothing is moved or copied: OldSaves then has a sentence for the player, and
 // OldSavesPlace the place, both with the full paths. Both are empty otherwise.
 void LookForOldSaves(const std::filesystem::path& saves);
 const std::string& OldSaves();
@@ -66,5 +74,9 @@ const std::string& OldSavesPlace();
 
 // kKept: what stays where, and how to go over to the launcher's folder. Empty otherwise.
 std::string KeptInWords();
+// Folder::unread in words, for the Debug page and the log. Empty: everything could be read.
+std::string UnreadInWords();
+// OldSaves or Folder::unread, short, for the picture at the start. Empty: nothing to say.
+std::string StartHint();
 
 }  // namespace dt_data_folder

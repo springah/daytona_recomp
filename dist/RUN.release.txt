@@ -359,15 +359,17 @@ STARTED BY RECOMPLAUNCHER
   The game leaves updates to the launcher then, and says so on the Updates
   page. The game, daytona.ini, the saves, music\, cache\ and logs\ are all in
   the launcher's data folder, recompdata inside the game's folder.
-  With "Skip Easy Setup", if you have saves in Documents\daytona and none in
-  the launcher's folder, everything stays where it was: daytona.ini, music\
-  and logs\ next to daytona.exe, the saves in Documents\daytona. The last line
-  of the Debug page says so. To go over to the launcher's folder, close the
-  game, copy what is in Documents\daytona into recompdata\saves and
-  daytona.ini into recompdata.
+  With "Skip Easy Setup", if you have saves in Documents\daytona and none, or
+  older ones, in the launcher's folder, everything stays where it was:
+  daytona.ini, music\ and logs\ next to daytona.exe, the saves in
+  Documents\daytona. The end of the Debug page says so. To go over to the
+  launcher's folder, close the game, copy what is in Documents\daytona into
+  recompdata\saves and daytona.ini into recompdata.
+  If a folder with saves cannot be read at a start (its drive or share is
+  away), the game uses the folder it used last and says so.
   Set up by the launcher's Easy Setup, the game always uses recompdata. Saves
   you made before stay in Documents\daytona, and the game tells you while
-  recompdata has none; copy them over in the same way.
+  recompdata has none, or older ones; copy them over in the same way.
   The launcher tells the game with two variables, RECOMPLAUNCHER and
   RECOMPLAUNCHER_DATA. If the game believes it was started by the launcher and
   was not, one of them was left set on your PC: remove it.

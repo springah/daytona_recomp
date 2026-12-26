@@ -186,8 +186,9 @@ that keep a game's files with it (RecompLauncher passes its own): `daytona.ini`,
 
 RecompLauncher also sets two variables. The folder in `RECOMPLAUNCHER_DATA`
 counts as `--data_root` when that is not given (its "Skip Easy Setup" passes no
-arguments), except, on Windows, while the usual place holds saves and that
-folder none: then everything stays where it was. A game that is only in `assets`
+arguments), except, on Windows, while the usual place holds the newest saves:
+then everything stays where it was. When saves cannot be read, the folder used
+last is used again. A game that is only in `assets`
 is still played from there. With `RECOMPLAUNCHER=1` this port's own updates are
 off, because the launcher updates the game. The log says at every start which
 folder is in use and why (`data folder: ...`). A folder that cannot be written
@@ -200,7 +201,8 @@ Linux).
 **A path of 260 bytes or more in UTF-8** (`src/dt_exe_path.cpp`, Windows) ends
 the start with a message and exit code 21, before `wWinMain`: a graphics driver
 has taken the whole PC down there. Never try it with a real folder of that
-length; `DT_TEST_EXE_PATH_BYTES=<n>` makes the check believe the path has n bytes.
+length; `DT_TEST_EXE_PATH_BYTES=<n>` makes the check believe the path has n bytes, if
+that is more than it has.
 
 The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
 reference for the native one.

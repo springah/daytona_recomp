@@ -2,6 +2,7 @@
 
 #include "dt_data_folder.h"
 
+#include "dt_music_internal.h"    // PathText
 #include "update/self_update.h"   // BoxesOff
 
 #include <rex/cvar.h>
@@ -55,9 +56,10 @@ constexpr const char* kTitleId = "58410B1D";
 
 constexpr const char* kVariableName = "RECOMPLAUNCHER_DATA";
 
-std::string g_old_saves, g_old_saves_place;
+std::string g_old_saves, g_old_saves_place, g_old_saves_lead;
 
-std::string Shown(fs::path path) { return rex::path_to_utf8(path.make_preferred()); }
+// (PathText never throws, whatever a name holds.)
+std::string Shown(fs::path path) { return dt_music::detail::PathText(path.make_preferred()); }
 
 void WaitAMoment() { std::this_thread::sleep_for(std::chrono::milliseconds(250)); }
 
@@ -128,10 +130,11 @@ std::vector<std::string> ProfileFolders() {
 #ifdef _WIN32
     const std::string home = rex::platform::env::get("USERPROFILE").value_or("");
     add(home);
-    if (!home.empty()) {   // and as the short form (C:\Users\ABCDEF~1), which temporary folders are often named by
+    if (!home.empty()) try {   // and as the short form (C:\Users\ABCDEF~1), which temporary folders are often named by
         std::wstring small(MAX_PATH, L'\0');
         const DWORD n = GetShortPathNameW(rex::to_path(home).c_str(), small.data(), DWORD(small.size()));
         if (n > 0 && n < small.size()) add(rex::path_to_utf8(fs::path(small.substr(0, n))));
+    } catch (const std::exception&) {   // a name that is no text: without that form
     }
 #else
     add(rex::platform::env::get("HOME").value_or(""));
@@ -209,70 +212,157 @@ fs::path LeaveNote(const std::string& text) {
     std::_Exit(kCannotWrite);
 }
 
-// Does the console's save area under `folder` hold a saved game: <player>/<title>/00000001/<anything>?
-bool HoldsSaves(const fs::path& folder) {
-    std::error_code ec;
-    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code inner;
-        if (fs::directory_iterator(it->path() / kTitleId / "00000001", inner) != fs::directory_iterator() && !inner) {
-            return true;
-        }
-    }
-    return false;
-}
-
 #ifdef _WIN32
-std::string Trimmed(std::string_view text) {
-    const auto first = text.find_first_not_of(" \t\r");
-    if (first == std::string_view::npos) return {};
-    return std::string(text.substr(first, text.find_last_not_of(" \t\r") - first + 1));
+// The saved games in a folder, laid out as the console does: <player>/<title>/00000001/<files>.
+struct Saves {
+    // kUnknown: it cannot be told, which is not "none": a drive or a share that is away, a folder that may not be read.
+    enum class State { kNone, kSome, kUnknown } state = State::kNone;
+    fs::file_time_type newest{};
+};
+
+// `standing`: a folder above it that is always there, so that without it nothing can be told.
+Saves Look(const fs::path& folder, const fs::path& standing) {
+    using Type = fs::file_type;
+    using State = Saves::State;
+    std::error_code ec;
+    Saves saves;
+    if (const Type type = fs::status(folder, ec).type(); type != Type::directory) {
+        const bool gone = type != Type::not_found || fs::status(standing, ec).type() != Type::directory ||
+                          fs::symlink_status(folder, ec).type() != Type::not_found;   // (a link that leads nowhere now)
+        saves.state = gone ? State::kUnknown : State::kNone;
+        return saves;
+    }
+    bool doubt = false;
+    fs::directory_iterator player(folder, ec), end;
+    for (; !ec && player != end; player.increment(ec)) {
+        std::error_code inner;
+        const fs::path games = player->path() / kTitleId / "00000001";
+        if (const Type type = fs::status(games, inner).type(); type != Type::directory) {
+            doubt = doubt || type != Type::not_found;
+            continue;
+        }
+        fs::recursive_directory_iterator file(games, inner), last;
+        for (; !inner && file != last; file.increment(inner)) {
+            std::error_code one;
+            if (!file->is_regular_file(one)) continue;
+            const fs::file_time_type when = file->last_write_time(one);
+            if (one) {
+                doubt = true;
+                continue;
+            }
+            saves.newest = saves.state == State::kSome ? std::max(saves.newest, when) : when;
+            saves.state = State::kSome;
+        }
+        doubt = doubt || inner;
+    }
+    if (saves.state == State::kNone && (doubt || ec)) saves.state = State::kUnknown;
+    return saves;
 }
 
-// Where the saves are without a data folder: Documents\daytona, or what the daytona.ini beside the executable says
-// ([Storage] user_data_path).
-fs::path UsualSaves(const fs::path& exe_dir) {
-    std::ifstream ini(exe_dir / kIni);
-    bool storage = false;
-    for (std::string line; std::getline(ini, line);) {
-        line = Trimmed(std::string_view(line).substr(0, line.find_first_of("#;")));
-        if (line.starts_with("[")) storage = line == "[Storage]" || line == "[storage]";
-        const auto equals = line.find('=');
-        if (!storage || equals == std::string::npos || Trimmed(line.substr(0, equals)) != "user_data_path") continue;
-        if (const fs::path named = rex::to_path(Trimmed(line.substr(equals + 1))); !named.empty()) {
-            return named.is_absolute() ? named : exe_dir / named;
+// Is the first one's newest save the newer? Not by the seconds that a copy to another kind of disk may round off.
+bool Newer(const Saves& a, const Saves& b) { return a.newest > b.newest + std::chrono::seconds(3); }
+
+// Where the saves are without a data folder: Documents\daytona, or what the daytona.ini beside the executable says.
+Saves LookAtUsual(fs::path& place) {
+    place = SavesFromIni(rex::filesystem::GetExecutableFolder());
+    if (!place.empty()) return Look(place, place.root_path());
+    const fs::path documents = rex::filesystem::GetUserFolder();
+    place = documents / kAppName;
+    return Look(place, documents);
+}
+
+// Every start writes a log, so the newest one tells which of two folders was used last.
+bool UsedLast(const fs::path& folder, const fs::path& other) {
+    const auto newest = [](const fs::path& where) {
+        fs::file_time_type found = fs::file_time_type::min();
+        std::error_code ec;
+        for (fs::directory_iterator it(where / "logs", ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code one;
+            const fs::file_time_type when = it->last_write_time(one);
+            if (!one && it->path().extension() == ".log") found = std::max(found, when);
         }
+        return found;
+    };
+    return newest(folder) > newest(other);
+}
+
+// Only the launcher's variable names a folder. Until that counted, the game started so kept everything beside itself and
+// the saves in Documents. It goes on like that for who has saves there and none in the launcher's folder, or older ones.
+Folder ByVariable(const fs::path& named) {
+    using State = Saves::State;
+    const fs::path exe_dir = rex::filesystem::GetExecutableFolder();
+    const Folder kept{{}, From::kKept, named};
+    Folder taken{named, From::kVariable, named};
+    std::error_code ec;
+    taken.other_ini = fs::exists(exe_dir / kIni, ec) && !fs::exists(named / kIni, ec);
+    if (!rex::cvar::GetFlagByName("user_data_root").empty()) return taken;
+
+    fs::path usual, theirs = SavesFromIni(named);
+    if (theirs.empty()) theirs = named / "saves";
+    const Saves here = LookAtUsual(usual), there = Look(theirs, theirs.root_path());
+    if (usual == theirs) return taken;
+    if (here.state == State::kNone) return taken;
+    if (here.state == State::kUnknown || there.state == State::kUnknown) {
+        Folder last = UsedLast(named, exe_dir) ? taken : kept;
+        last.unread = here.state == State::kUnknown ? usual : theirs;
+        return last;
     }
-    return rex::filesystem::GetUserFolder() / kAppName;
+    if (there.state == State::kNone) return kept;
+    if (!Newer(here, there)) return taken;
+    Folder newer = kept;
+    newer.newer_kept = true;
+    return newer;
 }
 #endif
+
+Folder Decide() {
+    if (const fs::path given = rex::to_path(rex::cvar::GetFlagByName("data_root")); !given.empty()) {
+        From from = From::kArgument;
+#ifndef _WIN32
+        // dist/AppRun passes --data_root at every start, and says here whose word the folder was.
+        const std::string said = rex::platform::env::get("DAYTONA_DATA_FROM").value_or("");
+        if (said == "launcher") from = From::kVariable;
+        if (said == "variable") from = From::kOwnWord;
+        if (said == "beside") from = From::kBeside;
+        if (said == "home") from = From::kHome;
+#endif
+        return Folder{given, from, given};
+    }
+    const fs::path variable = rex::to_path(rex::platform::env::get(kVariableName).value_or(""));
+    if (variable.empty()) return Folder{};
+#ifdef _WIN32
+    return ByVariable(variable);
+#else
+    return Folder{variable, From::kVariable, variable};
+#endif
+}
+
+void LookForOldSavesNow(const fs::path& saves) {
+#ifdef _WIN32
+    if (InUse().root.empty() || !rex::cvar::GetFlagByName("user_data_root").empty()) return;
+    fs::path usual;
+    const Saves old = LookAtUsual(usual);
+    if (old.state != Saves::State::kSome || usual == saves) return;
+    const Saves used = Look(saves, saves.root_path());
+    if (used.state == Saves::State::kUnknown || (used.state == Saves::State::kSome && !Newer(old, used))) return;
+    g_old_saves_place = Shown(usual);
+    g_old_saves_lead = used.state == Saves::State::kSome ? "There are newer saves in " : "Your earlier saves are still in ";
+    g_old_saves = g_old_saves_lead + g_old_saves_place + ", and this start uses " + Shown(saves) +
+                  ": to go on with them, quit, copy what is in the first folder into the second, and start again.";
+#else
+    (void)saves;   // the AppImage has always kept them in its own folder: there is no earlier place
+#endif
+}
 
 }  // namespace
 
 const Folder& InUse() {
     static const Folder folder = [] {
-        const fs::path variable = rex::to_path(rex::platform::env::get(kVariableName).value_or(""));
-        if (const fs::path given = rex::to_path(rex::cvar::GetFlagByName("data_root")); !given.empty()) {
-            From from = From::kArgument;
-#ifndef _WIN32
-            // dist/AppRun passes --data_root at every start, and says here whose word the folder was.
-            const std::string said = rex::platform::env::get("DAYTONA_DATA_FROM").value_or("");
-            if (said == "launcher") from = From::kVariable;
-            if (said == "variable") from = From::kOwnWord;
-            if (said == "beside") from = From::kBeside;
-            if (said == "home") from = From::kHome;
-#endif
-            return Folder{given, from, given};
+        try {
+            return Decide();
+        } catch (const std::exception&) {   // a name that is no text, no memory: as if no folder had been named
+            return Folder{};
         }
-        if (variable.empty()) return Folder{};
-#ifdef _WIN32
-        // Until this counted, the game started by the launcher without arguments kept everything beside itself and the
-        // saves in Documents. Who has saves there and none here goes on like that.
-        if (rex::cvar::GetFlagByName("user_data_root").empty() && !HoldsSaves(variable / "saves") &&
-            HoldsSaves(UsualSaves(rex::filesystem::GetExecutableFolder()))) {
-            return Folder{{}, From::kKept, variable};
-        }
-#endif
-        return Folder{variable, From::kVariable, variable};
     }();
     return folder;
 }
@@ -280,7 +370,14 @@ const Folder& InUse() {
 void EndIfNotWritable(const fs::path& exe_dir) {
     const Folder& folder = InUse();
     const std::string log_file = rex::cvar::GetFlagByName("log_file");
-    if (!log_file.empty() && !CanAddTo(rex::to_path(log_file))) {
+    const auto can_add = [&log_file] {
+        try {
+            return CanAddTo(rex::to_path(log_file));
+        } catch (const std::exception&) {   // a name that is no text
+            return false;
+        }
+    };
+    if (!log_file.empty() && !can_add()) {
         End(std::string(kGame) + " cannot write its log:\n" + log_file +
             "\n\nThe game did not start.\n\nThat file was named with --log_file: name another "
             "one, or leave it out.");
@@ -375,11 +472,15 @@ std::string LogLine(const fs::path& saves) {
         case From::kDefault: line += std::string("beside ") + kExe + " (the default: none was named)"; break;
         case From::kArgument: line += Shown(folder.root) + " (from --data_root)"; break;
         case From::kVariable:
-            line += Shown(folder.root) + " (from the variable " + kVariableName + ", which RecompLauncher sets)";
+            line += Shown(folder.root) + " (from the variable " + kVariableName + ", which RecompLauncher sets" +
+                    (folder.other_ini ? std::string("; new, so the daytona.ini beside ") + kExe + " is not used" : "") + ")";
             break;
         case From::kKept:
             line += std::string("beside ") + kExe + ", as before (the variable " + kVariableName + " names " +
-                    Shown(folder.named) + ", but the saves are in the usual place and none are there)";
+                    Shown(folder.named) +
+                    (!folder.unread.empty() ? ", but not all saves can be read and this one was used last)"
+                     : folder.newer_kept    ? ", but the newest saves are in the usual place)"
+                                            : ", but the saves are in the usual place and none are there)");
             break;
         case From::kOwnWord: line += Shown(folder.root) + " (from the variable DAYTONA_DATA)"; break;
         case From::kBeside: line += Shown(folder.root) + " (beside the AppImage, the default)"; break;
@@ -393,16 +494,11 @@ std::string LogLine(const fs::path& saves) {
 void LookForOldSaves(const fs::path& saves) {
     g_old_saves.clear();
     g_old_saves_place.clear();
-#ifdef _WIN32
-    if (InUse().root.empty()) return;
-    const fs::path usual = UsualSaves(rex::filesystem::GetExecutableFolder());
-    if (!HoldsSaves(usual) || HoldsSaves(saves)) return;
-    g_old_saves_place = Shown(usual);
-    g_old_saves = "Your earlier saves are still in " + Shown(usual) + ", and this start uses " + Shown(saves) +
-                  ": to go on with them, quit, copy what is in the first folder into the second, and start again.";
-#else
-    (void)saves;   // the AppImage has always kept them in its own folder: there is no earlier place
-#endif
+    try {
+        LookForOldSavesNow(saves);
+    } catch (const std::exception&) {   // nothing to say then
+        g_old_saves.clear();
+    }
 }
 
 const std::string& OldSaves() { return g_old_saves; }
@@ -410,13 +506,37 @@ const std::string& OldSavesPlace() { return g_old_saves_place; }
 
 std::string KeptInWords() {
 #ifdef _WIN32
-    if (InUse().from != From::kKept) return {};
-    const fs::path exe_dir = rex::filesystem::GetExecutableFolder();
-    return "Your saves are in " + Shown(UsualSaves(exe_dir)) + ", so everything stays where it was. The launcher's folder is " +
-           Shown(InUse().named) + ": to use that, quit, copy the saves into saves there and daytona.ini beside it.";
+    const Folder& folder = InUse();
+    if (folder.from != From::kKept || !folder.unread.empty()) return {};
+    fs::path usual;
+    try {
+        LookAtUsual(usual);
+    } catch (const std::exception&) {
+        return {};
+    }
+    return (folder.newer_kept ? "Your newest saves are in " : "Your saves are in ") + Shown(usual) +
+           ", so everything stays where it was. The launcher's folder is " + Shown(folder.named) +
+           (folder.newer_kept ? ", with older ones" : "") +
+           ": to use that, quit, copy the saves into saves there and daytona.ini beside it.";
 #else
     return {};
 #endif
+}
+
+std::string UnreadInWords() {
+    const Folder& folder = InUse();
+    if (folder.unread.empty()) return {};
+    return "The saves in " + Shown(folder.unread) + " cannot be read right now. Is its drive or share there? Until they "
+           "can, the game uses what it used last: " +
+           (folder.root.empty() ? std::string("the folder ") + kExe + " is in." : Shown(folder.root) + ".");
+}
+
+std::string StartHint() {
+    if (!g_old_saves.empty()) return g_old_saves_lead + WithoutProfile(g_old_saves_place);
+    if (const fs::path& unread = InUse().unread; !unread.empty()) {
+        return "The saves in " + WithoutProfile(Shown(unread)) + " cannot be read right now";
+    }
+    return {};
 }
 
 }  // namespace dt_data_folder

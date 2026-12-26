@@ -49,7 +49,8 @@ int Check() {
   path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));
   std::size_t bytes = Utf8Bytes(path);
   if (const char* test = std::getenv("DT_TEST_EXE_PATH_BYTES"); test != nullptr && *test != '\0') {
-    bytes = std::strtoull(test, nullptr, 10);
+    const std::size_t believed = std::strtoull(test, nullptr, 10);
+    if (believed > bytes) bytes = believed;   // it can make the check stricter, never switch it off
   }
   if (!TooLong(bytes)) return 0;
   const std::string text =

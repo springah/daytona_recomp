@@ -614,8 +614,9 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, bool co
                                                                                 : std::string()));
         if (s.known && s.known->place && id.place) placed_bytes[s.known->place] = std::move(bytes);
     }
-    say(fmt::format("Library: {} new, {} already there, {} not imported -> {}", r.imported, r.unchanged, r.failed,
-                    rex::path_to_utf8(out_dir)));
+    // (Not the full path: this goes into import.txt, and that may be the player's account name.)
+    say(fmt::format("Library: {} new, {} already there, {} not imported -> music/imported/{}", r.imported, r.unchanged,
+                    r.failed, id.source));
 
     // Which of them are the courses' songs, for the settings menu (dt_music_sets.h); also for a disc
     // that is not known, where the player can fill it in. Not after an import with gaps.

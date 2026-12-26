@@ -183,6 +183,9 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         if (std::string kept = dt_data_folder::KeptInWords(); !kept.empty()) {
             say("Data folder", "Where it was before", std::move(kept), pmenu::Tone::Normal);
         }
+        if (std::string unread = dt_data_folder::UnreadInWords(); !unread.empty()) {
+            say("Saves", "Not all can be read right now", std::move(unread), pmenu::Tone::Marker);
+        }
         if (const std::string& old = dt_data_folder::OldSaves(); !old.empty()) {
             say("Old saves", dt_data_folder::OldSavesPlace(), old, pmenu::Tone::Marker);
         }

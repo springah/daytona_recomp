@@ -3240,6 +3240,24 @@ void ShowOrLogMessageBox(SimpleMessageBoxType type, std::string_view message) {
 }
 }  // namespace rex
 
+// The other daytona.ini's saves (dt_data_folder.h), by the same reader as the one in use. What there is to say about
+// that file's lines is not for this start.
+std::filesystem::path dt_data_folder::SavesFromIni(const std::filesystem::path& dir) {
+    const size_t notes = g_ini_notes.size(), warnings = g_ini_warnings.size();
+    std::filesystem::path saves;
+    try {
+        const auto values = ReadIni(dir / "daytona.ini");
+        if (const auto it = values.find("storage.user_data_path"); it != values.end()) {
+            saves = ResolveIniPath(dir, "user_data_path", it->second);
+        }
+    } catch (const std::exception&) {   // as a line that is not there
+        saves.clear();
+    }
+    g_ini_notes.resize(std::min(notes, g_ini_notes.size()));
+    g_ini_warnings.resize(std::min(warnings, g_ini_warnings.size()));
+    return saves;
+}
+
 // What DaytonaApp::FinishUpdate had to say before there was a log file.
 std::vector<std::string> g_update_notes;
 
@@ -3468,7 +3486,10 @@ protected:
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
         const std::string auto_source = REXCVAR_GET(daytona_setup_source);
         REXLOG_WARN("{}", dt_data_folder::LogLine(defaults.user_data_root));
-        if (!dt_data_folder::OldSaves().empty()) REXLOG_WARN("data folder: {}", dt_data_folder::OldSaves());
+        for (const std::string& said :
+             {dt_data_folder::OldSaves(), dt_data_folder::KeptInWords(), dt_data_folder::UnreadInWords()}) {
+            if (!said.empty()) REXLOG_WARN("data folder: {}", said);
+        }
         const bool by_launcher = launcher::UpdatesByLauncher();
         const bool update_asked = REXCVAR_GET(update) && !by_launcher;
         if (by_launcher) REXLOG_WARN("update: off. {}", launcher::kUpdatesByLauncher);
@@ -4605,10 +4626,9 @@ protected:
                       " not understood (the log says which)";
         }
         // So are saves this start does not use.
-        if (const std::string& old = dt_data_folder::OldSaves(); !old.empty()) {
-            trouble += (trouble.empty() ? "" : "\n") + ("Your earlier saves are still in " +
-                       dt_data_folder::WithoutProfile(dt_data_folder::OldSavesPlace())) +
-                       (settings_menu_ ? "\n(what to do: Settings, Debug, Old saves)" : "\n(the log says what to do)");
+        if (const std::string saves = dt_data_folder::StartHint(); !saves.empty()) {
+            trouble += (trouble.empty() ? "" : "\n") + saves +
+                       (settings_menu_ ? "\n(what to do: Settings, Debug, at the end)" : "\n(the log says what to do)");
         }
         if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
             if (!trouble.empty()) DtStartupHint::Show(overlay_imgui_.get(), std::move(trouble));

@@ -46,21 +46,28 @@ per-platform build and packaging notes.
   does nothing. How it is recognised: the variable `RECOMPLAUNCHER=1`, which the launcher sets.
 - **"Skip Easy Setup" on Windows uses the launcher's data folder.** Who that changes something for:
   - Set up by the launcher's Easy Setup, or started without the launcher: nobody. Nothing changes.
-  - "Skip Easy Setup" with saves in `Documents\daytona` and none in the launcher's folder (everybody who has played that
-    way): nothing changes. Settings, music and logs stay beside `daytona.exe`, the saves in `Documents\daytona`. A line on
-    the Debug page says so, and how to go over.
+  - "Skip Easy Setup" with saves in `Documents\daytona` and none in the launcher's folder: nothing changes. Settings, music
+    and logs stay beside `daytona.exe`, the saves in `Documents\daytona`. A line on the Debug page says so, and how to go
+    over.
+  - "Skip Easy Setup" with saves in both, as after an Easy Setup earlier on: the place with the newest save is used, with
+    the settings and songs that are there. Who has gone on playing with "Skip Easy Setup" has it in `Documents\daytona`,
+    so nothing changes for him either, and the Debug page says so.
+  - Where the saves cannot be read at a start (a drive or a share that is away), the game uses the folder it used last, and
+    says so. It does not take that for "no saves".
   - "Skip Easy Setup" with no saves in `Documents\daytona`: `daytona.ini`, `music`, `cache`, `logs` and the saves are now
     in the launcher's folder, which it backs up and removes with the game. Settings changed or songs added beside
     `daytona.exe` before the first save are not looked at there: copy them over. A game in `assets` still plays.
   - On the Steam Deck / Linux this was so already (v1.2.4).
   - Set up by Easy Setup after playing without it: the start line, the log, the Debug page and the set-up window name the
-    folder with the earlier saves while the launcher's has none. The game moves and copies nothing, anywhere.
+    folder with the earlier saves while the launcher's has none, or only older ones. The game moves and copies nothing,
+    anywhere.
 - **A folder that cannot be written to is said in words.** Until now the game ended without any: it could not open its
   log. It names the folder, says where it came from and what to do, and ends with exit code 20. On Linux, where a message
   box may not show, the text goes to `deck-report.txt`, the file the AppImage leaves its notes in.
 - **No account name in the log.** Every line of it has the player's profile folder as `%USERPROFILE%` (`~` on Linux),
   whoever writes it. Until now a game folder on the Desktop or in Downloads put the name into the log at every save of the
-  settings, among other lines.
+  settings, among other lines. `import.txt` beside imported songs names no full path any more; one that is there is only
+  written again by an import of that disc.
 - **On Windows the game does not start from a path of 260 bytes or more** (in UTF-8; a Japanese letter is three): a
   graphics driver has taken a whole PC down there. A message says so and what to do; exit code 21.
 - The log says at every start which data folder is in use and why. `--prepare` prints `wrong-input game <reason>`, by

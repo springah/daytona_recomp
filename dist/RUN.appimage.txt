@@ -238,6 +238,7 @@ IF IT DOES NOT START
   If the game cannot write to its folder it ends at once, with the reason at
   the end of daytona-data/deck-report.txt, or, where that cannot be written
   either, of ~/.local/share/daytona_recomp/deck-report.txt.
+  Known: in Gaming Mode you only see that the game ends. The text is there.
   Started by RecompLauncher, the game leaves updates to the launcher and says
   so on the Updates page of the settings.
 
