@@ -818,7 +818,22 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
                     REXCVAR_GET(course_songs), why_auto);
     }
     std::vector<Song> from_set;
-    if (choice != kAuto) {
+    if (choice == kAuto) {
+        // A song of the player's own goes before a copy an import put beside it, whatever the two
+        // files are called; the copy is there for what his cannot be used for.
+        for (size_t i = 0; i < kCourses; ++i) {
+            const Library::InFolder& there = library.folder[i];
+            if (there.own.empty()) continue;
+            for (const fs::path& copy : there.copies) {
+                const auto song = std::find_if(songs.begin(), songs.end(), [&](const Song& s) { return s.path == copy; });
+                if (song == songs.end()) continue;
+                REXLOG_WARN("music: {} is a copy of the imported song (from {}); your own {} goes before it", song->name,
+                            there.copy_of, there.own);
+                from_set.push_back(std::move(*song));
+                songs.erase(song);
+            }
+        }
+    } else {
         // A copy an import once put in the music folder gives way (and stays where it is).
         for (size_t i = 0; i < kCourses; ++i) {
             const std::vector<fs::path>& copies = library.folder[i].copies;
@@ -873,7 +888,7 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     }
 
     // Which song goes where: an exact name (rank 0) before a friendly one (rank 1), and both, which
-    // are the player's own, before the chosen imported set's (rank 2); with two files
+    // are the player's own, before an imported set's (rank 2); with two files
     // of one name, the readable kind listed first in kReadable. Each slot keeps its candidates in
     // that order, and the next is tried when one cannot be used.
     struct Pick {

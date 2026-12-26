@@ -71,7 +71,7 @@ constexpr size_t kMostForADecoder = 32u << 20;       // memory of its own; a rea
 // The most that is read of a file; what lies beyond is not looked at.
 constexpr size_t kLargestMp3 = 64u << 20;            // ten minutes at MP3's highest rate is under 25 MB
 constexpr size_t kLargestOgg = 128u << 20;           // ten minutes of Vorbis at its highest is under 40 MB
-constexpr uint64_t kMostOfAFlac = 1536ull << 20;     // ten minutes in stereo at 192 kHz, 24 bits, are under 700 MB
+constexpr uint64_t kMostOfAFlac = 768ull << 20;      // ten minutes in stereo at 192 kHz, 24 bits, are under 700 MB
 constexpr uint64_t kLongestRubbish = 24ull << 20;    // a picture in the file is stepped over; a frame is under 2.1 MB
 
 // The dr_ libraries' own memory, counted.

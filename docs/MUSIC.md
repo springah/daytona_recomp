@@ -43,6 +43,7 @@ A game file's own name (`d1a_bgm04_int.wav`, as in the game's
   changed. That takes about a second for a four-minute song, and the result is kept
   in `cache/music`.
 - Songs are cut at ten minutes and levelled to the game's own loudness.
+- A song at 88.2 kHz or more is brought down to 44.1 or 48 kHz as it is read.
 - A ready-made `.adx` is used as it is if it is the plain kind the game's own songs
   are, with the same number of channels.
 - The log lists what replaced what, and why a file was not used.
