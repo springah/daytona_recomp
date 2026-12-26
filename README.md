@@ -1,6 +1,6 @@
 # Daytona USA ReXGlue Recompilation
 
-![Daytona USA's title screen in a 21:9 window](docs/title-21x9.jpg)
+![A race on the beginner course in a 21:9 window](docs/race-21x9.jpg)
 
 **Daytona USA** (Xbox 360 / XBLA, 2011) recompiled to run natively on Windows
 and Steam Deck / Linux, built on the
