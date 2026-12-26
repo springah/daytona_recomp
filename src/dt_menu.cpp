@@ -6,6 +6,7 @@
 #include "dt_menu_music.h"
 #include "dt_menu_wheel.h"
 #include "dt_plume.h"
+#include "launcher/launcher_dialog.h"   // UpdatesByLauncher
 
 #include <ports_menu_rexglue/achievements_page.h>
 #include <ports_menu_rexglue/input_reader.h>
@@ -132,7 +133,24 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
     });
     const std::string& achievements = host.overlay.achievements_entry;
     menu.add_page(achievements, shared::MakeAchievementsPage(achievements, host.achievements));
-    menu.add_page("Updates", shared::MakeUpdatesPage(menu, "Updates", UpdatesOf(host, owner)));
+    if (daytona::launcher::UpdatesByLauncher()) {
+        menu.add_category("Updates", [version = host.overlay.version] {
+            std::vector<Row> rows;
+            rows.push_back(Row::text("This version", [version] { return "v" + version; }));
+            rows.push_back(Row::text("Updates", [] { return std::string("Off: RecompLauncher does them"); }));
+            rows.push_back(Row::text("Seen by", [] { return std::string("the variable RECOMPLAUNCHER=1"); }));
+            rows.push_back(Row::text("Is that wrong?", [] { return std::string("Remove that variable, start again"); }));
+            rows.push_back(Row::text("All versions", [] { return std::string("github.com/springah/daytona_recomp"); }));
+            for (Row& row : rows) {
+                row.takes_cursor = true;
+                row.help = "Not started by RecompLauncher? Then the variable RECOMPLAUNCHER was left set on this PC. "
+                           "Remove it and start the game again: this page then checks for updates itself.";
+            }
+            return rows;
+        });
+    } else {
+        menu.add_page("Updates", shared::MakeUpdatesPage(menu, "Updates", UpdatesOf(host, owner)));
+    }
     menu.add_category("Debug", [owner, logs_dir = host.logs_dir, log_name = host.log_name] {
         std::vector<Row> rows = SettingRows({"texture_filtering", "console_colours", "menu_text_size", "key_hints",
                                              "log_level", "wheel_log", "stick_log"});

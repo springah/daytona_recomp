@@ -33,6 +33,12 @@ struct ImFont;
 
 namespace daytona::launcher {
 
+// RECOMPLAUNCHER=1 (RecompLauncher sets it for every game it starts): the launcher installs and updates the game, so
+// this program does not. Both settings screens and the set-up window say so instead, and --update does nothing.
+bool UpdatesByLauncher();
+inline constexpr const char* kUpdatesByLauncher =
+    "RecompLauncher started the game and updates it (the variable RECOMPLAUNCHER is set).";
+
 // Starts this program once more with this run's command line plus --update, so that its set-up window opens on the
 // Updates page (the in-game "Check for updates" hands the install over to it: the install replaces the exe, which
 // cannot happen in the running game). The caller quits right after a true. Windows only: false elsewhere, and when
@@ -69,6 +75,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     std::filesystem::path auto_source;  // --daytona_setup_source: install from this at once, then play
     bool auto_no_copy = false;          // --daytona_setup_no_copy: the scripted route plays from where it is
     recomp::update::Config update;      // which repository and bundle the Updates page asks about
+    std::string no_updates;             // not empty: said instead of the "Check for updates" button
     bool open_update = false;           // --update: open on the Updates page and check at once
     ImFont* (*pick_font)(float display_height) = nullptr;  // the overlay font for a window this tall; may be null
     std::function<void(const std::filesystem::path& game_root)>

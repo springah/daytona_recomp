@@ -3141,9 +3141,15 @@ protected:
                 ImGui::SetTooltip("%s\n%s", kHelp[0], kHelp[1]);
             }
             ImGui::Spacing();
-            if (ImGui::Button("Check for updates", button_size)) StartUpdateCheck();
-            if (focus && focus_target_ == FocusTarget::kCheckButton) FocusLastItem();
-            DrawUpdateStatus(button_size, focus && focus_target_ == FocusTarget::kUpdateAction);
+            if (daytona::launcher::UpdatesByLauncher()) {
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
+                ImGui::TextDisabled("%s", daytona::launcher::kUpdatesByLauncher);
+                ImGui::PopTextWrapPos();
+            } else {
+                if (ImGui::Button("Check for updates", button_size)) StartUpdateCheck();
+                if (focus && focus_target_ == FocusTarget::kCheckButton) FocusLastItem();
+                DrawUpdateStatus(button_size, focus && focus_target_ == FocusTarget::kUpdateAction);
+            }
         } else if (confirm_ == Confirm::kQuit) {
             ImGui::TextUnformatted("Quit Daytona USA?");
             if (ImGui::Button("Quit")) quit_();
@@ -3445,7 +3451,9 @@ protected:
         const std::filesystem::path data_root = rex::to_path(REXCVAR_GET(data_root));
         const std::filesystem::path base_dir = data_root.empty() ? exe_dir : data_root;
         const std::string auto_source = REXCVAR_GET(daytona_setup_source);
-        const bool update_asked = REXCVAR_GET(update);
+        const bool by_launcher = launcher::UpdatesByLauncher();
+        const bool update_asked = REXCVAR_GET(update) && !by_launcher;
+        if (by_launcher) REXLOG_WARN("update: off. {}", launcher::kUpdatesByLauncher);
         const bool asked = REXCVAR_GET(daytona_setup) || update_asked;
         const bool game_missing = !g_missing_game_path.empty();
         const bool have_game = !game_missing && launcher::GameInPlace(defaults.game_data_root);
@@ -3504,6 +3512,7 @@ protected:
         env.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
         env.update = UpdaterConfig();
         env.open_update = update_asked;
+        if (by_launcher) env.no_updates = launcher::kUpdatesByLauncher;
         env.pick_font = &PickOverlayFont;
         env.reason = !auto_source.empty() || asked ? launcher::LauncherDialog::Reason::kAsked
                      : game_missing                ? launcher::LauncherDialog::Reason::kGameMissing
