@@ -148,7 +148,7 @@ std::vector<Spec> SoundSpecs() {
                                 "true", When::NextStart),
                          "custom_music"));
     {
-        // No row of its own: the page "Music from another version" sets it (dt_menu_music.cpp). Its values are auto, game
+        // No row of its own: the page "Music" sets it (dt_menu_music.cpp). Its values are auto, game
         // and the names of the imported sets, so there is no list of them here.
         Setting s = Pick(Base("course_songs", "Course songs", "", "Audio", "course_songs"), {}, "auto", When::NextStart);
         s.keep_unlisted = true;

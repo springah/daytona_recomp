@@ -85,6 +85,9 @@ std::string NameKey(std::string_view stem);
 std::string SlotOf(const std::string& key);
 // How good a song's kind of file is (".adx" first), or -1 for one that is not read.
 int ReadableRank(std::string_view ext);
+// Whether the game could play this song (`ext` as ReadableRank takes it), by reading it as the start does (dt_music.cpp):
+// false with the reason in `why`. `cut`: it is longer than kMaxSeconds. Takes a second or two and much memory; may throw.
+bool CheckSong(const std::filesystem::path& path, std::string_view ext, bool& cut, std::string& why);
 // A path as text for a line or a comparison. Never throws: what is not valid text in it, which a
 // file name can hold on every system, comes out as '?'. Not for opening the file again.
 std::string PathText(const std::filesystem::path& path);

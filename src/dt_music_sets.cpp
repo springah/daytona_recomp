@@ -28,6 +28,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <tuple>
 
 namespace dt_music {
 
@@ -183,7 +184,22 @@ ImportedSet ReadSet(const fs::path& dir, const std::string& id) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code one;
-        if (it->is_regular_file(one) && LowerAscii(PathText(it->path().extension())) == ".adx") ++set.songs;
+        if (!it->is_regular_file(one) || LowerAscii(PathText(it->path().extension())) != ".adx") continue;
+        ++set.songs;
+        if (set.list.size() < 2000) set.list.push_back({PathText(it->path().filename()), {}});
+    }
+    std::sort(set.list.begin(), set.list.end(),
+              [](const ImportedSet::Song& a, const ImportedSet::Song& b) { return a.file < b.file; });
+    // "ADXB_012.adx   213.4 s  song of a course the XBLA game does not have [level +2.1 dB]" (dt_music_import.cpp)
+    for (const std::string& line : SmallTextLines(dir / "import.txt")) {
+        const size_t space = line.find(' '), at = line.find(" s  ");
+        if (space == std::string::npos || at == std::string::npos || at < space) continue;
+        const std::string file = line.substr(0, space);
+        const auto song = std::find_if(set.list.begin(), set.list.end(), [&](const ImportedSet::Song& s) { return s.file == file; });
+        if (song == set.list.end()) continue;
+        song->about = Trimmed(std::string_view(line).substr(at + 4));
+        if (const size_t level = song->about.find(" [level "); level != std::string::npos) song->about.resize(level);
+        if (song->about == "(not known)") song->about.clear();
     }
     const std::vector<std::string> note = SmallTextLines(dir / kNote);
     if (!note.empty()) {
@@ -237,8 +253,9 @@ Library ReadLibrary(const fs::path& music_dir) {
               [](const ImportedSet& a, const ImportedSet& b) { return a.title != b.title ? a.title < b.title : a.id < b.id; });
 
     ec.clear();
-    std::array<std::string, kCourses> slot;
-    for (size_t i = 0; i < kCourses; ++i) slot[i] = SlotOf(kCourseList[i].place);
+    const std::vector<ChosenSong> chosen = ReadChosen(music_dir);
+    std::array<std::string, kSlotCount> slot;
+    for (size_t i = 0; i < kSlotCount; ++i) slot[i] = SlotOf(kSlots[i].name);
     for (fs::directory_iterator it(music_dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code one;
         if (!it->is_regular_file(one)) continue;
@@ -247,21 +264,42 @@ Library ReadLibrary(const fs::path& music_dir) {
         if (ReadableRank(ext) < 0) continue;
         const std::string key = NameKey(PathText(path.stem()));
         const std::string its_slot = SlotOf(key);
-        for (size_t i = 0; i < kCourses; ++i) {
+        for (size_t i = 0; i < kSlotCount; ++i) {
             if (its_slot != slot[i]) continue;
-            Library::InFolder& there = library.folder[i];
-            if (key == kCourseList[i].place && ext == ".adx") {
+            OwnFile file;
+            file.path = path;
+            file.file = file.shown = PathText(path.filename());
+            for (const ChosenSong& c : chosen) {
+                if (LowerAscii(c.file) == LowerAscii(file.file) && c.size == it->file_size(one) && !one) {
+                    file.shown = c.shown;
+                    file.chosen = true;
+                }
+            }
+            if (i < kCourses && key == kCourseList[i].place && ext == ".adx" && !file.chosen) {
+                Library::InFolder& there = library.folder[i];
                 const auto set = std::find_if(library.sets.begin(), library.sets.end(), [&](const ImportedSet& s) {
                     return !s.course[i].empty() && SameBytes(path, imported / s.id / rex::to_path(s.course[i]));
                 });
                 if (set != library.sets.end()) {
                     there.copy_of = set->id;
                     there.copies.push_back(path);
-                    continue;
+                    file.copy = true;
                 }
             }
-            const std::string name = PathText(path.filename());
-            if (there.own.empty() || name < there.own) there.own = name;
+            library.slot[i].push_back(std::move(file));
+        }
+    }
+    // As the start goes about it (dt_music.cpp): a game file's own name first, then by kind; the copies last.
+    for (size_t i = 0; i < kSlotCount; ++i) {
+        const auto order = [&](const OwnFile& f) {
+            const bool friendly = NameKey(PathText(f.path.stem())).find(slot[i]) == std::string::npos;
+            return std::make_tuple(f.copy, friendly, ReadableRank(LowerAscii(PathText(f.path.extension()))), std::string_view(f.file));
+        };
+        std::vector<OwnFile>& files = library.slot[i];
+        std::sort(files.begin(), files.end(), [&](const OwnFile& a, const OwnFile& b) { return order(a) < order(b); });
+        if (i < kCourses && !files.empty() && !files.front().copy) {
+            library.folder[i].own = files.front().file;
+            library.folder[i].own_shown = files.front().shown;
         }
     }
     return library;
@@ -280,12 +318,12 @@ std::string UsableChoice(const Library& library, const std::string& choice, std:
     return std::string(kAuto);
 }
 
-CourseSong SongOfCourse(const Library& library, const std::string& choice, size_t i) {
+CourseSong SongOfCourse(const Library& library, const std::string& choice, size_t i, bool without_own) {
     CourseSong song;
     const Library::InFolder& there = library.folder[i];
-    if (!there.own.empty()) {
+    if (!there.own.empty() && !without_own) {
         song.from = CourseSong::From::kOwn;
-        song.text = "Your own " + there.own;
+        song.text = there.own_shown;
         return song;
     }
     const std::string id = choice == kAuto ? there.copy_of : choice == kGame ? std::string() : choice;
@@ -317,7 +355,7 @@ void WriteCourseNote(const fs::path& set_dir, const std::array<std::string, kCou
     if (fs::exists(set_dir / kNote, ec) || ec) return;
     std::string text =
         "# The songs of this set that the three courses play when it is chosen in the settings menu\n"
-        "# (Sound, Music from another version). Each is a file in this folder. Take the # away and\n"
+        "# (Sound, Music). Each is a file in this folder. Take the # away and\n"
         "# put a name in to choose one yourself; importing the disc again leaves this file as it is.\n";
     for (size_t i = 0; i < kCourses; ++i) {
         text += course[i].empty() ? fmt::format("# {} = \n", kCourseList[i].place)

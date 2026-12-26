@@ -683,6 +683,42 @@ bool CacheFileGood(const fs::path& path, uint32_t channels) {
     return false;
 }
 
+bool Decode(const fs::path& path, std::string_view ext, Pcm& pcm, std::string& why) {
+    bool decoded = false;
+    if (ext == ".wav") decoded = DecodeWav(path, pcm, why);
+    if (ext == ".flac") decoded = DecodeFlac(path, pcm, why);
+    if (ext == ".ogg") decoded = DecodeOgg(path, pcm, why);
+    if (ext == ".mp3") decoded = DecodeMp3(path, pcm, why);
+    if (!decoded) return false;
+    if (pcm.rate == 0 || pcm.frames() < size_t(kMinSeconds * pcm.rate)) {
+        why = fmt::format("shorter than {:.0f} second", kMinSeconds);
+        return false;
+    }
+    return true;
+}
+
+bool CheckSong(const fs::path& path, std::string_view ext, bool& cut, std::string& why) {
+    cut = false;
+    if (ReadableRank(ext) < 0) {
+        why = "this kind of file is not read";
+        return false;
+    }
+    if (ext == ".adx") {
+        std::error_code ec;
+        std::vector<uint8_t> head;
+        const uint64_t size = fs::file_size(path, ec);
+        if (ec || !ReadFile(path, head, 0x1000)) {
+            why = "it could not be read";
+            return false;
+        }
+        return PlayableAdx(ParseAdx(head), size, 2, why);   // (all of the game's songs have two channels)
+    }
+    Pcm pcm;
+    if (!Decode(path, ext, pcm, why)) return false;
+    cut = pcm.cut;
+    return true;
+}
+
 // The file the game is to read for `song` in a slot shaped like `orig`, made if need be. False,
 // with the reason in `why`, when this song cannot be used.
 bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& how, std::string& why) {
@@ -743,16 +779,7 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
         return true;
     }
     Pcm pcm;
-    bool decoded = false;
-    if (song.ext == ".wav") decoded = DecodeWav(song.path, pcm, why);
-    if (song.ext == ".flac") decoded = DecodeFlac(song.path, pcm, why);
-    if (song.ext == ".ogg") decoded = DecodeOgg(song.path, pcm, why);
-    if (song.ext == ".mp3") decoded = DecodeMp3(song.path, pcm, why);
-    if (!decoded) return false;
-    if (pcm.rate == 0 || pcm.frames() < size_t(kMinSeconds * pcm.rate)) {
-        why = fmt::format("shorter than {:.0f} second", kMinSeconds);
-        return false;
-    }
+    if (!Decode(song.path, song.ext, pcm, why)) return false;
     uint32_t loop_start = 0, loop_end = 0;
     double gain_db = 0.0;
     bool own_loop = false;
@@ -1041,8 +1068,8 @@ void MakeFolder() {
         "converts each one once. The game's own files are never changed.\n"
         "\n"
         "You own Daytona USA on the Dreamcast or the Saturn? The game can take the music\n"
-        "from an image of your disc: F4 (Start+Back on a pad), Sound, \"Music from another\n"
-        "version\".\n"
+        "from an image of your disc: F4 (Start+Back on a pad), Sound, \"Music\". Songs of your\n"
+        "own can be chosen there too.\n"
         "\n"
         "More: https://github.com/springah/daytona_recomp/blob/main/docs/MUSIC.md\n"
         "\n"

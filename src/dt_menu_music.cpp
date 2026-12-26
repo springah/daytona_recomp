@@ -1,8 +1,11 @@
-// Daytona USA -- the settings menu's page "Music from another version" (dt_menu_music.h).
+// Daytona USA -- the settings menu's page "Music" (dt_menu_music.h).
+//
+// A song of the player's own is copied into the music folder under the name of its place, by dt_own_songs.cpp's thread:
+// the folder is what counts, whoever put a file there. Before a file of the player's goes, the page asks.
 //
 // The import is dt_music_import.cpp's, on its own thread; which songs then play is the setting
 // [Audio] course_songs (dt_music_sets.h), so the menu's Undo, its save and its "takes effect at the
-// next start" work as for every other row, and no file of the player's is touched. Whatever reads a
+// next start" work as for every other row, and no file is touched for it. Whatever reads a
 // disk is done on a thread too: this page is drawn with the game's pictures.
 
 #include "dt_menu_music.h"
@@ -11,6 +14,7 @@
 #include "dt_music_import.h"
 #include "dt_music_internal.h"
 #include "dt_music_sets.h"
+#include "dt_own_songs.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -22,8 +26,10 @@
 #include "imgui_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -40,10 +46,12 @@ namespace fs = std::filesystem;
 using pmenu::Row;
 using pmenu::Tone;
 
-constexpr const char* kPageTitle = "Music from another version";
-constexpr const char* kFilesTitle = "Choose a disc image";
+constexpr const char* kPageTitle = "Music";
+constexpr const char* kMoreTitle = "More songs";
 constexpr const char* kSetting = "course_songs";
 constexpr const char* kLastFolder = "last_import_folder.txt";   // in the cache folder
+constexpr const char* kLastSongFolder = "last_song_folder.txt";
+constexpr const char* kNextStart = "* From the next start of the game. ";
 
 // What the page knows, for as long as the program runs: an import goes on with the menu closed.
 struct State {
@@ -53,6 +61,12 @@ struct State {
     bool have_report = false;
     dt_music::ImportReport report;  // the last one's
     uint64_t wait_for = 0;          // the library read that shows what it brought
+
+    dt_music::SongJob song;         // a song on its way into the music folder
+    bool song_started = false;      // ... whose end the player has not been told
+    uint64_t song_wait_for = 0;
+    std::string song_before;        // what played there
+    std::array<bool, dt_music::kSlotCount> changed{};   // since the game started: what it plays now is another
 
     // The library, read on a thread.
     std::mutex mutex;
@@ -97,8 +111,8 @@ std::shared_ptr<const dt_music::Library> TheLibrary(uint64_t* serial = nullptr) 
     return s.library;
 }
 
-void RememberFolder(const fs::path& folder) {
-    const auto work = [file = dt_music::CacheFolder() / kLastFolder, folder] {
+void RememberFolder(const char* name, const fs::path& folder) {
+    const auto work = [file = dt_music::CacheFolder() / name, folder] {
         try {
             const std::string text = rex::path_to_utf8(folder);
             dt_music::detail::WriteFileAtomically(file, std::vector<uint8_t>(text.begin(), text.end()));
@@ -111,10 +125,10 @@ void RememberFolder(const fs::path& folder) {
     }
 }
 
-fs::path RememberedFolder() {
+fs::path RememberedFolder(const char* name) {
     std::vector<uint8_t> text;
     std::error_code ec;
-    const fs::path file = dt_music::CacheFolder() / kLastFolder;
+    const fs::path file = dt_music::CacheFolder() / name;
     if (!fs::is_regular_file(file, ec) || !dt_music::detail::ReadFile(file, text, 64 * 1024)) return {};
     try {
         return rex::to_path(std::string(text.begin(), text.end()));
@@ -138,7 +152,7 @@ bool StartImport(const fs::path& image) {
     s.started = true;
     s.wait_for = 0;
     REXLOG_WARN("music: importing from {}", s.image);
-    RememberFolder(image.parent_path());
+    RememberFolder(kLastFolder, image.parent_path());
     return true;
 }
 
@@ -172,7 +186,7 @@ void TextIn(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 colour, const std::string&
 std::string Shown(const dt_music::FolderEntry& e) {
     const std::string& name = e.name;
     size_t end = name.size();
-    if (e.kind == dt_music::FolderEntry::Kind::kImage) end = std::min(end, name.rfind('.'));
+    if (e.kind == dt_music::FolderEntry::Kind::kFile) end = std::min(end, name.rfind('.'));
     ImFont* const font = ImGui::GetFont();
     int missing = 0;
     for (size_t at = 0; at < end;) {
@@ -208,11 +222,20 @@ std::string EndOfPath(const std::string& s, float width) {
     return cut(low);
 }
 
+struct FilesFor {
+    std::string title;
+    std::vector<std::string> kinds;
+    const char* none;        // the line for a folder that has no such file
+    const char* what;        // before the name of the file that has the cursor
+    const char* last;        // the note of the folder used last
+    std::function<void(pmenu::Menu&, const fs::path&)> choose;   // after the list has closed
+};
+
 class FilesPage final : public pmenu::Page {
 public:
-    FilesPage() { reader_.OpenFirst({RememberedFolder()}); }
+    explicit FilesPage(FilesFor list) : for_(std::move(list)), reader_(for_.kinds) { reader_.OpenFirst({RememberedFolder(for_.last)}); }
 
-    std::string title() const override { return kFilesTitle; }
+    std::string title() const override { return for_.title; }
 
     bool nav(pmenu::Menu& menu, pmenu::Nav n) override {
         const size_t count = listing_ ? listing_->entries.size() : 0;   // the list as it was last drawn
@@ -278,11 +301,11 @@ public:
                                     2.0f * s);
                     }
                 }
-                const bool image = e.kind == dt_music::FolderEntry::Kind::kImage;
+                const bool file = e.kind == dt_music::FolderEntry::Kind::kFile;
                 const ImU32 soft = Colour(ImVec4(0.72f, 0.72f, 0.72f, 1.0f));
                 const float about = e.about.empty() ? 0.0f : ImGui::CalcTextSize(e.about.c_str()).x + 12.0f * s;
-                TextIn(dl, ImVec2(a.x + 8.0f * s, a.y), ImVec2(b.x - about - 8.0f * s, b.y), Colour(image ? t.marker : t.text),
-                       image ? Shown(e) : e.kind == dt_music::FolderEntry::Kind::kUp ? "..  (one up)" : Shown(e) + "  >");
+                TextIn(dl, ImVec2(a.x + 8.0f * s, a.y), ImVec2(b.x - about - 8.0f * s, b.y), Colour(file ? t.marker : t.text),
+                       file ? Shown(e) : e.kind == dt_music::FolderEntry::Kind::kUp ? "..  (one up)" : Shown(e) + "  >");
                 if (about > 0.0f) TextIn(dl, ImVec2(b.x - about + 4.0f * s, a.y), b, soft, e.about);
                 ImGui::PopID();
             }
@@ -292,15 +315,15 @@ public:
         std::string line;
         if (listing_ && !listing_->problem.empty()) line = listing_->problem;
         else if (listing_ && listing_->left_out > 0) line = fmt::format("{} more entries are not shown.", listing_->left_out);
-        else if (listing_ && !listing_->folder.empty() && !HasImage()) line = "No .chd, .cue or .gdi file in this folder.";
+        else if (listing_ && !listing_->folder.empty() && !HasFile()) line = for_.none;
         const bool reading = reader_.Reading() && !(reader_.Offered() && listing_ && !listing_->problem.empty());
         if (reading) line = "Reading...";
         ImGui::PushStyleColor(ImGuiCol_Text, listing_ && !listing_->problem.empty() && !reading ? t.bad : t.dim);
         ImGui::TextUnformatted(line.c_str());
         ImGui::PopStyleColor();
-        if (const dt_music::FolderEntry* e = Current(); e != nullptr && e->kind == dt_music::FolderEntry::Kind::kImage) {
+        if (const dt_music::FolderEntry* e = Current(); e != nullptr && e->kind == dt_music::FolderEntry::Kind::kFile) {
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextUnformatted(("Import the music from " + e->name).c_str());
+            ImGui::TextUnformatted((for_.what + e->name).c_str());
             ImGui::PopTextWrapPos();
         }
         if (chosen) Choose(menu);   // last: it may close this page
@@ -308,15 +331,15 @@ public:
 
     std::string describe() const override {
         const dt_music::FolderEntry* e = Current();
-        return std::string(kFilesTitle) + "/" + (e != nullptr ? e->name : reader_.Reading() ? "(reading)" : "");
+        return for_.title + "/" + (e != nullptr ? e->name : reader_.Reading() ? "(reading)" : "");
     }
 
 private:
     const dt_music::FolderEntry* Current() const {
         return listing_ && selected_ < listing_->entries.size() ? &listing_->entries[selected_] : nullptr;
     }
-    bool HasImage() const {
-        return !listing_->entries.empty() && listing_->entries.back().kind == dt_music::FolderEntry::Kind::kImage;   // they are last
+    bool HasFile() const {
+        return !listing_->entries.empty() && listing_->entries.back().kind == dt_music::FolderEntry::Kind::kFile;   // they are last
     }
     void Look() {
         reader_.OfferWayOut();
@@ -334,15 +357,17 @@ private:
     void Choose(pmenu::Menu& menu) {
         const dt_music::FolderEntry* e = Current();
         if (e == nullptr) return;
-        if (e->kind != dt_music::FolderEntry::Kind::kImage) {
+        if (e->kind != dt_music::FolderEntry::Kind::kFile) {
             reader_.Open(e->path, e->kind == dt_music::FolderEntry::Kind::kUp ? listing_->folder : fs::path());
             return;
         }
-        const bool failed = !StartImport(e->path);
+        const auto choose = for_.choose;
+        const fs::path path = e->path;
         menu.pop();   // (this page is gone)
-        if (failed) menu.push(ResultPage(ResultOf(menu.model(), {})));
+        choose(menu, path);
     }
 
+    const FilesFor for_;
     dt_music::FolderReader reader_;
     std::shared_ptr<const dt_music::FolderListing> listing_;
     size_t selected_ = 0;
@@ -396,7 +421,7 @@ Result ResultOf(pmenu::Model& model, const dt_music::Library& library) {
     }
     const std::string choice = dt_music::UsableChoice(library, model.get(kSetting));
     if (dt_music::ShownChoice(library, choice) != set->id) {
-        out.text += "The courses go on playing what was chosen before. Choose this set on the page to hear it there.";
+        out.text += "The courses go on playing what was chosen before. Choose this set under \"Play the songs of\" to hear it there.";
         return out;
     }
     out.text += "From the next start of the game:\n";
@@ -411,56 +436,251 @@ std::unique_ptr<pmenu::Page> ResultPage(const Result& result) {
     return std::make_unique<pmenu::AskPage>(result.title, result.text, std::vector<pmenu::AskButton>{{"OK", nullptr, false}});
 }
 
-std::vector<Row> Rows(pmenu::Menu& menu) {
+std::unique_ptr<pmenu::Page> ImagesPage() {
+    return std::make_unique<FilesPage>(FilesFor{
+        "Choose a disc image", {".chd", ".cue", ".gdi"}, "No .chd, .cue or .gdi file in this folder.", "Import the music from ",
+        kLastFolder, [](pmenu::Menu& menu, const fs::path& image) {
+            if (!StartImport(image)) menu.push(ResultPage(ResultOf(menu.model(), {})));
+        }});
+}
+
+// ---------------------------------------------------------------------------------------------
+// The player's own songs.
+
+struct SlotState {
+    std::string text;                          // the song that plays there
+    std::vector<dt_music::OwnFile> own;        // the player's files for it, the one that plays first
+    std::vector<dt_music::OwnFile> copies;     // ... an import's, where they count
+    std::string without;                       // what plays when `own` (or without any, the copies) is gone
+};
+SlotState StateOf(const dt_music::Library& library, const std::string& choice, size_t slot) {
+    SlotState out;
+    for (const dt_music::OwnFile& f : library.slot[slot]) {
+        if (!f.copy) out.own.push_back(f);
+        else if (choice == dt_music::kAuto) out.copies.push_back(f);
+    }
+    out.text = out.own.empty() ? "The game's own" : out.own.front().shown;
+    out.without = "The game's own";
+    if (slot < dt_music::kCourses) {
+        const std::string next = dt_music::SongOfCourse(library, choice, slot, true).text;
+        if (out.own.empty()) out.text = next;
+        if (!out.own.empty() || choice != dt_music::kAuto) out.without = next;
+    }
+    return out;
+}
+
+// The player's other files for the slot, in a sentence; empty with one or none. (Under a game file's own name, d1a_...,
+// the first is for one of the two sets of songs, arcade or arranged, and the next may play in the other.)
+std::string OtherFiles(const SlotState& now) {
+    if (now.own.size() < 2) return {};
+    const std::string who = now.own.size() == 2 ? now.own[1].file + " is" : fmt::format("{} more files are", now.own.size() - 1);
+    const bool one_set = dt_music::detail::LowerAscii(now.own.front().file).starts_with("d1");
+    return who + (one_set ? " there for it as well." : now.own.size() == 2 ? " there for it as well and is not played." : " there for it and are not played.");
+}
+
+// "My Song.mp3 (beginner.mp3)" where the menu gave the file its name.
+std::string WithFile(const dt_music::OwnFile& f) { return f.shown == f.file ? f.file : f.shown + " (" + f.file + ")"; }
+
+void StartSong(pmenu::Menu& menu, dt_music::SongRequest request, const std::string& before) {
     State& s = TheState();
-    pmenu::Model& model = menu.model();
+    if (s.song_started) {
+        menu.status("One song at a time: " + s.song.Request().shown + " is still being copied.", true);
+        return;
+    }
+    s.song_started = true;   // (also when it could not be started: FollowSong says why)
+    s.song_wait_for = 0;
+    s.song_before = before;
+    s.song.Start(dt_music::MusicFolder(), std::move(request));
+}
+
+// Puts a song in a slot, or takes the slot's own away (no `source`): at once, or once the player has said that the
+// files of his that are there for it may go.
+void ChangeSong(pmenu::Menu& menu, size_t slot, const SlotState& now, const fs::path& source, const std::string& shown) {
+    dt_music::SongRequest request;
+    request.slot = slot;
+    request.source = source;
+    request.shown = shown;
+    const std::vector<dt_music::OwnFile>& going = source.empty() && now.own.empty() ? now.copies : now.own;
+    std::string names;
+    bool chosen = false;
+    for (const dt_music::OwnFile& f : going) {
+        request.remove.push_back(f.path);
+        names += (names.empty() ? "" : names.find(" and ") == std::string::npos && &f == &going.back() ? " and " : ", ") + WithFile(f);
+        chosen = chosen || f.chosen;
+    }
+    if (going.empty()) {
+        if (!source.empty()) StartSong(menu, std::move(request), now.text);
+        return;
+    }
+    const bool many = going.size() > 1;
+    std::string text = (source.empty() ? now.without : shown) + " for " + dt_music::kSlots[slot].label + ".";
+    text += "\n\n" + names + (many ? " are" : " is") + " in the music folder for it now and would be deleted there.";
+    if (chosen) text += " The song you chose it from is not touched.";
+    menu.push(std::make_unique<pmenu::AskPage>(
+        dt_music::kSlots[slot].label, std::move(text),
+        std::vector<pmenu::AskButton>{
+            {"Leave it as it is"},
+            {source.empty() ? "Delete" : "Replace", [&menu, request, before = now.text] { StartSong(menu, request, before); }}}));
+}
+
+// The songs of an imported set, to put one of them in a slot.
+std::unique_ptr<pmenu::Page> SetSongsPage(pmenu::Menu& menu, size_t slot, const SlotState& now, const dt_music::ImportedSet& set) {
     std::vector<Row> rows;
-
-    // The import.
-    if (s.started) {
-        rows.push_back(Row::progress("Importing", [&s] { return float(s.job.Fraction()); }, [&s] { return s.job.Status(); }));
-        Row stop = Row::action("Stop the import", "Stop", [&s] { s.job.Cancel(); });
-        stop.help = "The game goes on meanwhile, and so does the import with this menu closed.";
-        rows.push_back(std::move(stop));
-    } else {
-        Row open = Row::open_page("Import from a disc image", [] { return std::make_unique<FilesPage>(); });
-        open.help = "Your own Dreamcast or Saturn disc of Daytona USA, as a .chd, .cue or .gdi file. Every song on it is "
-                    "copied into the music folder; the image is only read.";
-        rows.push_back(std::move(open));
-        const std::shared_ptr<const dt_music::Library> library = TheLibrary();
-        if (s.have_report && library) {
-            Row last = Row::open_page("The last import", [&model, library] { return ResultPage(ResultOf(model, *library)); });
-            last.help = s.image;
-            rows.push_back(std::move(last));
+    for (const dt_music::ImportedSet::Song& song : set.list) {
+        std::string about = song.about.empty() ? "What it is, is not known." : song.about;
+        if (about[0] >= 'a' && about[0] <= 'z') about[0] = char(about[0] - 'a' + 'A');
+        std::string start = song.about.empty() ? "Choose" : about.substr(0, about.find(" ("));   // the help has all of it
+        if (start.size() > 30) {
+            start.resize(start.rfind(' ', 28));
+            if (start.ends_with(',')) start.pop_back();
+            start += " ...";
         }
-    }
-
-    const std::shared_ptr<const dt_music::Library> library = TheLibrary();
-    if (!library) {
-        rows.push_back(Row::text("", [] { return std::string("Looking through the music folder..."); }, Tone::Dim));
-        return rows;
-    }
-    std::string gone;
-    const std::string choice = dt_music::UsableChoice(*library, model.get(kSetting), &gone);
-
-    rows.push_back(Row::heading("Songs of the three courses"));
-    for (size_t i = 0; i < dt_music::kCourses; ++i) {
-        Row row = Row::text(dt_music::kCourseList[i].label,
-                            [text = dt_music::SongOfCourse(*library, choice, i).text] { return text; });
+        Row row = Row::action(song.file, start, [&menu, slot, now, id = set.id, title = set.title, song] {
+            menu.pop();
+            fs::path source = dt_music::MusicFolder() / "imported" / id;
+            try {
+                source /= rex::to_path(song.file);
+            } catch (const std::exception&) {
+                return;
+            }
+            ChangeSong(menu, slot, now, source, song.file + ", " + title);
+        });
+        row.help = std::move(about);
         rows.push_back(std::move(row));
     }
-    if (model.waits_for_restart(kSetting)) {
-        rows.push_back(Row::text("", [] { return std::string("From the next start of the game"); }, Tone::Marker));
-    }
-    if (MusicIsOff(model)) {
-        rows.push_back(Row::text("", [] { return std::string("\"Your own music\" is off (Sound page)"); }, Tone::Bad));
-    }
-    if (!gone.empty()) {
-        rows.push_back(Row::text("", [id = model.get(kSetting)] { return "The chosen set is gone: " + id; }, Tone::Bad));
-    }
+    return std::make_unique<pmenu::RowsPage>(set.title, [rows] { return rows; });
+}
 
-    // Exactly one of these is chosen: under "auto" that is the first, whoever's songs it comes to.
-    rows.push_back(Row::heading("Play the songs of"));
+// What to do with one slot.
+void OpenSlot(pmenu::Menu& menu, size_t slot) {
+    State& s = TheState();
+    const dt_music::Slot& what = dt_music::kSlots[slot];
+    if (s.song_started && s.song.Request().slot == slot) {
+        menu.push(std::make_unique<pmenu::AskPage>(what.label, s.song.Request().shown + " is being copied into the music folder.",
+                                                   std::vector<pmenu::AskButton>{{"Go on"}, {"Stop", [&s] { s.song.Cancel(); }}}));
+        return;
+    }
+    const std::shared_ptr<const dt_music::Library> library = TheLibrary();
+    if (!library) return;
+    const SlotState now = StateOf(*library, dt_music::UsableChoice(*library, menu.model().get(kSetting)), slot);
+
+    std::string text = now.own.empty() ? now.text : WithFile(now.own.front());
+    text += ".";
+    if (const std::string others = OtherFiles(now); !others.empty()) text += "\n\n" + others;
+    if (*what.when != '\0') text += std::string("\n\n") + what.when;
+
+    std::vector<pmenu::AskButton> answers;
+    answers.push_back({"Choose a song", [&menu, slot, now, title = std::string("Song for ") + what.label] {
+        menu.push(std::make_unique<FilesPage>(FilesFor{
+            title, {".mp3", ".ogg", ".flac", ".wav", ".adx"}, "No .mp3, .ogg, .flac, .wav or .adx file in this folder.", "Play ",
+            kLastSongFolder, [slot, now](pmenu::Menu& m, const fs::path& song) {
+                RememberFolder(kLastSongFolder, song.parent_path());
+                ChangeSong(m, slot, now, song, dt_music::detail::PathText(song.filename()));
+            }}));
+    }});
+    for (const dt_music::ImportedSet& set : library->sets) {
+        if (set.list.empty()) continue;
+        answers.push_back({"A song from " + set.title, [&menu, slot, now, set] { menu.push(SetSongsPage(menu, slot, now, set)); }});
+    }
+    if (now.own.size() > 1) {
+        answers.push_back({"Keep only " + now.own.front().file, [&menu, slot, now] {
+            SlotState rest = now;
+            rest.without = WithFile(rest.own.front());
+            rest.own.erase(rest.own.begin());
+            ChangeSong(menu, slot, rest, {}, {});
+        }});
+    }
+    if (!now.own.empty() || !now.copies.empty()) {
+        answers.push_back({now.without, [&menu, slot, now] { ChangeSong(menu, slot, now, {}, {}); }});
+    }
+    answers.push_back({"Leave it as it is"});
+    menu.push(std::make_unique<pmenu::AskPage>(what.label, std::move(text), std::move(answers)));
+}
+
+Row SlotRow(pmenu::Menu& menu, const dt_music::Library& library, const std::string& choice, size_t slot) {
+    State& s = TheState();
+    pmenu::Model& model = menu.model();
+    const dt_music::Slot& what = dt_music::kSlots[slot];
+    Row row = Row::action(what.label, "", [&menu, slot] { OpenSlot(menu, slot); });
+    if (s.song_started && s.song.Request().slot == slot && !s.song.Request().source.empty()) {
+        const int percent = int(s.song.Fraction() * 100.0);
+        row.value = [percent] { return percent == 0 ? std::string("Looking at the song...") : fmt::format("Copying, {} %", percent); };
+        row.help = s.song.Request().shown + ". The game goes on meanwhile, and so does this with the menu closed.";
+        return row;
+    }
+    const SlotState now = StateOf(library, choice, slot);
+    const bool later = s.changed[slot] || (slot < dt_music::kCourses && now.own.empty() && model.waits_for_restart(kSetting));
+    row.value = [text = now.text + (later ? "  *" : "")] { return text; };
+    if (later) row.help = kNextStart;
+    if (!now.own.empty() && MusicIsOff(model)) row.help += "\"Your own music\" on the Sound page is off, so the game's own song plays.";
+    else if (now.own.size() > 1) row.help += OtherFiles(now);
+    else row.help += *what.when != '\0' ? what.when : slot < dt_music::kCourses ? "The song of this course's races." : "";
+    return row;
+}
+
+// The end of a song's copying.
+void FollowSong(pmenu::rexglue::OverlayMenu& overlay) {
+    State& s = TheState();
+    if (!s.song_started || s.song.Running()) return;
+    if (s.song_wait_for == 0) {   // what is in the folder now?
+        s.song_wait_for = ReadLibraryAgain();
+        return;
+    }
+    uint64_t have = 0;
+    const std::shared_ptr<const dt_music::Library> library = TheLibrary(&have);
+    if (have < s.song_wait_for || !library) return;
+    s.song_started = false;
+    pmenu::Model& model = overlay.model();
+    pmenu::Menu& menu = overlay.menu();
+    const dt_music::SongRequest& request = s.song.Request();
+    const dt_music::SongResult result = s.song.Result();
+    const dt_music::Slot& what = dt_music::kSlots[request.slot];
+    const std::string song = request.source.empty() ? StateOf(*library, dt_music::UsableChoice(*library, model.get(kSetting)), request.slot).text
+                                                    : request.shown;
+    const bool other = !request.source.empty() || song != s.song_before;   // (not when only a file that did not play went)
+    if (result.ok) {
+        s.changed[request.slot] = s.changed[request.slot] || other;
+        REXLOG_WARN("music: {}: {} was chosen in the menu{}", what.name, song, other ? ", from the next start" : "");
+    } else {
+        REXLOG_WARN("music: {}: {} was not put there: {}", what.name, song, result.cancelled ? "stopped" : result.why);
+    }
+    Result page;
+    if (result.cancelled) {
+        // (nothing to explain)
+    } else if (!result.ok) {
+        page.title = request.source.empty() ? "Not changed" : "Not used";
+        page.text = request.source.empty() ? "" : request.shown + "\n\n";
+        std::string why = result.why;
+        if (!why.empty() && why[0] >= 'a' && why[0] <= 'z' && why.rfind(".") == std::string::npos) why[0] = char(why[0] - 'a' + 'A');
+        page.text += why + ". Nothing was changed.";
+    } else if (result.cut || !result.kept.empty()) {
+        page.title = what.label;
+        page.text = song + ", from the next start of the game.";
+        if (result.cut) page.text += "\n\nIt is longer than ten minutes: only the first ten are played.";
+        for (const std::string& file : result.kept) page.text += "\n\n" + file + " could not be deleted, and is still there for it.";
+    }
+    std::string line = result.cancelled ? "Stopped. Nothing was changed." : std::string(what.label) + ": " + song + (other ? ", from the next start." : ".");
+    if (result.ok && MusicIsOff(model)) line = std::string(what.label) + ": " + song + ". \"Your own music\" is off (Sound page).";
+    const pmenu::Page* const on = menu.is_open() ? menu.current_page() : nullptr;
+    if (on != nullptr && (on->title() == kPageTitle || on->title() == kMoreTitle)) {
+        if (!page.text.empty()) menu.push(ResultPage(page));
+        else menu.status(line, false);
+    } else if (!result.cancelled) {
+        menu.notice(result.ok ? "Song chosen" : "Song not used", result.ok ? line : request.shown + ": " + result.why + ".");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The pages.
+
+// Whose songs the courses play that have none of the player's. Exactly one of these is chosen: under "auto" that is the
+// first, whoever's songs it comes to.
+std::vector<Row> SetRows(pmenu::Menu& menu) {
+    pmenu::Model& model = menu.model();
+    std::vector<Row> rows;
+    const std::shared_ptr<const dt_music::Library> library = TheLibrary();
+    if (!library) return rows;
+    const std::string choice = dt_music::UsableChoice(*library, model.get(kSetting));
     const auto choose = [&menu, &model](const std::string& id) {
         return [&menu, &model, id] {
             if (model.set(kSetting, id)) menu.log("course songs: " + id);
@@ -468,39 +688,87 @@ std::vector<Row> Rows(pmenu::Menu& menu) {
     };
     Row folder = Row::action("The music folder", choice == dt_music::kAuto ? "Chosen" : "Choose",
                              choose(std::string(dt_music::kAuto)));
-    folder.help = "The beginner, advanced and expert songs in the music folder, whoever put them there, and the game's own "
-                  "for a course that has none there. This is the default.";
+    folder.help = "The course songs in the music folder, whoever put them there. This is the default.";
     rows.push_back(std::move(folder));
     Row game = Row::action("The game's own", choice == dt_music::kGame ? "Chosen" : "Choose",
                            choose(std::string(dt_music::kGame)));
-    game.help = "The game's own three songs. A song of your own in the music folder still plays in its place.";
+    game.help = "The game's own three songs. A song of your own still plays in its place.";
     rows.push_back(std::move(game));
     for (const dt_music::ImportedSet& set : library->sets) {
-        Row row = Row::action(set.title, !set.playable() ? "Not known" : choice == set.id ? "Chosen" : "Choose", choose(set.id));
-        row.help = set.playable()
-                       ? fmt::format("{} songs, in music/imported/{}. Its three course songs play in place of the game's.",
-                                     set.songs, set.id)
-                       : fmt::format("{} songs, in music/imported/{}. Which belong to the courses is not known: course_songs.txt "
-                                     "there says how to pick them.",
-                                     set.songs, set.id);
-        if (!set.playable()) row.run = nullptr;
+        if (!set.playable()) continue;   // (its songs can be chosen one by one)
+        Row row = Row::action(set.title, choice == set.id ? "Chosen" : "Choose", choose(set.id));
+        row.help = "Its three course songs. A song of your own still plays in its place.";
         rows.push_back(std::move(row));
     }
     return rows;
 }
 
+std::vector<Row> MoreRows(pmenu::Menu& menu) {
+    std::vector<Row> rows;
+    const std::shared_ptr<const dt_music::Library> library = TheLibrary();
+    if (!library) return rows;
+    for (size_t i = dt_music::kCourses; i < dt_music::kSlotCount; ++i) rows.push_back(SlotRow(menu, *library, std::string(dt_music::kAuto), i));
+    return rows;
+}
+
+std::vector<Row> Rows(pmenu::Menu& menu) {
+    State& s = TheState();
+    pmenu::Model& model = menu.model();
+    std::vector<Row> rows;
+    const std::shared_ptr<const dt_music::Library> library = TheLibrary();
+    if (!library) {
+        rows.push_back(Row::text("", [] { return std::string("Looking through the music folder..."); }, Tone::Dim));
+        return rows;
+    }
+    const std::string choice = dt_music::UsableChoice(*library, model.get(kSetting));
+    for (size_t i = 0; i < dt_music::kCourses; ++i) rows.push_back(SlotRow(menu, *library, choice, i));
+    const bool playable = std::any_of(library->sets.begin(), library->sets.end(), [](const auto& set) { return set.playable(); });
+    if (playable || choice != dt_music::kAuto) {
+        Row row = Row::open_page("Play the songs of", [&menu] {
+            return std::make_unique<pmenu::RowsPage>("Play the songs of", [&menu] { return SetRows(menu); });
+        });
+        const bool later = model.waits_for_restart(kSetting);
+        const std::string text = choice == dt_music::kAuto ? "The music folder" : choice == dt_music::kGame ? "The game's own" : TitleOf(*library, choice);
+        row.value = [text = text + (later ? "  *" : "")] { return text; };
+        row.help = std::string(later ? kNextStart : "") + "For the courses that have no song of your own.";
+        rows.push_back(std::move(row));
+    }
+    if (s.started) {
+        rows.push_back(Row::progress("Importing", [&s] { return float(s.job.Fraction()); }, [&s] { return s.job.Status(); }));
+        Row stop = Row::action("Stop the import", "Stop", [&s] { s.job.Cancel(); });
+        stop.help = "The game goes on meanwhile, and so does the import with this menu closed.";
+        rows.push_back(std::move(stop));
+    } else {
+        Row open = Row::open_page("Import from a disc image", [] { return ImagesPage(); });
+        open.help = "Your own Dreamcast or Saturn disc of Daytona USA, as a .chd, .cue or .gdi file. The image is only read.";
+        rows.push_back(std::move(open));
+        if (s.have_report) {
+            Row last = Row::open_page("The last import", [&model, library] { return ResultPage(ResultOf(model, *library)); });
+            last.help = s.image;
+            rows.push_back(std::move(last));
+        }
+    }
+    Row more = Row::open_page(kMoreTitle, [&menu] {
+        return std::make_unique<pmenu::RowsPage>(kMoreTitle, [&menu] { return MoreRows(menu); });
+    });
+    more.help = "For the goals, the replays, the menus and the rest.";
+    rows.push_back(std::move(more));
+    return rows;
+}
+
 }  // namespace
 
-pmenu::Row MusicImportRow(pmenu::Menu& menu) {
+pmenu::Row MusicRow(pmenu::Menu& menu) {
     Row row = Row::open_page(kPageTitle, [&menu] {
         ReadLibraryAgain();
         return std::make_unique<pmenu::RowsPage>(kPageTitle, [&menu] { return Rows(menu); });
     });
-    row.help = "The songs of your own Dreamcast or Saturn disc of Daytona USA, and whose songs the three courses play.";
+    row.help = "Songs of your own in place of the game's, and the music of your own Dreamcast or Saturn disc of the game.";
     return row;
 }
 
-void FollowMusicImport(pmenu::rexglue::OverlayMenu& overlay) {   // holds the menu's lock (dt_menu_music.h)
+void FollowMusic(pmenu::rexglue::OverlayMenu& overlay) {   // holds the menu's lock (dt_menu_music.h)
+    FollowSong(overlay);
     State& s = TheState();
     if (!s.started || s.job.Running()) return;
     if (s.wait_for == 0) {   // it has ended: what is in the folder now?
@@ -532,20 +800,22 @@ void FollowMusicImport(pmenu::rexglue::OverlayMenu& overlay) {   // holds the me
         menu.push(ResultPage(result));
     } else {
         menu.notice(result.title == "Imported" ? "Music imported" : "Music: " + result.title,
-                    s.report.ok ? TitleOf(*library, s.report.source) + ". More on the Sound page." : "The Sound page says why.");
+                    s.report.ok ? TitleOf(*library, s.report.source) + ". More on the Music page (Sound)." : "The Music page (Sound) says why.");
     }
 }
 
-void StopMusicImport() {
+void StopMusicWork() {
     State& s = TheState();
-    if (!s.job.Running()) return;
+    const bool song = s.song.Running();
+    if (!s.job.Running() && !song) return;
     s.job.Cancel();
+    s.song.Cancel();
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (s.job.Running() && std::chrono::steady_clock::now() < until) {
+    while ((s.job.Running() || s.song.Running()) && std::chrono::steady_clock::now() < until) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    REXLOG_WARN("music: the import from {} was stopped, the game ends{}", s.image,
-                s.job.Running() ? " (it had not answered after two seconds)" : "");
+    REXLOG_WARN("music: {} was stopped, the game ends{}",
+                song ? "the copying of " + s.song.Request().shown : "the import from " + s.image, s.job.Running() || s.song.Running() ? " (it had not answered after two seconds)" : "");
 }
 
 }  // namespace dt_menu

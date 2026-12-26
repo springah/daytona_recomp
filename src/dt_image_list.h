@@ -1,4 +1,4 @@
-// Daytona USA -- the folders and disc images the settings menu's file list shows (dt_menu_music.cpp).
+// Daytona USA -- the folders and files (disc images, songs) the settings menu's file list shows (dt_menu_music.cpp).
 //
 // The menu cannot use the system's own file window: it does not show in a Steam Deck's Gaming Mode,
 // and a pad cannot work it. So the menu has a list of its own, and this is what fills it. It only
@@ -18,7 +18,7 @@
 namespace dt_music {
 
 struct FolderEntry {
-    enum class Kind { kUp, kPlace, kFolder, kImage } kind = Kind::kFolder;
+    enum class Kind { kUp, kPlace, kFolder, kFile } kind = Kind::kFolder;
     std::filesystem::path path;   // to open; for kUp from the top of a drive empty: the places
     std::string name;             // to show (may hold '?' where the name is not valid text)
     std::string about;            // "438 MB, 2025-11-02", a drive's kind; may be empty
@@ -35,7 +35,8 @@ struct FolderListing {
 
 class FolderReader {
 public:
-    FolderReader();
+    // `kinds`: the files it lists, by their endings (".chd"), in small letters.
+    explicit FolderReader(std::vector<std::string> kinds);
     ~FolderReader();   // leaves a read that does not come back to itself
 
     // Reads `folder` (empty = the places); the entry `came_from` gets the cursor. At any time: a read
@@ -61,6 +62,7 @@ private:
     void Run(std::vector<std::filesystem::path> folders, std::filesystem::path came_from, bool first_of_many);
     void Show(FolderListing list);   // at once, in place of a read
     std::shared_ptr<Shared> shared_;
+    std::shared_ptr<const std::vector<std::string>> kinds_;
     std::chrono::steady_clock::time_point started_{};
     bool offered_ = false;
 };

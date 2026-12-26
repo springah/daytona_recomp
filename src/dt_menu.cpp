@@ -121,7 +121,7 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
     });
     menu.add_category("Sound", [&menu] {
         std::vector<Row> rows = SettingRows({"mute", "custom_music"});
-        rows.push_back(MusicImportRow(menu));
+        rows.push_back(MusicRow(menu));
         return rows;
     });
     menu.add_category("Controls", [&menu, input = host.overlay.input] {
@@ -200,11 +200,11 @@ std::unique_ptr<GameMenu> MakeGameMenu(Host host) {
     shared::SetScriptVariable("DT_MENU_SCRIPT");
     host.overlay.in_use_note = "; [Display] settings_menu = old brings the old one back";
     host.overlay.text_size = [picked = host.settings.picked] { return picked->text_size; };
-    // The menu asks for the input in every Frame, under its lock: the end of an import is looked for there.
+    // The menu asks for the input in every Frame, under its lock: the end of an import or a copy is looked for there.
     shared::OverlayHost overlay = host.overlay;
     const auto self = std::make_shared<GameMenu*>(nullptr);
     overlay.input = [input = host.overlay.input, self] {
-        if (*self != nullptr) FollowMusicImport(**self);
+        if (*self != nullptr) FollowMusic(**self);
         return input();
     };
     auto menu = std::make_unique<GameMenu>(std::move(overlay));

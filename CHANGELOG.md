@@ -31,13 +31,24 @@ per-platform build and packaging notes.
   repeated name only, and once a button is changed in their settings that one is all that is left in the line.
   Checked by script with a stand-in wheel and shifter, on Windows also in a race with the manual gearbox, and in the
   Linux build. **Not checked:** a real shifter.
-- **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music from another version": a
+- **Your own songs, chosen in the game.** F4 > Sound > "Music": choose a course, or one of the places behind "More songs",
+  then a song from your folders (`.mp3`, `.ogg`, `.flac`, `.wav`, `.adx`), any song of an imported disc, or the game's
+  own. It plays from the next start. The song is copied into the `music` folder under the name of its place, so the page
+  and the folder are one thing; the original is not touched. A song that cannot be read is refused with the reason, and
+  before a file of yours in the `music` folder is replaced or deleted the page asks. With two files for one place it says
+  which one plays. File names only, no path, go into the log and into the note the page keeps in the folder
+  (`chosen in the menu.txt`). Nothing of this is in `daytona.ini`.
+  Checked by script on Windows: every state of the page with a pad's buttons, a song of each kind chosen there and found in
+  the game's sound (the three courses and course select), songs that are no songs, a file gone before it was
+  chosen, a music folder that cannot be written to, a copy stopped half way and a game quit during one. Tried in the Linux
+  build in WSL. **Not checked:** by hand; on a Steam Deck; by ear; the other places were not reached by a script.
+- **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music": a
   list of folders and disc images (`.chd`, `.cue`, `.gdi`) to pick from with a pad, the keyboard or the mouse, no window
   of another program: made for a Steam Deck's Gaming Mode as well. The import is the one `--import_music` does, on a thread
   of its own behind the game: the game and its sound go on, the import goes on with the menu closed, "Stop" and quitting
   the game end it, and every song it wrote by then is whole. A page says what came of it, or why the image was refused.
-  The same page chooses whose songs the three courses play from the next start: the game's own, an imported disc's, or
-  what is in the `music` folder. That is `[Audio] course_songs` (`auto`, `game`, or a folder of `music/imported`); no
+  Once a disc is imported, "Play the songs of" on the same page chooses whose songs the three courses play from the next
+  start: the game's own, an imported disc's, or what is in the `music` folder. That is `[Audio] course_songs` (`auto`, `game`, or a folder of `music/imported`); no
   file in the `music` folder is copied, replaced or deleted for it, and your own song for a course always goes first.
   Songs the command put into `music` are known by their content and give way to what is chosen here. For a disc the port
   does not know, `course_songs.txt` beside its songs says which are the courses'. The list writes nothing, and a folder

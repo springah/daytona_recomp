@@ -53,8 +53,8 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - One file to download: `daytona.exe` with no DLLs, or an AppImage
 - Update check: Windows downloads and installs, and puts itself right when that is
   cut off; Linux opens the new version's page
-- Your own music from a `music` folder, or from your own Dreamcast or Saturn
-  disc image; see [docs/MUSIC.md](docs/MUSIC.md)
+- Your own music, chosen in the settings menu, and the music of your own
+  Dreamcast or Saturn disc image; see [docs/MUSIC.md](docs/MUSIC.md)
 - Anisotropic filtering, for sharper road and ground at a distance
 - The console's gamma ramp, with darker middle tones, off by default
 

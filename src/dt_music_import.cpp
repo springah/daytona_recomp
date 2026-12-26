@@ -810,7 +810,7 @@ int RunImportCommand(const fs::path& image, const fs::path& base_dir) {
         choice = LowerAscii(choice);
         if (!choice.empty() && choice != kAuto && choice != r.source) {
             std::printf("Note: daytona.ini has course_songs = %s, so the three courses do not play these songs yet. Choose "
-                        "them in the game: F4, Sound, Music from another version.\n",
+                        "them in the game: F4, Sound, Music.\n",
                         choice.c_str());
         }
     }

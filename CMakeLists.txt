@@ -239,6 +239,8 @@ set(DAYTONA_SOURCES
     # [Audio] course_songs: the imported sets, and the menu's file list to import from.
     src/dt_music_sets.cpp
     src/dt_image_list.cpp
+    # ... and a song of the player's own put in its place from the menu.
+    src/dt_own_songs.cpp
     src/dt_shader_dump.cpp
     # Guarded guest-memory reads: a wrong reverse-engineered offset must log,
     # not segfault.

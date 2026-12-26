@@ -811,7 +811,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# Whose songs the three courses play: auto = the songs in the music folder,\n"
         << "# game = the game's own, or a set imported from another version's disc, by\n"
         << "# its folder's name under music/imported (dreamcast, saturn-cce). F4, Sound,\n"
-        << "# Music from another version sets it. Read when the game starts.\n"
+        << "# Music sets it. Read when the game starts.\n"
         << "course_songs = auto\n"
         << "\n"
         << "[Storage]\n"
@@ -3883,7 +3883,7 @@ protected:
         app_context().CallInUIThread([this] {
             if (settings_menu_) settings_menu_->SaveNow();   // quit from the open menu
             if (!MayEnd()) return;
-            dt_menu::StopMusicImport();
+            dt_menu::StopMusicWork();
             CloseWindow();
         });
     }
@@ -3894,7 +3894,7 @@ protected:
     bool OnWindowCloseRequested() override {
         if (settings_menu_) settings_menu_->SaveNow();
         if (!MayEnd()) return false;
-        dt_menu::StopMusicImport();
+        dt_menu::StopMusicWork();
         return true;
     }
 

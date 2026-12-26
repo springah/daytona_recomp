@@ -1,4 +1,4 @@
-// Daytona USA -- the folders and disc images the settings menu's file list shows (dt_image_list.h).
+// Daytona USA -- the folders and files the settings menu's file list shows (dt_image_list.h).
 
 #include "dt_image_list.h"
 
@@ -208,7 +208,7 @@ FolderListing NoMoreReads(const char* why) {
     return list;
 }
 
-FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wanted, uint64_t serial) {
+FolderListing ReadFolder(const fs::path& folder, const std::vector<std::string>& kinds, const std::atomic<uint64_t>& wanted, uint64_t serial) {
     FolderListing list;
     list.folder = folder;
     list.title = PathText(fs::path(folder).make_preferred());
@@ -219,7 +219,7 @@ FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wa
         FolderEntry entry;
         std::string key;
     };
-    std::vector<Found> folders, images;
+    std::vector<Found> folders, files;
     std::error_code ec;
     fs::directory_iterator it(folder, ec), end;
     size_t looked = 0;
@@ -234,9 +234,9 @@ FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wa
         if (one) continue;
         if (!is_folder) {
             const std::string ext = LowerAscii(PathText(file.extension()));
-            if ((ext != ".chd" && ext != ".cue" && ext != ".gdi") || !it->is_regular_file(one) || one) continue;
+            if (std::find(kinds.begin(), kinds.end(), ext) == kinds.end() || !it->is_regular_file(one) || one) continue;
         }
-        if (folders.size() + images.size() >= kMaxEntries) {
+        if (folders.size() + files.size() >= kMaxEntries) {
             ++list.left_out;
             continue;
         }
@@ -248,12 +248,12 @@ FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wa
             const uint64_t bytes = it->file_size(one);
             if (!one) f.entry.about = SizeOf(bytes) + (f.entry.about.empty() ? "" : ", ") + f.entry.about;
         }
-        f.entry.kind = is_folder ? FolderEntry::Kind::kFolder : FolderEntry::Kind::kImage;
+        f.entry.kind = is_folder ? FolderEntry::Kind::kFolder : FolderEntry::Kind::kFile;
         f.entry.name = std::move(name);
-        (is_folder ? folders : images).push_back(std::move(f));
+        (is_folder ? folders : files).push_back(std::move(f));
     }
     if (ec) list.problem = InWords(ec);
-    for (std::vector<Found>* group : {&folders, &images}) {
+    for (std::vector<Found>* group : {&folders, &files}) {
         std::sort(group->begin(), group->end(), [](const Found& a, const Found& b) {
             return a.key != b.key ? a.key < b.key : a.entry.path.native() < b.entry.path.native();
         });
@@ -272,7 +272,8 @@ struct FolderReader::Shared {
     fs::path at;                        // the folder the wanted read is asking for
 };
 
-FolderReader::FolderReader() : shared_(std::make_shared<Shared>()) {}
+FolderReader::FolderReader(std::vector<std::string> kinds)
+    : shared_(std::make_shared<Shared>()), kinds_(std::make_shared<const std::vector<std::string>>(std::move(kinds))) {}
 FolderReader::~FolderReader() { shared_->wanted.fetch_add(1); }
 
 bool FolderReader::Reading() const { return shared_->done.load() != shared_->wanted.load(); }
@@ -330,7 +331,7 @@ void FolderReader::Run(std::vector<fs::path> folders, fs::path came_from, bool f
         serial = shared->wanted.fetch_add(1) + 1;
         shared->at = folders.empty() ? fs::path() : folders.front();
     }
-    const auto work = [shared, entry, serial, folders = std::move(folders), came_from = std::move(came_from), first_of_many] {
+    const auto work = [shared, kinds = kinds_, entry, serial, folders = std::move(folders), came_from = std::move(came_from), first_of_many] {
 #if defined(_WIN32)
         // No box about an empty card reader.
         SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
@@ -355,7 +356,7 @@ void FolderReader::Run(std::vector<fs::path> folders, fs::path came_from, bool f
                     if (shared->wanted.load() != serial) return;
                     shared->at = f;
                 }
-                list = f.empty() ? Places(true) : ReadFolder(f, shared->wanted, serial);
+                list = f.empty() ? Places(true) : ReadFolder(f, *kinds, shared->wanted, serial);
                 have = true;
                 if (!first_of_many || list.problem.empty()) break;
                 have = false;

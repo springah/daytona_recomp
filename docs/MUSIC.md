@@ -4,16 +4,38 @@ The port can play your own songs in place of the game's, and can take the music
 from your own Dreamcast or Saturn disc image. The game's own files are never
 changed.
 
-`custom_music` under `[Audio]` in `daytona.ini` turns this on or off: `true`, the
-default, plays the songs in the `music` folder in place of the game's; `false`
-plays the game's own music, whatever is in the folder. It is read at start.
+Both are done in the game: F4 (Start+Back on a pad), Sound, "Music". A pad alone is
+enough. (v1.3.0 does not have this page: use the `music` folder and the command below.)
+
+"Your own music" on the Sound page turns your songs on or off. In `daytona.ini` it is
+`custom_music` under `[Audio]`: `true`, the default, plays the songs in the `music`
+folder in place of the game's; `false` plays the game's own music, whatever is in the
+folder. Every change plays from the next start of the game.
 
 ## Your own songs
 
-Put songs in the folder named `music` beside `daytona.ini` (on the Steam Deck / Linux,
-inside `daytona-data`), named after what they replace. The game makes the folder at its
-first start, with a short note in it. (v1.3.0 does not yet: make it yourself.) A folder
-that is there is never touched.
+Choose what the song is for: Beginner, Advanced or Expert, or one of the places behind
+"More songs" (the goals, the replays, course select, name entry, game over, the title
+demo, the online lobby). Then:
+
+- "Choose a song": your folders and drives, with the songs in them.
+- "A song from ...", once you have imported a disc: any song of it, for any place. The
+  Dreamcast disc has the songs of courses this game lacks.
+- "The game's own", where a song of yours is.
+
+The song is copied into the `music` folder under the name of its place, such as
+`beginner.mp3`; the one you chose is not touched. A song that cannot be read is refused
+with the reason, and nothing is changed. If a song of yours is there for that place
+already, the page asks before it goes: that deletes the file in the `music` folder.
+With two files for one place the page says which one plays, and can keep only that one.
+What the songs were called is kept in `music/chosen in the menu.txt`, for the page only.
+
+## The music folder
+
+The page does nothing you cannot do by hand. The `music` folder is beside `daytona.ini`
+(on the Steam Deck / Linux, inside `daytona-data`). The game makes it at its first
+start, with a short note in it. (v1.3.0 does not yet: make it yourself.) Name songs
+after what they replace.
 
 ### File names
 
@@ -60,20 +82,16 @@ from an image of your disc (`.chd`, `.cue` + `.bin`, or `.gdi`).
 
 ### In the game
 
-Press F4 (Start+Back on a pad) and go to Sound > "Music from another version" >
-"Import from a disc image". Pick the image in the list; the page is made for a pad
-alone, and needs no window of another program. The game goes on while it imports, and
-the import goes on with the menu closed. (v1.3.0 does not have this page yet: use the
-command below.)
+F4, Sound, "Music", "Import from a disc image". Pick the image in the list. The game
+goes on while it imports, and the import goes on with the menu closed.
 
 A folder on a drive that does not answer (one that sleeps, a network share that is
 gone) does not hold the list up: after a second it offers the way back and the drives.
 
-The same page says what the three courses play, and chooses it: the game's own songs,
-those of a disc you have imported, or whatever is in the `music` folder. A new choice
-plays from the next start. Your own song for a course (`beginner.wav`, say) always goes
-first, and no file in the `music` folder is changed or deleted for a choice. In
-`daytona.ini` it is `course_songs` under `[Audio]`:
+Then the page has "Play the songs of", which says whose songs the three courses play:
+those of a disc you have imported, the game's own, or whatever is in the `music` folder.
+Your own song for a course always goes first, and no file is changed or deleted for a
+choice. In `daytona.ini` it is `course_songs` under `[Audio]`:
 
 - `auto`, the default ("The music folder" on the page): whatever is in the `music`
   folder plays;
@@ -106,7 +124,7 @@ page in the game, that goes before these copies.
 
 A copy is known by its content: a `beginner.adx`, `advanced.adx` or `expert.adx` that
 is the same, byte for byte, as the song `course_songs.txt` names for that course. So
-one you copied there yourself gives way too. And if you change that line in
+one you copied there yourself gives way too (one chosen on the page does not). And if you change that line in
 `course_songs.txt`, a copy of the song it named before counts as your own song from
 then on, and goes first: delete it.
 
@@ -117,8 +135,8 @@ hold the import up.
 ### Where the songs go
 
 Every song of the disc goes to `music/imported/<dreamcast | saturn-cce | ...>/`, with
-an `import.txt` saying what each one is as far as known. Copy one into `music` under
-a song's name (see "File names") to use it there.
+an `import.txt` saying what each one is as far as known. To use one somewhere, choose it
+on the page, or copy it into `music` under a song's name (see "File names").
 
 `course_songs.txt` beside them says which three are the courses' songs. For a disc the
 port does not know it is empty: put file names in, and the set can be chosen like the

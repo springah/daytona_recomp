@@ -2,6 +2,8 @@
 // them the three courses play ([Audio] course_songs). See dt_music_sets.cpp.
 #pragma once
 
+#include "dt_own_songs.h"
+
 #include <array>
 #include <filesystem>
 #include <string>
@@ -27,6 +29,11 @@ struct ImportedSet {
     std::string title;                           // "Dreamcast, Daytona USA"
     int songs = 0;                               // the .adx files in it
     std::array<std::string, kCourses> course;    // the file that is a course's song; empty = none
+    struct Song {
+        std::string file;
+        std::string about;                       // what import.txt says it is; may be empty
+    };
+    std::vector<Song> list;                      // the .adx files, by name
     bool playable() const { return !course[0].empty() || !course[1].empty() || !course[2].empty(); }
 };
 
@@ -36,10 +43,12 @@ struct Library {
     std::vector<ImportedSet> sets;               // by title
     struct InFolder {
         std::string own;                         // the player's file for this course; empty = none
+        std::string own_shown;                   // ... and what the song is called
         std::string copy_of;                     // the set whose song <place>.adx is, byte for byte
         std::vector<std::filesystem::path> copies;   // ... and that file (on Linux "Beginner.adx" may be one too)
     };
     std::array<InFolder, kCourses> folder;
+    std::array<std::vector<OwnFile>, kSlotCount> slot;   // the files for each slot, the one that plays first
     const ImportedSet* Find(std::string_view id) const;
 };
 Library ReadLibrary(const std::filesystem::path& music_dir);
@@ -48,13 +57,13 @@ Library ReadLibrary(const std::filesystem::path& music_dir);
 // else is "auto", with the reason in `why` (may be null).
 std::string UsableChoice(const Library& library, const std::string& choice, std::string* why = nullptr);
 
-// Who gives course `i` its song under `choice` (already usable).
+// Who gives course `i` its song under `choice` (already usable); `without_own`: were the player's own not there.
 struct CourseSong {
     enum class From { kGame, kOwn, kSet } from = From::kGame;
-    std::string text;                            // "The game's own", "Your own beginner.wav", a set's title
+    std::string text;                            // "The game's own", "beginner.wav", a set's title
     std::string set;                             // kSet: its id
 };
-CourseSong SongOfCourse(const Library& library, const std::string& choice, size_t i);
+CourseSong SongOfCourse(const Library& library, const std::string& choice, size_t i, bool without_own = false);
 
 // The set the menu shows as chosen: `choice` itself, or for "auto" the set all of whose songs in the
 // music folder are its copies; "game" when there are none, "" when they are mixed.
