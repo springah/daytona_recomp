@@ -6,7 +6,7 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.3.0 — 2026-12-26
 
 - **A new settings menu behind F4, Start+Back or both stick clicks.** A list on the left (Display, Sound, Controls,
   Achievements, Updates, Debug, Quit) and a few rows a page, for a pad, the keyboard or the mouse. A change applies at

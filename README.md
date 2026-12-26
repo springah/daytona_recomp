@@ -22,8 +22,9 @@ its last build.
 
 1. Download the Windows zip or the Steam Deck / Linux AppImage from
    [Releases](https://github.com/springah/daytona_recomp/releases). The newest
-   one is **v1.2.16**; this page describes the source, which is ahead of it, and
-   says what is not in a release yet.
+   one is [**v1.3.0**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.0).
+   It goes out for testing first: the update check in the game offers it once it
+   is marked as the latest release.
 2. Start `daytona.exe` or the AppImage.
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it.
@@ -50,12 +51,8 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - A list of the game's achievements (F7)
 - A set-up window that takes your game package and unpacks it
 - One file to download: `daytona.exe` with no DLLs, or an AppImage
-- Update check: Windows downloads and installs, Linux opens the new version's page
-
-Not in a release yet:
-
-- The settings menu described below
-- An update install that survives being cut off (Windows)
+- Update check: Windows downloads and installs, and puts itself right when that is
+  cut off; Linux opens the new version's page
 - Your own music from a `music` folder, or from your own Dreamcast or Saturn
   disc image; see [docs/MUSIC.md](docs/MUSIC.md)
 - Anisotropic filtering, for sharper road and ground at a distance
@@ -80,19 +77,18 @@ beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
 for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
 
-This menu is new and not in a release yet; v1.2.16 has another one. So far it
+This menu is new in v1.3.0. So far it
 has only been tried by scripted runs: on Windows, on Linux in WSL on software
 Vulkan, and on a Steam Deck in Desktop Mode and in Gaming Mode. Not by hand,
 not with a real wheel. `settings_menu = old` under `[Display]` brings back
-the one of v1.2.16 for now.
+the one of v1.2.16, for this one release.
 
 ## Build
 
 On Windows, with your own package:
 
 ```powershell
-# (--branch ports-menu: what this page describes is not merged into the default branch yet)
-git clone -c core.symlinks=true --recurse-submodules --branch ports-menu https://github.com/springah/daytona_recomp
+git clone -c core.symlinks=true --recurse-submodules https://github.com/springah/daytona_recomp
 cd daytona_recomp
 .\build.ps1 -GameSource "D:\path\to\your\content\package" -Run
 ```

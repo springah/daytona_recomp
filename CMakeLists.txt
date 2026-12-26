@@ -110,7 +110,10 @@ cmake_minimum_required(VERSION 3.25)
 # fixes from a review of v1.2.13 / v1.2.14 (saving daytona.ini, the pause notice).
 # 1.2.16: the log file is written on a background thread (a write to a slow
 # disk froze the game for a moment when it came from the game's main thread).
-project(daytona VERSION 1.2.16 LANGUAGES C CXX)
+# 1.3.0: a new settings menu (ports_menu, shared with the sibling ports), an
+# update install on Windows that survives being cut off, your own music, and a
+# window that gives nothing to draw on is asked again.
+project(daytona VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

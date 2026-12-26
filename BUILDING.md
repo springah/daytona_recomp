@@ -72,8 +72,7 @@ The package this tree was prepared against: title/media `XA-2845`, media ID
 ### The short road (Windows): `build.ps1`
 
 ```powershell
-# (--branch ports-menu: this page describes that branch, which is not merged into the default one yet)
-git clone -c core.symlinks=true --recurse-submodules --branch ports-menu https://github.com/springah/daytona_recomp
+git clone -c core.symlinks=true --recurse-submodules https://github.com/springah/daytona_recomp
 cd daytona_recomp
 .\build.ps1 -GameSource "D:\path\to\your\content\package" -Run
 ```
@@ -93,7 +92,7 @@ who wants to see what the script does.
 ### 1. Clone (SDK included)
 
 ```sh
-git clone -c core.symlinks=true --recurse-submodules --branch ports-menu <repo-url> daytona_recomp
+git clone -c core.symlinks=true --recurse-submodules <repo-url> daytona_recomp
 ```
 
 The [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) is a submodule at
