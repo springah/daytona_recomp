@@ -355,6 +355,33 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   (The update from v1.2.16 itself is still made by v1.2.16's own way, which
   has none of this.)
 
+STARTED BY RECOMPLAUNCHER
+  The game leaves updates to the launcher then, and says so on the Updates
+  page. The game, daytona.ini, the saves, music\, cache\ and logs\ are all in
+  the launcher's data folder, recompdata inside the game's folder.
+  With "Skip Easy Setup", if you have saves in Documents\daytona and none in
+  the launcher's folder, everything stays where it was: daytona.ini, music\
+  and logs\ next to daytona.exe, the saves in Documents\daytona. The last line
+  of the Debug page says so. To go over to the launcher's folder, close the
+  game, copy what is in Documents\daytona into recompdata\saves and
+  daytona.ini into recompdata.
+  Set up by the launcher's Easy Setup, the game always uses recompdata. Saves
+  you made before stay in Documents\daytona, and the game tells you while
+  recompdata has none; copy them over in the same way.
+  The launcher tells the game with two variables, RECOMPLAUNCHER and
+  RECOMPLAUNCHER_DATA. If the game believes it was started by the launcher and
+  was not, one of them was left set on your PC: remove it.
+
+IF THE GAME SAYS IT DID NOT START
+  - "cannot write to this folder": the game writes a log at every start, and
+    could not. The message says which folder and what to do; mostly the game
+    is in a place Windows protects, such as Program Files. Move its folder.
+  - "the name of the folder it is in is too long": all folders above
+    daytona.exe count, and a Japanese, Chinese or Korean letter counts three
+    times. Such a path can crash the graphics driver and the whole PC, so the
+    game does not start from it. Move it to a short one, such as
+    Games\Daytona right on a drive.
+
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer and
   have been checked screen by screen against the emulated one. Known, and you

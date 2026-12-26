@@ -234,6 +234,13 @@ SOUND
   does not bring the gaps back. REX_AUDIO_PACE_CALLBACKS=false in the
   environment turns that off.
 
+IF IT DOES NOT START
+  If the game cannot write to its folder it ends at once, with the reason at
+  the end of daytona-data/deck-report.txt, or, where that cannot be written
+  either, of ~/.local/share/daytona_recomp/deck-report.txt.
+  Started by RecompLauncher, the game leaves updates to the launcher and says
+  so on the Updates page of the settings.
+
 OTHER SWITCHES
   --update               open the set-up window and ask GitHub whether a newer
                          release exists (nothing is downloaded: a new version
