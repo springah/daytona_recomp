@@ -8,6 +8,13 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Fixed on the Steam Deck / Linux: a start that stood still without a picture while the machine was very busy.** With
+  every core of a Deck busy it was between a quarter and a third of the starts. A new thread of the game could miss the
+  call to start and then slept for good; that code was there from the first version. By script on a Deck, with eight busy
+  programs beside it: 12 of 40 starts stood before the fix, none of 40 after it. Windows does not have this fault.
+  The starts without a picture seen earlier in WSL under a heavy load most likely have the same cause; that was not tried
+  again. A rarer form, where the game went on but its pictures stayed empty, was not caught at work and is not explained;
+  it did not come up in those 40 starts.
 - **More than one button for a gear, or for any other action of a steering wheel.** Asked for by the owner of a
   Thrustmaster T300RS with a TH8A shifter, to be forgiven a wrong shift: with the places 1 and 3 both on gear 1, either
   gives it. F4 > Controls > Steering wheel > Pedals and buttons > "Wheel buttons" looks as before; when a new button is
@@ -158,8 +165,9 @@ per-platform build and packaging notes.
   have a thin outline there now.
 - **Known, and not new: on a PC that is very busy while the game starts, it can stay without a picture.** Seen only
   under a heavy load made on purpose, on Linux in WSL with the picture drawn by the processor: 7 of 10 starts of this
-  version and 8 of 11 of v1.2.16 had none after 20 seconds, and 12 of 12 had one without that load. Not seen on a Deck.
-  The cause is not known. Closing the game and starting it again when the PC is calmer is the way round it.
+  version and 8 of 11 of v1.2.16 had none after 20 seconds, and 12 of 12 had one without that load.
+  Closing the game and starting it again when the PC is calmer is the way round it. (Later seen on a Deck too, and a
+  cause was found: see the version after this one.)
 - **A new `daytona.ini` is shorter.** It no longer has `menu_pauses_game` nor the settings that only the emulated
   renderer looked at: `letterbox`, `safe_area_x`, `safe_area_y`, `upscaler`, `cas_sharpness`, `fsr_quality`, `dither`
   and `debug_overlay`. A file that has them keeps them, and they are read as before. Checked by script on Windows and
