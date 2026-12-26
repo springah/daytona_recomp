@@ -27,6 +27,13 @@ per-platform build and packaging notes.
   their size and date beside them.
 - **The `music` folder is there from the first start**, with a short note in it: the names a song can have, and where the
   import is. A folder that is there already is never touched, whatever is or is not in it. Checked by script on Windows.
+- **`.ogg` (Vorbis) and `.flac` songs in the `music` folder, and `.mp3` on the Steam Deck / Linux as on Windows.** Read by
+  three small decoders that are now in the port (dr_mp3, dr_flac and stb_vorbis, `thirdparty/audio_decoders`). MP3 no
+  longer goes through FFmpeg on Windows: one decoder on every system. What a file says of itself is not trusted: no
+  decoder gets more than 32 MB of its own, ten minutes are the most that is read, and a file that is damaged, cut short or
+  not what its name says costs a line in the log and the game plays its own song. Checked with test tones made with FLAC
+  1.4.3 and VLC: `.flac` gives the original samples exactly, `.mp3` and `.ogg` within what the formats lose; about 4,700
+  files damaged at random or forged on purpose, with the memory checks of LLVM's sanitizers on, without a fault.
 
 ## v1.3.0 — 2026-12-26
 

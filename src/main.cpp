@@ -786,7 +786,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "[Audio]\n"
         << "# Your own songs in place of the game's: put them in a folder named music\n"
         << "# beside this file, named beginner, advanced, expert, extra, course_select,\n"
-        << "# name_entry, ... (.wav or .adx; .mp3 too on Windows), or as the game's own\n"
+        << "# name_entry, ... (.mp3, .ogg, .flac, .wav or .adx), or as the game's own\n"
         << "# files are named. false = the game's own music, whatever is in the folder.\n"
         << "# Read when the game starts.\n"
         << "custom_music = true\n"

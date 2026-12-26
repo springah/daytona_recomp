@@ -18,7 +18,7 @@
 //     give it one from an imported disc (music/imported/<set>/; dt_music_sets.cpp).
 //   * A ready-made .adx is played as it is. If the game's own file loops and it does not, it is
 //     given a loop over the whole song (the same audio, a new header; kept in the cache).
-//   * A .wav (or .mp3 where the build has FFmpeg's MP3 decoder) is converted to ADX here, by
+//   * A .wav, .flac, .ogg or .mp3 (the last three: dt_song_decode.cpp) is converted to ADX here, by
 //     the encoder below: resampled to the game file's rate, made stereo or mono as the game's
 //     file is, levelled (below), and looped from its start to its end when the game's own file
 //     loops (a loop stored in the WAV's `smpl` chunk is used instead). The result is kept in
@@ -42,6 +42,7 @@
 #include "dt_music.h"
 #include "dt_music_internal.h"
 #include "dt_music_sets.h"
+#include "dt_song_decode.h"
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -64,19 +65,6 @@
 #include <string_view>
 #include <vector>
 
-#if DT_MUSIC_MP3
-extern "C" {
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4101 4244 5033)
-#endif
-#include "libavcodec/avcodec.h"
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-}  // extern "C"
-#endif
-
 REXCVAR_DEFINE_BOOL(custom_music, true, "Audio",
                     "Play your own songs from the music folder beside daytona.ini in place of the "
                     "game's (read when the game starts)");
@@ -96,18 +84,10 @@ fs::path g_music_dir;
 fs::path g_cache_dir;
 
 // Song files read, best first when two have the same name.
-constexpr std::string_view kReadable[] = {".adx", ".wav"
-#if DT_MUSIC_MP3
-                                          ,
-                                          ".mp3"
-#endif
-};
-// Known as songs but not read (yet): said so in the log instead of "not a song's name".
-constexpr std::string_view kNotRead[] = {".ogg", ".flac", ".opus", ".m4a", ".aac", ".wma",
-#if !DT_MUSIC_MP3
-                                         ".mp3",
-#endif
-                                         ".aif", ".aiff"};
+constexpr std::string_view kReadable[] = {".adx", ".wav", ".flac", ".ogg", ".mp3"};
+constexpr std::string_view kReadableText = ".mp3, .ogg, .flac, .wav or .adx";
+// Known as songs but not read: said so in the log instead of "not a song's name".
+constexpr std::string_view kNotRead[] = {".opus", ".m4a", ".aac", ".wma", ".aif", ".aiff"};
 
 std::string LowerAscii(std::string_view s) {
     std::string out(s);
@@ -567,118 +547,6 @@ bool DecodeWav(const fs::path& path, Pcm& out, std::string& why) {
     return true;
 }
 
-#if DT_MUSIC_MP3
-// MP3 through the FFmpeg the SDK already builds for the game's own sound (libavcodec with the
-// MP3 decoder and the MPEG audio parser; no libavformat, so the ID3 tags are stepped over here).
-bool DecodeMp3(const std::vector<uint8_t>& file, Pcm& out, std::string& why) {
-    size_t pos = 0, end = file.size();
-    if (end >= 10 && std::memcmp(file.data(), "ID3", 3) == 0) {
-        const size_t size = (size_t(file[6] & 0x7f) << 21) | (size_t(file[7] & 0x7f) << 14) |
-                            (size_t(file[8] & 0x7f) << 7) | size_t(file[9] & 0x7f);
-        pos = 10 + size + ((file[5] & 0x10) ? 10 : 0);
-    }
-    if (end >= pos + 128 && std::memcmp(file.data() + end - 128, "TAG", 3) == 0) end -= 128;
-    if (pos >= end) {
-        why = "no audio in it";
-        return false;
-    }
-    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_MP3);
-    if (codec == nullptr) {
-        why = "this build has no MP3 decoder";
-        return false;
-    }
-    AVCodecParserContext* parser = av_parser_init(AV_CODEC_ID_MP3);
-    AVCodecContext* ctx = avcodec_alloc_context3(codec);
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-    bool ok = parser && ctx && pkt && frame && avcodec_open2(ctx, codec, nullptr) >= 0;
-    std::vector<uint8_t> buf(end - pos + AV_INPUT_BUFFER_PADDING_SIZE, 0);
-    std::memcpy(buf.data(), file.data() + pos, end - pos);
-    auto drain = [&]() {
-        while (true) {
-            const int r = avcodec_receive_frame(ctx, frame);
-            if (r < 0) return;   // EAGAIN, EOF or a bad frame: carry on with the next packet
-            const int ch = frame->channels;
-            int n = frame->nb_samples;
-            if (ch <= 0 || ch > 8 || frame->sample_rate <= 0 || n <= 0) {   // nothing usable in it
-                av_frame_unref(frame);
-                continue;
-            }
-            if (out.channels == 0) {
-                out.channels = uint32_t(ch);
-                out.rate = uint32_t(frame->sample_rate);
-            }
-            const size_t max_frames = size_t(kMaxSeconds * out.rate);   // the same cut as a WAV's
-            if (uint32_t(ch) == out.channels && uint32_t(frame->sample_rate) == out.rate &&
-                out.frames() < max_frames) {
-                if (out.frames() + size_t(n) > max_frames) {
-                    n = int(max_frames - out.frames());
-                    out.cut = true;
-                }
-                const size_t at = out.samples.size();
-                out.samples.resize(at + size_t(n) * ch);
-                float* dst = out.samples.data() + at;
-                for (int i = 0; i < n; ++i) {
-                    for (int c = 0; c < ch; ++c) {
-                        float v = 0.0f;
-                        switch (frame->format) {
-                            case AV_SAMPLE_FMT_FLTP: v = reinterpret_cast<float*>(frame->extended_data[c])[i]; break;
-                            case AV_SAMPLE_FMT_FLT: v = reinterpret_cast<float*>(frame->data[0])[i * ch + c]; break;
-                            case AV_SAMPLE_FMT_S16P: v = reinterpret_cast<int16_t*>(frame->extended_data[c])[i] / 32768.0f; break;
-                            case AV_SAMPLE_FMT_S16: v = reinterpret_cast<int16_t*>(frame->data[0])[i * ch + c] / 32768.0f; break;
-                            case AV_SAMPLE_FMT_S32P: v = float(reinterpret_cast<int32_t*>(frame->extended_data[c])[i] / 2147483648.0); break;
-                            default: break;
-                        }
-                        dst[size_t(i) * ch + c] = std::isfinite(v) ? v : 0.0f;
-                    }
-                }
-            } else if (out.frames() >= max_frames) {
-                out.cut = true;
-            }
-            av_frame_unref(frame);
-        }
-    };
-    const size_t total = end - pos;
-    size_t at = 0;
-    while (ok && at < total && !out.cut) {
-        uint8_t* data = nullptr;
-        int size = 0;
-        const int chunk = int(std::min<size_t>(total - at, 1 << 20));
-        const int used = av_parser_parse2(parser, ctx, &data, &size, buf.data() + at, chunk, AV_NOPTS_VALUE,
-                                          AV_NOPTS_VALUE, 0);
-        if (used < 0) break;
-        at += size_t(used);
-        if (size > 0) {
-            pkt->data = data;
-            pkt->size = size;
-            if (avcodec_send_packet(ctx, pkt) >= 0) drain();
-        } else if (used == 0) {
-            break;
-        }
-    }
-    if (ok) {
-        uint8_t* data = nullptr;
-        int size = 0;
-        av_parser_parse2(parser, ctx, &data, &size, nullptr, 0, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
-        if (size > 0) {
-            pkt->data = data;
-            pkt->size = size;
-            if (avcodec_send_packet(ctx, pkt) >= 0) drain();
-        }
-        if (avcodec_send_packet(ctx, nullptr) >= 0) drain();
-    }
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
-    avcodec_free_context(&ctx);
-    if (parser) av_parser_close(parser);
-    if (out.channels == 0 || out.samples.empty()) {
-        why = "no MP3 audio could be decoded from it";
-        return false;
-    }
-    return true;
-}
-#endif
-
 // To the game file's rate and channel count, levelled, as 16-bit samples. The loop (frames, end
 // exclusive) comes back in the new rate, its start moved onto a 32-sample block as ADX needs (a
 // few samples of silence are put in front for that), and the song is cut at its end. The
@@ -873,17 +741,9 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
     Pcm pcm;
     bool decoded = false;
     if (song.ext == ".wav") decoded = DecodeWav(song.path, pcm, why);
-#if DT_MUSIC_MP3
-    if (song.ext == ".mp3") {
-        // Ten minutes of MP3 at its highest rate is under 25 MB; the rest is not decoded anyway.
-        std::vector<uint8_t> file;
-        if (!ReadFile(song.path, file, size_t(64) << 20)) {
-            why = "it could not be read";
-            return false;
-        }
-        decoded = DecodeMp3(file, pcm, why);
-    }
-#endif
+    if (song.ext == ".flac") decoded = DecodeFlac(song.path, pcm, why);
+    if (song.ext == ".ogg") decoded = DecodeOgg(song.path, pcm, why);
+    if (song.ext == ".mp3") decoded = DecodeMp3(song.path, pcm, why);
     if (!decoded) return false;
     if (pcm.rate == 0 || pcm.frames() < size_t(kMinSeconds * pcm.rate)) {
         why = fmt::format("shorter than {:.0f} second", kMinSeconds);
@@ -977,11 +837,6 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
         REXLOG_WARN("music: custom_music = false, so the songs in {} are not played", folder);
         return;
     }
-#if DT_MUSIC_MP3
-    constexpr std::string_view kReadableText = ".adx, .wav or .mp3";
-#else
-    constexpr std::string_view kReadableText = ".adx or .wav";
-#endif
     for (const std::string& name : not_read) {
         REXLOG_WARN("music: {} is not used: this kind of file is not read yet (use {})", name, kReadableText);
     }
@@ -1152,11 +1007,6 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
 void MakeFolder() {
     std::error_code ec;
     if (g_music_dir.empty() || fs::exists(g_music_dir, ec) || ec) return;
-#if DT_MUSIC_MP3
-    constexpr std::string_view kKinds = ".wav, .mp3 or .adx";
-#else
-    constexpr std::string_view kKinds = ".wav or .adx";
-#endif
     std::string text = fmt::format(
         "YOUR OWN MUSIC\n"
         "\n"
@@ -1167,7 +1017,7 @@ void MakeFolder() {
         "  attract                                 the title's demo\n"
         "  beginner_goal, beginner_replay          and the same for the other courses\n"
         "\n"
-        "For example: beginner{}. They play from the next start of the game, which\n"
+        "For example: beginner.mp3. They play from the next start of the game, which\n"
         "converts each one once. The game's own files are never changed.\n"
         "\n"
         "You own Daytona USA on the Dreamcast or the Saturn? The game can take the music\n"
@@ -1177,7 +1027,7 @@ void MakeFolder() {
         "More: https://github.com/springah/daytona_recomp/blob/main/docs/MUSIC.md\n"
         "\n"
         "You can delete this file. The folder is made again only when it is gone.\n",
-        kKinds, ".wav");
+        kReadableText);
 #if defined(_WIN32)
     for (size_t at = 0; (at = text.find('\n', at)) != std::string::npos; at += 2) text.insert(at, 1, '\r');
 #endif

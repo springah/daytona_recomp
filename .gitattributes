@@ -10,6 +10,9 @@
 # `rexglue codegen` writes it anew, with LF: checked out like that, it does not show as modified after a build.
 daytona_manifest.toml text eol=lf
 
+# Other projects' files, kept byte for byte (their sums are in the folder's README).
+thirdparty/audio_decoders/* -text
+
 # The AppImage start script and desktop entry run on Linux.
 dist/AppRun text eol=lf
 *.desktop text eol=lf

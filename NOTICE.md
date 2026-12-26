@@ -41,8 +41,9 @@ The ReXGlue SDK (`thirdparty/rexglue-sdk`) is a separate project under its own
 BSD 3-Clause licence, itself derived from the Xenia project (Copyright (c) 2022,
 Ben Vanik and Xenia project contributors), pinned here as a submodule at a
 tagged release. plume (`thirdparty/plume`, MIT) and smol-v (`thirdparty/smol-v`)
-are likewise separate projects. The full set of licences that ships with a
-binary bundle is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+are likewise separate projects, and so are the decoders in
+`thirdparty/audio_decoders` (dr_mp3 and dr_flac, MIT-0; stb_vorbis, MIT). The
+full set of licences that ships with a binary bundle is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 The settings overlay's font, embedded in the executable as `src/dt_overlay_font.h`,
 is a Latin subset of **Roboto Medium** (Copyright 2011 Google Inc.), licensed

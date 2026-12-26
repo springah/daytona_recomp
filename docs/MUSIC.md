@@ -28,7 +28,10 @@ A game file's own name (`d1a_bgm04_int.wav`, as in the game's
 
 ### Formats and conversion
 
-- `.wav` and ready-made `.adx` files work everywhere, `.mp3` on Windows only.
+- `.mp3`, `.ogg` (Vorbis), `.flac`, `.wav` and ready-made `.adx` files, on Windows and
+  on the Steam Deck / Linux. (v1.3.0 reads `.wav` and `.adx`, and `.mp3` on Windows only.)
+  With two files for the same song, the first of `.adx`, `.wav`, `.flac`, `.ogg`, `.mp3`
+  is used. Opus, AAC (`.m4a`) and WMA are not read.
 - A song is converted to the game's format on the first start after it is added or
   changed. That takes about a second for a four-minute song, and the result is kept
   in `cache/music`.

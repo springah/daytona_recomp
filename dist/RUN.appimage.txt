@@ -180,16 +180,15 @@ YOUR OWN MUSIC
   game's media/rom/sound/adx) replaces just that file and wins over the
   friendly name.
 
-  .wav and ready-made .adx files are read; .mp3 is not read on Linux yet
-  (convert it to .wav; the log says so). The first start after a song is
-  added or changed converts it (about a second for a four-minute song) and
-  keeps the result in daytona-data/cache/music; songs longer than ten
-  minutes are cut there. Songs are levelled to the game's own loudness. A
-  race song loops from its start to its end, or over the loop stored in the
-  WAV if it has one. A ready-made .adx is used as it is if it is the plain
-  kind the game's own songs are, with as many channels (a mono .adx for a
-  stereo song is refused; a mono .wav is converted to stereo). The log says
-  what replaced what, and why a file was not used. Your game files are
+  .mp3, .ogg (Vorbis), .flac, .wav and ready-made .adx files are read. The
+  first start after a song is added or changed converts it (about a second
+  for a four-minute song) and keeps the result in daytona-data/cache/music;
+  songs longer than ten minutes are cut there. Songs are levelled to the
+  game's own loudness. A race song loops from its start to its end, or over
+  the loop stored in the WAV if it has one. A ready-made .adx is used as it
+  is if it is the plain kind the game's own songs are, with as many channels
+  (a mono .adx for a stereo song is refused; the other kinds are converted
+  to stereo). The log says what replaced what, and why a file was not used. Your game files are
   never changed. custom_music = false under [Audio] in daytona.ini (or "Your
   own music" on the Sound page of the F4 settings, from the next start) plays
   the game's own music.
