@@ -8,6 +8,21 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **More than one button for a gear, or for any other action of a steering wheel.** Asked for by the owner of a
+  Thrustmaster T300RS with a TH8A shifter, to be forgiven a wrong shift: with the places 1 and 3 both on gear 1, either
+  gives it. F4 > Controls > Steering wheel > Pedals and buttons > "Wheel buttons" looks as before; when a new button is
+  pressed for a row that has one, it now asks whether to add it, to replace the old one or to leave it, where it used to
+  replace it without a word. Four at most. One of several goes when it is pressed again for its row; X takes all away, as
+  before. In `daytona.ini` the name is simply there more than once in `[Wheel] buttons`: `gear1:12 gear1:14`. The old
+  settings screen shows all of them, and "Assign" there replaces them.
+  The gear is in while any of its buttons is held; between two places of one gear the game gets neutral for as long as the
+  shifter itself is between them, and not at all if they overlap. With two different gears held at once the lower one
+  counts, as before; so it does when a line written by hand has one button on two gears, which the page and the log say.
+  The page and the wheel log name the button that gave the gear.
+  A line with each name once means what it did. v1.3.0 and v1.2.16 read a line with a repeated name too, and take its
+  last button only; v1.3.0's menu writes just that one when a button is changed there.
+  Checked by script on Windows with a stand-in wheel and shifter, in a race with the manual gearbox. **Not checked:** a
+  real shifter.
 - **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music from another version": a
   list of folders and disc images (`.chd`, `.cue`, `.gdi`) to pick from with a pad, the keyboard or the mouse, no window
   of another program: made for a Steam Deck's Gaming Mode as well. The import is the one `--import_music` does, on a thread

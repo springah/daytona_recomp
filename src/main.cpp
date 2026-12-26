@@ -793,7 +793,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# a:0 b:1 x:2 y:3 shift_up:4 shift_down:5 back:8 start:9 (Logitech's\n"
         << "# order; a Thrustmaster T300RS gets its own) with the d-pad from the hat. For an H-pattern shifter add its\n"
         << "# positions: gear1:12 gear2:13 gear3:14 gear4:15. A button on another\n"
-        << "# device: name:vendor:product/number (shift_up:1DD2:100C/0).\n"
+        << "# device: name:vendor:product/number (shift_up:1DD2:100C/0). A name may be\n"
+        << "# there up to four times, and any of its buttons does it (gear1:12 gear1:14).\n"
         << "buttons = auto\n"
         << "# Part of the device's name, for a wheel that is not recognised as one.\n"
         << "device =\n"
@@ -2925,9 +2926,12 @@ public:
             ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
             const auto pairs = ParseButtons(info.buttons_map);
             for (const auto& [name, label] : kButtonRows) {
-                std::string value;
+                std::string value;   // "button 0 on 044F:B660, button 2 on 044F:B660"
                 for (const auto& [n, v] : pairs) {
-                    if (n == name) value = v;
+                    if (n != name) continue;
+                    const size_t slash = v.find('/');
+                    value += (!value.empty() ? ", button " : "button ") +
+                             (slash == std::string::npos ? v : v.substr(slash + 1) + " on " + v.substr(0, slash));
                 }
                 const auto slot = std::find(rex::input::kWheelButtonNames.begin(),
                                             rex::input::kWheelButtonNames.end(), name);
@@ -2958,10 +2962,8 @@ public:
                     ImGui::SameLine();
                     if (value.empty()) {
                         ImGui::TextDisabled("not set");
-                    } else if (const size_t slash = value.find('/'); slash != std::string::npos) {
-                        ImGui::Text("button %s on %s", value.c_str() + slash + 1, value.substr(0, slash).c_str());
                     } else {
-                        ImGui::Text("button %s", value.c_str());
+                        ImGui::TextWrapped("%s", value.c_str());
                     }
                 }
                 ImGui::PopID();

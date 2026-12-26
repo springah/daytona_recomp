@@ -152,7 +152,9 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   shows what the game reads, so you can see a pedal work. "Wheel buttons"
   there has the buttons, set the same way (Esc cancels; the wheel's own B is
   an answer like any other). X or Delete puts an axis back to auto and
-  leaves a button row without a button. Pedals that share one axis
+  leaves a button row without a button. A new button for a row that has one can
+  be added to it, up to four: two places of a shifter can be the same gear.
+  Pedals that share one axis
   ("Combined") cannot be read on auto, and the page says so: set them to
   "Separate", or set each pedal. Pedals on a USB cable of their own are
   found the same way.

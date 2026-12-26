@@ -79,7 +79,8 @@ CONTROLS
   itself. Its page is F4 > Controls > Steering wheel. If a pedal or a button
   does nothing, set it up by pressing it: "Pedals and buttons" there, choose
   the row, then press the pedal all the way down and let go ("Wheel buttons"
-  has the buttons); a pedal held down as you choose the row is not taken. The
+  has the buttons, up to four for one action: two places of a shifter can be
+  the same gear); a pedal held down as you choose the row is not taken. The
   line under each row shows what the game reads. Pedals that share one axis
   ("Combined") cannot be read on auto, and the page says so: set them to
   "Separate" in the wheel's software, or set each pedal. Pedals on a USB
