@@ -21,7 +21,7 @@ enum class From {
                  // the launcher's: everything stays where it was, as if none had been named
     kOwnWord,    // Linux: the player's variable DAYTONA_DATA
     kBeside,     // Linux: daytona-data beside the AppImage
-    kHome,       // Linux: in the home folder, since the one beside the AppImage cannot be written to
+    kHome,       // Linux: in the home folder, since the one that was to be used cannot be written to
 };
 
 struct Folder {

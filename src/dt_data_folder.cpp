@@ -317,6 +317,17 @@ Folder ByVariable(const fs::path& named) {
 }
 #endif
 
+// kHome: whose word the folder was that dist/AppRun could not write to (variable, launcher, beside), and that folder
+// with it. The words are the script's own, which leaves them in deck-report.txt.
+std::string RefusedFrom() { return rex::platform::env::get("DAYTONA_DATA_REFUSED_FROM").value_or(""); }
+std::string RefusedInWords() {
+    const std::string folder = rex::platform::env::get("DAYTONA_DATA_REFUSED").value_or("the other one");
+    const std::string from = RefusedFrom();
+    if (from == "variable") return folder + ", which the variable DAYTONA_DATA names,";
+    if (from == "launcher") return folder + ", which RecompLauncher names (the variable " + kVariableName + "),";
+    return folder + ", beside the AppImage,";
+}
+
 Folder Decide() {
     if (const fs::path given = rex::to_path(rex::cvar::GetFlagByName("data_root")); !given.empty()) {
         From from = From::kArgument;
@@ -425,8 +436,13 @@ void EndIfNotWritable(const fs::path& exe_dir) {
                     "right, or move the AppImage and the folder together to another place.";
             break;
         case From::kHome:
-            text += "The game uses that folder because it cannot write beside the AppImage either. Move the AppImage "
-                    "to a place you can write to, such as your home folder.";
+            text += "The game uses that folder because " + RefusedInWords() + " cannot be written to either. " +
+                    (RefusedFrom() == "variable"
+                         ? "Is it read-only, full, or on a drive that is not connected? Put that right, or name another folder."
+                     : RefusedFrom() == "launcher"
+                         ? "Is it read-only, full, or on a drive that is not connected? Put that right, or move the game "
+                           "in the launcher."
+                         : "Move the AppImage to a place you can write to, such as your home folder.");
             break;
     }
     End(text);
@@ -488,7 +504,7 @@ std::string LogLine(const fs::path& saves) {
         case From::kOwnWord: line += Shown(folder.root) + " (from the variable DAYTONA_DATA)"; break;
         case From::kBeside: line += Shown(folder.root) + " (beside the AppImage, the default)"; break;
         case From::kHome:
-            line += Shown(folder.root) + " (in the home folder: the one beside the AppImage cannot be written to)";
+            line += Shown(folder.root) + " (in the home folder, because " + RefusedInWords() + " cannot be written to)";
             break;
     }
     return line + "; saves in " + Shown(saves);

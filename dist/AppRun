@@ -32,6 +32,8 @@ data=""
 # Whose word the folder is, for the game's log and messages: it only sees the
 # --data_root that this script always gives it.
 from=argument
+# The folder that could not be written to, and whose word that one was.
+refused="" refused_from=""
 for arg in "$@"; do
   case "$arg" in
     --readme) cat "$doc/RUN.txt"; exit 0 ;;
@@ -55,13 +57,21 @@ if [ -z "$data" ]; then
   [ -z "$RECOMPLAUNCHER_DATA" ] || from=launcher
   [ -z "$DAYTONA_DATA" ] || from=variable
   if ! mkdir -p "$data" 2>/dev/null || [ ! -w "$data" ]; then
-    from=home
+    refused="$data" refused_from="$from" from=home
     data="${XDG_DATA_HOME:-$HOME/.local/share}/daytona_recomp"
     mkdir -p "$data"
   fi
   set -- "--data_root=$data" "$@"
 fi
-export DAYTONA_DATA_FROM="$from"
+export DAYTONA_DATA_FROM="$from" DAYTONA_DATA_REFUSED="$refused" DAYTONA_DATA_REFUSED_FROM="$refused_from"
+note=""
+case "$refused_from" in
+  variable) note="$refused, which the variable DAYTONA_DATA names," ;;
+  launcher) note="$refused, which RecompLauncher names (the variable RECOMPLAUNCHER_DATA)," ;;
+  beside) note="$refused, beside the AppImage," ;;
+esac
+[ -z "$note" ] || note="data folder: $note cannot be written to; $data is used instead"
+[ -z "$note" ] || echo "$note" >&2
 
 # A note for bug reports: which C library this system has, and whether the
 # game found all of its own.
@@ -69,6 +79,8 @@ mkdir -p "$data" 2>/dev/null
 {
   ldd --version 2>/dev/null | head -1
   ldd "$bin/daytona" 2>&1 | grep -iE "not found" || echo "libraries ok"
+  # Players send this file: the home folder, and with it the account's name, as ~.
+  [ -z "$note" ] || echo "${note//"$HOME"/"~"}"
 } > "$data/deck-report.txt" 2>&1
 
 export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
