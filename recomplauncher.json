@@ -13,7 +13,8 @@
   ],
   "start": {
     "program": ["daytona.exe", "daytona.AppImage", "Daytona.app"],
-    "args": ["--data_root={data}"]
+    "args": ["--data_root={data}"],
+    "opens": "game"
   },
   "prepare": {
     "program": ["daytona.exe", "daytona.AppImage", "Daytona.app"],
@@ -30,6 +31,10 @@
     }
   ],
   "saves": ["{data}/saves"],
+  "exit_codes": {
+    "20": "It could not write to its data folder. Is that folder read-only, full, or on a drive that is not connected? Put that right, or move the game to another place, then press Play again.",
+    "21": "The name of the folder the game is in is too long: with all folders above it, it takes 260 bytes or more, which can crash the graphics driver. Move the game to a library folder with a short name, then press Play again."
+  },
   "folders": {
     "game": [{ "path": "{data}/game" }],
     "saves": [{ "path": "{data}/saves" }],
