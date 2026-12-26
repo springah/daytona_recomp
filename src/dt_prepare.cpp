@@ -411,6 +411,16 @@ void UseParentConsole() {
 #endif
 }
 
+// The package will not do. RecompLauncher's setup screen goes back to the row it was picked in, with
+// the reason, when it reads this line on stdout (its guide, "prepare").
+[[noreturn]] void WrongPackage(const std::string& why) {
+    std::string line = why;
+    std::replace(line.begin(), line.end(), '\n', ' ');
+    std::printf("wrong-input game %s\n", line.c_str());
+    std::fflush(stdout);
+    throw Failure(why);
+}
+
 int Unpack(const fs::path& package, const fs::path& data_root) {
     const fs::path game = data_root / "game";
     const fs::path partial = data_root / "game.partial";
@@ -422,7 +432,8 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     if (!lock.held()) {
         throw Failure(lock.busy() ? "Daytona USA is already being set up. Wait for that to finish, "
                                     "then try again."
-                                  : "Could not write to " + Utf8(data_root) + ".");
+                                  : "Could not write to " + Utf8(data_root) +
+                                        ". Is it read-only, full, or on a drive that is not connected?");
     }
     // What a run that was cut short left behind. Only a run holding the lock
     // gets here, so no other one is still writing it. A run stopped while it
@@ -441,13 +452,17 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         Progress(1.0, "Already set up");
         return 0;
     }
-    if (!have_package) {
-        throw Failure(package.empty()
-                          ? "The game is not unpacked yet. Pick your Daytona USA package "
-                            "(--game=<package>)."
-                          : "Your package was not found: " + Utf8(package));
+    if (package.empty()) {
+        throw Failure("The game is not unpacked yet. Pick your Daytona USA package "
+                      "(--game=<package>).");
     }
-    const Identity identity = ReadIdentity(package);
+    if (!have_package) WrongPackage("Your package was not found: " + Utf8(package));
+    Identity identity;
+    try {
+        identity = ReadIdentity(package);
+    } catch (const Failure& why) {
+        WrongPackage(why.what());
+    }
     if (unpacked && *unpacked == identity) {
         Progress(1.0, "Already set up");
         return 0;
