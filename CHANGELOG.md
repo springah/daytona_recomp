@@ -19,10 +19,11 @@ per-platform build and packaging notes.
   shifter itself is between them, and not at all if they overlap. With two different gears held at once the lower one
   counts, as before; so it does when a line written by hand has one button on two gears, which the page and the log say.
   The page and the wheel log name the button that gave the gear.
-  A line with each name once means what it did. v1.3.0 and v1.2.16 read a line with a repeated name too, and take its
-  last button only; v1.3.0's menu writes just that one when a button is changed there.
-  Checked by script on Windows with a stand-in wheel and shifter, in a race with the manual gearbox. **Not checked:** a
-  real shifter.
+  Two buttons on "Shift up" are one as well: pressing the second while the first is held is no second shift.
+  A line with each name once means what it did. **Going back to v1.3.0 or v1.2.16:** they take the last button of a
+  repeated name only, and once a button is changed in their settings that one is all that is left in the line.
+  Checked by script with a stand-in wheel and shifter, on Windows also in a race with the manual gearbox, and in the
+  Linux build. **Not checked:** a real shifter.
 - **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music from another version": a
   list of folders and disc images (`.chd`, `.cue`, `.gdi`) to pick from with a pad, the keyboard or the mouse, no window
   of another program: made for a Steam Deck's Gaming Mode as well. The import is the one `--import_music` does, on a thread
