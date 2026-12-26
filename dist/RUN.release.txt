@@ -364,7 +364,8 @@ STARTED BY RECOMPLAUNCHER
   daytona.ini, music\ and logs\ next to daytona.exe, the saves in
   Documents\daytona. The end of the Debug page says so. To go over to the
   launcher's folder, close the game, copy what is in Documents\daytona into
-  recompdata\saves and daytona.ini into recompdata.
+  recompdata\saves and daytona.ini into recompdata. Saves that are there
+  already are replaced by this: keep a copy if you want them.
   If a folder with saves cannot be read at a start (its drive or share is
   away), the game uses the folder it used last and says so.
   Set up by the launcher's Easy Setup, the game always uses recompdata. Saves

@@ -291,7 +291,7 @@ bool UsedLast(const fs::path& folder, const fs::path& other) {
 Folder ByVariable(const fs::path& named) {
     using State = Saves::State;
     const fs::path exe_dir = rex::filesystem::GetExecutableFolder();
-    const Folder kept{{}, From::kKept, named};
+    Folder kept{{}, From::kKept, named};
     Folder taken{named, From::kVariable, named};
     std::error_code ec;
     taken.other_ini = fs::exists(exe_dir / kIni, ec) && !fs::exists(named / kIni, ec);
@@ -300,6 +300,7 @@ Folder ByVariable(const fs::path& named) {
     fs::path usual, theirs = SavesFromIni(named);
     if (theirs.empty()) theirs = named / "saves";
     const Saves here = LookAtUsual(usual), there = Look(theirs, theirs.root_path());
+    kept.usual = usual;
     if (usual == theirs) return taken;
     if (here.state == State::kNone) return taken;
     if (here.state == State::kUnknown || there.state == State::kUnknown) {
@@ -311,6 +312,7 @@ Folder ByVariable(const fs::path& named) {
     if (!Newer(here, there)) return taken;
     Folder newer = kept;
     newer.newer_kept = true;
+    newer.went_back = UsedLast(named, exe_dir);
     return newer;
 }
 #endif
@@ -348,7 +350,8 @@ void LookForOldSavesNow(const fs::path& saves) {
     g_old_saves_place = Shown(usual);
     g_old_saves_lead = used.state == Saves::State::kSome ? "There are newer saves in " : "Your earlier saves are still in ";
     g_old_saves = g_old_saves_lead + g_old_saves_place + ", and this start uses " + Shown(saves) +
-                  ": to go on with them, quit, copy what is in the first folder into the second, and start again.";
+                  ": to go on with them, quit, copy what is in the first folder into the second" +
+                  (used.state == Saves::State::kSome ? " (that replaces the older ones there)" : "") + ", and start again.";
 #else
     (void)saves;   // the AppImage has always kept them in its own folder: there is no earlier place
 #endif
@@ -508,16 +511,11 @@ std::string KeptInWords() {
 #ifdef _WIN32
     const Folder& folder = InUse();
     if (folder.from != From::kKept || !folder.unread.empty()) return {};
-    fs::path usual;
-    try {
-        LookAtUsual(usual);
-    } catch (const std::exception&) {
-        return {};
-    }
-    return (folder.newer_kept ? "Your newest saves are in " : "Your saves are in ") + Shown(usual) +
+    return (folder.newer_kept ? "Your newest saves are in " : "Your saves are in ") + Shown(folder.usual) +
            ", so everything stays where it was. The launcher's folder is " + Shown(folder.named) +
            (folder.newer_kept ? ", with older ones" : "") +
-           ": to use that, quit, copy the saves into saves there and daytona.ini beside it.";
+           ": to use that, quit, copy the saves into saves there" +
+           (folder.newer_kept ? " (that replaces the older ones)" : "") + " and daytona.ini beside it.";
 #else
     return {};
 #endif
@@ -536,6 +534,11 @@ std::string StartHint() {
     if (const fs::path& unread = InUse().unread; !unread.empty()) {
         return "The saves in " + WithoutProfile(Shown(unread)) + " cannot be read right now";
     }
+#ifdef _WIN32
+    if (InUse().went_back) {   // the start before showed the player other saves
+        return "The newest saves are in " + WithoutProfile(Shown(InUse().usual)) + ", so the game uses those again";
+    }
+#endif
     return {};
 }
 

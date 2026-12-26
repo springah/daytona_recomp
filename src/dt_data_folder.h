@@ -29,6 +29,8 @@ struct Folder {
     From from = From::kDefault;
     std::filesystem::path named;   // what was named, also when it is not used (kKept)
     bool newer_kept = false;       // kKept: there are saves in the launcher's folder too, older ones
+    bool went_back = false;        // newer_kept, and the start before this one used the launcher's folder
+    std::filesystem::path usual;   // kKept: where the saves are without a data folder
     std::filesystem::path unread;  // a place whose saves cannot be read at this start: the folder used
                                    // last is used again (kKept or kVariable)
     bool other_ini = false;        // kVariable: a daytona.ini beside the executable, none in this folder yet
