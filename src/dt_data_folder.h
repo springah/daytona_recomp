@@ -60,7 +60,9 @@ std::string LogLine(const std::filesystem::path& saves);
 
 // The text with the player's profile folder as %USERPROFILE% (~ on Linux), wherever it stands in
 // it. Its name is his account's, for many people their real one, and players attach the log to
-// public reports. A folder elsewhere stays as it is.
+// public reports. On Windows a Documents folder outside the profile is written as Documents, for the
+// same reason. Any other folder stays as it is. (A neighbour "D:\Documents old" becomes "Documents old":
+// in a sentence a space can also be the path's end, and leaving a name in would be the worse mistake.)
 std::string WithoutProfile(std::string text);
 
 // Every line of the log from here on is written that way, whoever logs it: this port, the menu

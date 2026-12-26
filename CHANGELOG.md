@@ -65,7 +65,8 @@ per-platform build and packaging notes.
   log. It names the folder, says where it came from and what to do, and ends with exit code 20. On Linux, where a message
   box may not show, the text goes to `deck-report.txt`, the file the AppImage leaves its notes in.
 - **No account name in the log.** Every line of it has the player's profile folder as `%USERPROFILE%` (`~` on Linux),
-  whoever writes it. Until now a game folder on the Desktop or in Downloads put the name into the log at every save of the
+  whoever writes it. On Windows a Documents folder that was moved out of the profile is just `Documents`: its path can
+  hold a name too. Until now a game folder on the Desktop or in Downloads put the name into the log at every save of the
   settings, among other lines. `import.txt` beside imported songs names no full path any more; one that is there is only
   written again by an import of that disc.
 - **On Windows the game does not start from a path of 260 bytes or more** (in UTF-8; a Japanese letter is three): a
