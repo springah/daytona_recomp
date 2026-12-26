@@ -33,7 +33,10 @@ per-platform build and packaging notes.
   decoder gets more than 32 MB of its own, ten minutes are the most that is read, and a file that is damaged, cut short or
   not what its name says costs a line in the log and the game plays its own song. Checked with test tones made with FLAC
   1.4.3 and VLC: `.flac` gives the original samples exactly, `.mp3` and `.ogg` within what the formats lose; about 4,700
-  files damaged at random or forged on purpose, with the memory checks of LLVM's sanitizers on, without a fault.
+  files damaged at random or forged on purpose, with the memory checks of LLVM's sanitizers on, without a fault. A song of
+  each kind was found in the game's sound in a race on Windows, and read by the Linux build in WSL, as was the import from
+  the settings menu.
+- [docs/MUSIC.md](docs/MUSIC.md) says where the song `extra` plays: in a race started with the D-pad held to the right.
 
 ## v1.3.0 — 2026-12-26
 

@@ -23,6 +23,12 @@ that is there is never touched.
 
 Such a name replaces the song in both the arcade and the arranged music.
 
+`extra` is the game's fourth race song. No course plays it by itself: hold the D-pad to
+the right (Camera 4) from the mission select until the race has loaded. Down and left
+pick the advanced and the expert course's song in the same way. (Found with test tones
+in an Arcade race on the beginner course; Survival, Challenge and Time Trial play the
+course's own song.)
+
 A game file's own name (`d1a_bgm04_int.wav`, as in the game's
 `media/rom/sound/adx`) replaces just that file, and wins over a friendly name.
 

@@ -188,10 +188,10 @@ YOUR OWN MUSIC
   stored in the WAV if it has one. A ready-made .adx is used as it is if it
   is the plain kind the game's own songs are, with as many channels (a mono
   .adx for a stereo song is refused; the other kinds are converted to
-  stereo). The log says what replaced what, and why a file was not used. Your game files are never changed.
-  custom_music = false under [Audio] in daytona.ini (or "Your own music" on
-  the Sound page of the F4 settings, from the next start) plays the game's
-  own music.
+  stereo). The log says what replaced what, and why a file was not used.
+  Your game files are never changed. custom_music = false under [Audio] in
+  daytona.ini (or "Your own music" on the Sound page of the F4 settings, from
+  the next start) plays the game's own music.
 
   Own the Dreamcast or Saturn version? Its music can be taken from an image
   of your disc (.chd, .cue + .bin, or .gdi). In the game: F4, Sound, "Music
