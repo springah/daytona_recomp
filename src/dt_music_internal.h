@@ -17,9 +17,13 @@ constexpr double kLevelTargetDb = -15.5;
 constexpr double kPeakCeilingDb = -1.0;
 constexpr double kMaxGainDb = 12.0;
 constexpr double kSilenceDb = -60.0;
-// A longer song is cut here, WAV and MP3 alike (memory: a song is held decoded while it is
+// A longer song is cut here, of whatever kind (memory: a song is held decoded while it is
 // converted; ten minutes of 48 kHz stereo holds about 0.5 GB at the peak).
 constexpr double kMaxSeconds = 10.0 * 60.0;
+// A song at 88.2 kHz or more is brought down by a whole number as it is read, each new sample the
+// mean of the old ones it stands for (192 kHz -> 48 kHz): held as it is it would take four times
+// the memory above, and the game's songs are at 44.1 kHz anyway.
+constexpr uint32_t ThinBy(uint32_t rate) { return rate >= 88200 ? rate / 44100 : 1; }
 // A song is at least this long once converted.
 constexpr double kMinSeconds = 1.0;
 

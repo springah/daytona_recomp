@@ -251,13 +251,14 @@ Library ReadLibrary(const fs::path& music_dir) {
             if (its_slot != slot[i]) continue;
             Library::InFolder& there = library.folder[i];
             if (key == kCourseList[i].place && ext == ".adx") {
-                for (const ImportedSet& s : library.sets) {
-                    if (!s.course[i].empty() && SameBytes(path, imported / s.id / rex::to_path(s.course[i]))) {
-                        there.copy_of = s.id;
-                        break;
-                    }
+                const auto set = std::find_if(library.sets.begin(), library.sets.end(), [&](const ImportedSet& s) {
+                    return !s.course[i].empty() && SameBytes(path, imported / s.id / rex::to_path(s.course[i]));
+                });
+                if (set != library.sets.end()) {
+                    there.copy_of = set->id;
+                    there.copies.push_back(path);
+                    continue;
                 }
-                if (!there.copy_of.empty()) continue;
             }
             const std::string name = PathText(path.filename());
             if (there.own.empty() || name < there.own) there.own = name;

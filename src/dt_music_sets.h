@@ -37,6 +37,7 @@ struct Library {
     struct InFolder {
         std::string own;                         // the player's file for this course; empty = none
         std::string copy_of;                     // the set whose song <place>.adx is, byte for byte
+        std::vector<std::filesystem::path> copies;   // ... and that file (on Linux "Beginner.adx" may be one too)
     };
     std::array<InFolder, kCourses> folder;
     const ImportedSet* Find(std::string_view id) const;

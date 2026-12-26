@@ -196,8 +196,8 @@ YOUR OWN MUSIC
   Own the Dreamcast or Saturn version? Its music can be taken from an image
   of your disc (.chd, .cue + .bin, or .gdi). In the game: Start+Select (or
   F4), Sound, "Music from another version", "Import from a disc image", and
-  pick the file; the controls alone do it, in Gaming Mode too. The game goes
-  on meanwhile. The same page chooses whose songs the three courses play, the
+  pick the file; the page is made for the controls alone. The game goes on
+  meanwhile. The same page chooses whose songs the three courses play, the
   game's own or an imported disc's, from the next start; it is course_songs
   under [Audio] in daytona.ini. Your own song for a course always goes first.
   Or from a terminal (Konsole), in the folder that holds the AppImage:

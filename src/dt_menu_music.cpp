@@ -123,21 +123,31 @@ fs::path RememberedFolder() {
     }
 }
 
-void StartImport(const fs::path& image) {
+// False: it could not be started, and the report says why.
+bool StartImport(const fs::path& image) {
     State& s = TheState();
-    if (s.started || s.job.Running()) return;
+    if (s.started || s.job.Running()) return true;
     s.image = dt_music::detail::PathText(image.filename());
     s.have_report = false;
-    try {
-        if (!s.job.Start(image, dt_music::MusicFolder(), false)) return;
-    } catch (const std::system_error&) {
-        return;
+    if (!s.job.Start(image, dt_music::MusicFolder(), false)) {
+        s.report = s.job.Report();
+        s.have_report = true;
+        REXLOG_WARN("music: import from {}: {}", s.image, s.report.refusal);
+        return false;
     }
     s.started = true;
     s.wait_for = 0;
     REXLOG_WARN("music: importing from {}", s.image);
     RememberFolder(image.parent_path());
+    return true;
 }
+
+// What the last import came to: the page a player gets when it ends, and the row that opens it again.
+struct Result {
+    std::string title, text;
+};
+Result ResultOf(pmenu::Model& model, const dt_music::Library& library);
+std::unique_ptr<pmenu::Page> ResultPage(const Result& result);
 
 // ---------------------------------------------------------------------------------------------
 // The file list.
@@ -155,6 +165,31 @@ void TextIn(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 colour, const std::string&
     ImGui::PushStyleColor(ImGuiCol_Text, colour);
     ImGui::RenderTextEllipsis(dl, ImVec2(a.x, y), ImVec2(b.x, y + fs), b.x, s.c_str(), nullptr, &size);
     ImGui::PopStyleColor();
+}
+
+// A letter the font does not have shows as "?". A name of nothing else would tell the player only that,
+// so it says how many letters it has: "???? (4 letters this font does not have)".
+std::string Shown(const dt_music::FolderEntry& e) {
+    const std::string& name = e.name;
+    size_t end = name.size();
+    if (e.kind == dt_music::FolderEntry::Kind::kImage) end = std::min(end, name.rfind('.'));
+    ImFont* const font = ImGui::GetFont();
+    int missing = 0;
+    for (size_t at = 0; at < end;) {
+        const unsigned char first = static_cast<unsigned char>(name[at]);
+        if (first < 0x80) {
+            ++at;
+            if (first == '?') ++missing;   // no valid text (dt_image_list.h)
+            else if ((first >= '0' && first <= '9') || ((first | 0x20) >= 'a' && (first | 0x20) <= 'z')) return name;
+            continue;
+        }
+        unsigned int letter = 0;
+        at += size_t(std::max(1, ImTextCharFromUtf8(&letter, name.data() + at, name.data() + end)));
+        if (letter <= IM_UNICODE_CODEPOINT_MAX && letter != IM_UNICODE_CODEPOINT_INVALID && font->IsGlyphInFont(ImWchar(letter))) return name;
+        ++missing;
+    }
+    if (missing == 0) return name;
+    return fmt::format("{} ({} letter{} this font does not have)", name, missing, missing == 1 ? "" : "s");
 }
 
 // A path that is too long keeps its end: "...\Games\Saturn".
@@ -180,8 +215,7 @@ public:
     std::string title() const override { return kFilesTitle; }
 
     bool nav(pmenu::Menu& menu, pmenu::Nav n) override {
-        Look();
-        const size_t count = listing_ ? listing_->entries.size() : 0;
+        const size_t count = listing_ ? listing_->entries.size() : 0;   // the list as it was last drawn
         switch (n) {
             case pmenu::Nav::Up:
                 if (selected_ > 0) Select(selected_ - 1);
@@ -248,7 +282,7 @@ public:
                 const ImU32 soft = Colour(ImVec4(0.72f, 0.72f, 0.72f, 1.0f));
                 const float about = e.about.empty() ? 0.0f : ImGui::CalcTextSize(e.about.c_str()).x + 12.0f * s;
                 TextIn(dl, ImVec2(a.x + 8.0f * s, a.y), ImVec2(b.x - about - 8.0f * s, b.y), Colour(image ? t.marker : t.text),
-                       image ? e.name : e.kind == dt_music::FolderEntry::Kind::kUp ? "..  (one up)" : e.name + "  >");
+                       image ? Shown(e) : e.kind == dt_music::FolderEntry::Kind::kUp ? "..  (one up)" : Shown(e) + "  >");
                 if (about > 0.0f) TextIn(dl, ImVec2(b.x - about + 4.0f * s, a.y), b, soft, e.about);
                 ImGui::PopID();
             }
@@ -259,8 +293,9 @@ public:
         if (listing_ && !listing_->problem.empty()) line = listing_->problem;
         else if (listing_ && listing_->left_out > 0) line = fmt::format("{} more entries are not shown.", listing_->left_out);
         else if (listing_ && !listing_->folder.empty() && !HasImage()) line = "No .chd, .cue or .gdi file in this folder.";
-        if (reader_.Reading()) line = "Reading...";
-        ImGui::PushStyleColor(ImGuiCol_Text, listing_ && !listing_->problem.empty() && !reader_.Reading() ? t.bad : t.dim);
+        const bool reading = reader_.Reading() && !(reader_.Offered() && listing_ && !listing_->problem.empty());
+        if (reading) line = "Reading...";
+        ImGui::PushStyleColor(ImGuiCol_Text, listing_ && !listing_->problem.empty() && !reading ? t.bad : t.dim);
         ImGui::TextUnformatted(line.c_str());
         ImGui::PopStyleColor();
         if (const dt_music::FolderEntry* e = Current(); e != nullptr && e->kind == dt_music::FolderEntry::Kind::kImage) {
@@ -284,6 +319,7 @@ private:
         return !listing_->entries.empty() && listing_->entries.back().kind == dt_music::FolderEntry::Kind::kImage;   // they are last
     }
     void Look() {
+        reader_.OfferWayOut();
         std::shared_ptr<const dt_music::FolderListing> now = reader_.Listing();
         if (now == listing_) return;
         listing_ = std::move(now);
@@ -291,18 +327,20 @@ private:
         scroll_ = true;
     }
     void Select(size_t i) {
+        reader_.StopWaiting();   // no other list under the player's hands
         selected_ = i;
         scroll_ = true;
     }
     void Choose(pmenu::Menu& menu) {
         const dt_music::FolderEntry* e = Current();
-        if (e == nullptr || reader_.Reading()) return;
+        if (e == nullptr) return;
         if (e->kind != dt_music::FolderEntry::Kind::kImage) {
             reader_.Open(e->path, e->kind == dt_music::FolderEntry::Kind::kUp ? listing_->folder : fs::path());
             return;
         }
-        StartImport(e->path);
-        menu.pop();
+        const bool failed = !StartImport(e->path);
+        menu.pop();   // (this page is gone)
+        if (failed) menu.push(ResultPage(ResultOf(menu.model(), {})));
     }
 
     dt_music::FolderReader reader_;
@@ -321,10 +359,6 @@ std::string TitleOf(const dt_music::Library& library, const std::string& id) {
 
 bool MusicIsOff(pmenu::Model& model) { return !model.get_bool("custom_music"); }
 
-// What the last import came to: the page a player gets when it ends, and the row that opens it again.
-struct Result {
-    std::string title, text;
-};
 Result ResultOf(pmenu::Model& model, const dt_music::Library& library) {
     const State& s = TheState();
     const dt_music::ImportReport& r = s.report;
@@ -408,7 +442,6 @@ std::vector<Row> Rows(pmenu::Menu& menu) {
     }
     std::string gone;
     const std::string choice = dt_music::UsableChoice(*library, model.get(kSetting), &gone);
-    const std::string shown = dt_music::ShownChoice(*library, choice);
 
     rows.push_back(Row::heading("Songs of the three courses"));
     for (size_t i = 0; i < dt_music::kCourses; ++i) {
@@ -426,18 +459,24 @@ std::vector<Row> Rows(pmenu::Menu& menu) {
         rows.push_back(Row::text("", [id = model.get(kSetting)] { return "The chosen set is gone: " + id; }, Tone::Bad));
     }
 
+    // Exactly one of these is chosen: under "auto" that is the first, whoever's songs it comes to.
     rows.push_back(Row::heading("Play the songs of"));
     const auto choose = [&menu, &model](const std::string& id) {
         return [&menu, &model, id] {
             if (model.set(kSetting, id)) menu.log("course songs: " + id);
         };
     };
-    Row game = Row::action("The game's own",shown == dt_music::kGame ? "Chosen" : "Choose",
+    Row folder = Row::action("The music folder", choice == dt_music::kAuto ? "Chosen" : "Choose",
+                             choose(std::string(dt_music::kAuto)));
+    folder.help = "The beginner, advanced and expert songs in the music folder, whoever put them there, and the game's own "
+                  "for a course that has none there. This is the default.";
+    rows.push_back(std::move(folder));
+    Row game = Row::action("The game's own", choice == dt_music::kGame ? "Chosen" : "Choose",
                            choose(std::string(dt_music::kGame)));
     game.help = "The game's own three songs. A song of your own in the music folder still plays in its place.";
     rows.push_back(std::move(game));
     for (const dt_music::ImportedSet& set : library->sets) {
-        Row row = Row::action(set.title, !set.playable() ? "Not known" : shown == set.id ? "Chosen" : "Choose", choose(set.id));
+        Row row = Row::action(set.title, !set.playable() ? "Not known" : choice == set.id ? "Chosen" : "Choose", choose(set.id));
         row.help = set.playable()
                        ? fmt::format("{} songs, in music/imported/{}. Its three course songs play in place of the game's.",
                                      set.songs, set.id)
@@ -461,7 +500,7 @@ pmenu::Row MusicImportRow(pmenu::Menu& menu) {
     return row;
 }
 
-void FollowMusicImport(pmenu::rexglue::OverlayMenu& overlay) {
+void FollowMusicImport(pmenu::rexglue::OverlayMenu& overlay) {   // holds the menu's lock (dt_menu_music.h)
     State& s = TheState();
     if (!s.started || s.job.Running()) return;
     if (s.wait_for == 0) {   // it has ended: what is in the folder now?

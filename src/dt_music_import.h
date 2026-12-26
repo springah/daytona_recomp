@@ -47,7 +47,7 @@ std::vector<std::filesystem::path> FindDiscImages(const std::filesystem::path& m
 class ImportJob {
 public:
     ~ImportJob();   // cancels, and waits for it
-    // False while one runs.
+    // False while one runs, and when the system has no thread for it: then the report says so.
     bool Start(const std::filesystem::path& image, const std::filesystem::path& music_dir, bool copies);
     bool Running() const { return running_.load(); }
     double Fraction() const { return fraction_.load(); }

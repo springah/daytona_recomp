@@ -10,8 +10,10 @@ namespace dt_menu {
 // The row on the Sound page that opens it.
 pmenu::Row MusicImportRow(pmenu::Menu& menu);
 
-// Before every OverlayMenu::Frame, open or not, on its thread: an import that has ended is told to
-// the player, and its set chosen if no other was.
+// From inside OverlayMenu::Frame, open or not, where it asks for the input (MakeGameMenu): an import
+// that has ended is told to the player, and its set chosen if no other was. In there since it changes
+// the menu and the settings, which SaveNow reads on the window's thread when the game is closed:
+// both hold the menu's lock.
 void FollowMusicImport(pmenu::rexglue::OverlayMenu& menu);
 
 // The window is about to close: an import that runs is stopped, and waited for a moment. (Every file

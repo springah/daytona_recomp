@@ -499,9 +499,13 @@ bool DecodeWav(const fs::path& path, Pcm& out, std::string& why) {
         frames = max_frames;
         out.cut = true;
     }
-    out.rate = rate;
+    const uint32_t by = ThinBy(rate);
+    frames -= frames % by;
+    out.rate = rate / by;
     out.channels = std::min<uint32_t>(channels, 2);   // the first two are all the mix uses
-    out.samples.resize(frames * out.channels);
+    out.samples.resize(frames / by * out.channels);   // (all zero)
+    out.loop_start /= by;
+    out.loop_end /= by;
     in.clear();
     in.seekg(static_cast<std::streamoff>(data_at));
     // Read a piece at a time, so a file with many channels is never held whole.
@@ -541,7 +545,7 @@ bool DecodeWav(const fs::path& path, Pcm& out, std::string& why) {
             } else {
                 v = float(int32_t(Le32(s)) / 2147483648.0);
             }
-            out.samples[f * out.channels + c] = v;
+            out.samples[f / by * out.channels + c] += by == 1 ? v : v / float(by);
         }
     }
     return true;
@@ -817,8 +821,9 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     if (choice != kAuto) {
         // A copy an import once put in the music folder gives way (and stays where it is).
         for (size_t i = 0; i < kCourses; ++i) {
-            if (library.folder[i].copy_of.empty()) continue;
-            std::erase_if(songs, [&](const Song& s) { return s.key == kCourseList[i].place && s.ext == ".adx"; });
+            const std::vector<fs::path>& copies = library.folder[i].copies;
+            if (copies.empty()) continue;
+            std::erase_if(songs, [&](const Song& s) { return std::find(copies.begin(), copies.end(), s.path) != copies.end(); });
             REXLOG_WARN("music: {}.adx in the music folder is a copy of the imported song (from {}); course_songs = {} "
                         "goes before it",
                         kCourseList[i].place, library.folder[i].copy_of, choice);

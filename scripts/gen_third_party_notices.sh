@@ -38,7 +38,7 @@ COMPONENTS_AT_END=(
   # LICENSE of the author's repository, github.com/bluescan/proggyfonts at 139ec08a, git blob 1dfb54d9.
   "ProggyClean (font inside Dear ImGui) and ProggyTiny (font of the SDK's own screens)|MIT|https://github.com/bluescan/proggyfonts|dist/Proggy.LICENSE"
   "puff (zlib contrib; the music import's deflate decoder is adapted from it)|Zlib|https://github.com/madler/zlib/tree/develop/contrib/puff|dist/puff.LICENSE"
-  "dr_mp3 and dr_flac (the decoders for .mp3 and .flac songs)|MIT-0, chosen of the two the text offers|https://github.com/mackron/dr_libs|thirdparty/audio_decoders/dr_libs.LICENSE"
+  "dr_mp3 and dr_flac (the decoders for .mp3 and .flac songs; dr_mp3 is based on minimp3, CC0)|MIT-0, chosen of the two the text offers|https://github.com/mackron/dr_libs|thirdparty/audio_decoders/dr_libs.LICENSE"
   "stb_vorbis (the decoder for .ogg songs)|MIT, chosen of the two the text offers|https://github.com/nothings/stb|thirdparty/audio_decoders/stb.LICENSE"
   "MAME chd.cpp / huffman.cpp / chdcodec.cpp (the music import's CHD reading is adapted from them)|BSD-3-Clause|https://github.com/mamedev/mame|dist/MAME-chd.LICENSE"
 )

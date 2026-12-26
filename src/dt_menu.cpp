@@ -18,6 +18,7 @@
 #include <chrono>
 #include <future>
 #include <initializer_list>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -151,7 +152,15 @@ std::unique_ptr<GameMenu> MakeGameMenu(Host host) {
     shared::SetScriptVariable("DT_MENU_SCRIPT");
     host.overlay.in_use_note = "; [Display] settings_menu = old brings the old one back";
     host.overlay.text_size = [picked = host.settings.picked] { return picked->text_size; };
-    auto menu = std::make_unique<GameMenu>(host.overlay);
+    // The menu asks for the input in every Frame, under its lock: the end of an import is looked for there.
+    shared::OverlayHost overlay = host.overlay;
+    const auto self = std::make_shared<GameMenu*>(nullptr);
+    overlay.input = [input = host.overlay.input, self] {
+        if (*self != nullptr) FollowMusicImport(**self);
+        return input();
+    };
+    auto menu = std::make_unique<GameMenu>(std::move(overlay));
+    *self = menu.get();
     host.settings.set_fullscreen = menu->FullscreenApply();
     host.settings.set_window_size = menu->WindowSizeApply();
     host.settings.wheel = WheelPages(host.overlay.input);

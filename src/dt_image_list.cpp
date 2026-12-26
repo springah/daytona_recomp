@@ -31,7 +31,66 @@ namespace {
 
 constexpr size_t kMaxEntries = 20000;      // kept in the list
 constexpr size_t kMaxLookedAt = 500000;    // looked at in one folder
-constexpr int kMaxThreads = 6;             // reads that have not come back; then the next one is refused
+constexpr size_t kMaxReads = 6;            // that have not come back, in the whole program
+constexpr auto kPatience = std::chrono::seconds(1);   // then the player gets a way out
+
+// The folders that a thread is asking for at this moment, whichever page started it: each read has
+// one entry, so this is their number too. Never destroyed: a thread may outlive main().
+struct Reads {
+    std::mutex mutex;
+    std::vector<std::pair<uint64_t, fs::path>> now;
+    uint64_t last_id = 0;
+};
+Reads& AllReads() {
+    static Reads* const reads = new Reads;
+    return *reads;
+}
+bool Waiting(const fs::path& folder) {
+    Reads& r = AllReads();
+    std::lock_guard<std::mutex> lock(r.mutex);
+    return std::any_of(r.now.begin(), r.now.end(), [&](const auto& one) { return one.second == folder; });
+}
+// The thread's entry goes with it.
+struct ReadEntry {
+    uint64_t id = 0;   // 0: too many already
+    ReadEntry() {
+        Reads& r = AllReads();
+        std::lock_guard<std::mutex> lock(r.mutex);
+        if (r.now.size() >= kMaxReads) return;
+        r.now.emplace_back(r.last_id + 1, fs::path());
+        id = ++r.last_id;
+    }
+    ReadEntry(const ReadEntry&) = delete;
+    ReadEntry& operator=(const ReadEntry&) = delete;
+    ~ReadEntry() {
+        Reads& r = AllReads();
+        std::lock_guard<std::mutex> lock(r.mutex);
+        std::erase_if(r.now, [this](const auto& one) { return one.first == id; });
+    }
+    // False: another thread waits for that folder already.
+    bool Take(const fs::path& folder) const {
+        Reads& r = AllReads();
+        std::lock_guard<std::mutex> lock(r.mutex);
+        for (const auto& one : r.now) {
+            if (one.first != id && !folder.empty() && one.second == folder) return false;
+        }
+        for (auto& one : r.now) {
+            if (one.first == id) one.second = folder;
+        }
+        return true;
+    }
+};
+
+// DT_TEST_SLOW_FOLDER=<ms>:<folder>, a test switch: that folder, and what is in it, answers so much
+// later, as a drive that sleeps or a share that is gone does.
+void TestDelay(const fs::path& folder) {
+    static const char* const test = std::getenv("DT_TEST_SLOW_FOLDER");
+    if (test == nullptr) return;
+    const std::string text = test, slow = text.substr(text.find(':') + 1);
+    if (PathText(fs::path(folder).make_preferred()).starts_with(slow)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::atoll(test)));
+    }
+}
 
 std::string DateOf(const fs::directory_entry& item) {
     std::error_code ec;
@@ -87,17 +146,17 @@ fs::path DownloadsFolder() {
 #endif
 }
 
-void AddPlace(FolderListing& list, const fs::path& path, std::string name, std::string about = {}) {
-    std::error_code ec;
-    if (path.empty() || !fs::is_directory(path, ec)) return;
-    list.entries.push_back({FolderEntry::Kind::kPlace, path, std::move(name), std::move(about)});
-}
-
-FolderListing Places() {
+// `ask`: only the places that are there, which may take its time. Without it no disk is asked.
+FolderListing Places(bool ask) {
     FolderListing list;
     list.title = "Places";
-    AddPlace(list, DownloadsFolder(), "Downloads");
-    AddPlace(list, HomeFolder(), "Home folder");
+    const auto add = [&list, ask](const fs::path& path, const char* name, const char* about = "") {
+        std::error_code ec;
+        if (path.empty() || (ask && !fs::is_directory(path, ec))) return;
+        list.entries.push_back({FolderEntry::Kind::kPlace, path, name, about});
+    };
+    add(DownloadsFolder(), "Downloads");
+    add(HomeFolder(), "Home folder");
 #if defined(_WIN32)
     // (The letters alone: asking an empty reader or a sleeping share for more takes its time.)
     const DWORD drives = GetLogicalDrives();
@@ -115,12 +174,37 @@ FolderListing Places() {
         list.entries.push_back({FolderEntry::Kind::kPlace, fs::path(root), std::string(1, char('A' + i)) + ":\\", kind});
     }
 #elif defined(__APPLE__)
-    AddPlace(list, "/Volumes", "Drives", "/Volumes");
-    AddPlace(list, "/", "Everything", "/");
+    add("/Volumes", "Drives", "/Volumes");
+    add("/", "Everything", "/");
 #else
-    AddPlace(list, "/run/media", "SD card and other drives", "/run/media");
-    AddPlace(list, "/", "Everything", "/");
+    add("/run/media", "SD card and other drives", "/run/media");
+    add("/", "Everything", "/");
 #endif
+    return list;
+}
+
+// Out of `folder`; empty (the places) from the top of a drive.
+fs::path OneUp(const fs::path& folder) {
+    fs::path up = folder.parent_path();
+    return up == folder || !folder.has_relative_path() ? fs::path() : up;
+}
+
+// In place of a folder that has not answered: the ways out of it.
+FolderListing WayOut(const fs::path& folder) {
+    FolderListing list = Places(false);
+    if (folder.empty()) return list;
+    list.folder = folder;
+    list.title = PathText(fs::path(folder).make_preferred());
+    list.problem = "This folder has not answered yet.";
+    if (fs::path up = OneUp(folder); !up.empty()) {
+        list.entries.insert(list.entries.begin(), {FolderEntry::Kind::kUp, std::move(up), "..", {}});
+    }
+    return list;
+}
+
+FolderListing NoMoreReads(const char* why) {
+    FolderListing list = Places(false);
+    list.problem = why;
     return list;
 }
 
@@ -128,9 +212,8 @@ FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wa
     FolderListing list;
     list.folder = folder;
     list.title = PathText(fs::path(folder).make_preferred());
-    // Out of the top of a drive: the places.
-    const fs::path up = folder.parent_path();
-    list.entries.push_back({FolderEntry::Kind::kUp, up == folder || !folder.has_relative_path() ? fs::path() : up, "..", {}});
+    list.entries.push_back({FolderEntry::Kind::kUp, OneUp(folder), "..", {}});
+    TestDelay(folder);
 
     struct Found {
         FolderEntry entry;
@@ -184,9 +267,9 @@ FolderListing ReadFolder(const fs::path& folder, const std::atomic<uint64_t>& wa
 struct FolderReader::Shared {
     std::atomic<uint64_t> wanted{0};    // the read that is waited for
     std::atomic<uint64_t> done{0};      // ... and the last one that came back
-    std::atomic<int> threads{0};
     std::mutex mutex;
     std::shared_ptr<const FolderListing> listing;
+    fs::path at;                        // the folder the wanted read is asking for
 };
 
 FolderReader::FolderReader() : shared_(std::make_shared<Shared>()) {}
@@ -199,15 +282,55 @@ std::shared_ptr<const FolderListing> FolderReader::Listing() const {
     return shared_->listing;
 }
 
-void FolderReader::Open(const fs::path& folder, const fs::path& came_from) { Run({folder}, came_from, false); }
+void FolderReader::Show(FolderListing list) {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    shared_->listing = std::make_shared<const FolderListing>(std::move(list));
+    shared_->done.store(shared_->wanted.fetch_add(1) + 1);
+}
+
+void FolderReader::Open(const fs::path& folder, const fs::path& came_from) {
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        if (Reading() && shared_->at == folder) return;   // chosen twice: it is on its way
+    }
+    if (!folder.empty() && Waiting(folder)) {
+        Show(WayOut(folder));
+        return;
+    }
+    Run({folder}, came_from, false);
+}
 void FolderReader::OpenFirst(std::vector<fs::path> folders) { Run(std::move(folders), {}, true); }
+
+void FolderReader::OfferWayOut() {
+    if (offered_ || !Reading() || std::chrono::steady_clock::now() - started_ < kPatience) return;
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    if (!Reading()) return;   // just now
+    shared_->listing = std::make_shared<const FolderListing>(WayOut(shared_->at));
+    offered_ = true;
+}
+
+void FolderReader::StopWaiting() {
+    if (!offered_) return;
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    if (Reading()) shared_->done.store(shared_->wanted.fetch_add(1) + 1);
+}
 
 void FolderReader::Run(std::vector<fs::path> folders, fs::path came_from, bool first_of_many) {
     const std::shared_ptr<Shared> shared = shared_;
-    if (shared->threads.load() >= kMaxThreads) return;   // that many drives do not answer: stay where we are
-    const uint64_t serial = shared->wanted.fetch_add(1) + 1;
-    shared->threads.fetch_add(1);
-    const auto work = [shared, serial, folders = std::move(folders), came_from = std::move(came_from), first_of_many] {
+    offered_ = false;
+    started_ = std::chrono::steady_clock::now();
+    const std::shared_ptr<const ReadEntry> entry = std::make_shared<const ReadEntry>();
+    if (entry->id == 0) {
+        Show(NoMoreReads("Too many folders have not answered yet. Try again in a while."));
+        return;
+    }
+    uint64_t serial = 0;
+    {
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        serial = shared->wanted.fetch_add(1) + 1;
+        shared->at = folders.empty() ? fs::path() : folders.front();
+    }
+    const auto work = [shared, entry, serial, folders = std::move(folders), came_from = std::move(came_from), first_of_many] {
 #if defined(_WIN32)
         // No box about an empty card reader.
         SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
@@ -220,17 +343,24 @@ void FolderReader::Run(std::vector<fs::path> folders, fs::path came_from, bool f
                 for (fs::path& p : UsualFolders()) todo.push_back(std::move(p));
             }
             for (const fs::path& f : todo) {
-                if (f.empty()) {
+                if (first_of_many && f.empty()) continue;
+                if (!entry->Take(f)) {   // another thread waits for it already
                     if (first_of_many) continue;
-                    list = Places();
-                } else {
-                    list = ReadFolder(f, shared->wanted, serial);
+                    list = WayOut(f);
+                    have = true;
+                    break;
                 }
+                {
+                    std::lock_guard<std::mutex> lock(shared->mutex);
+                    if (shared->wanted.load() != serial) return;
+                    shared->at = f;
+                }
+                list = f.empty() ? Places(true) : ReadFolder(f, shared->wanted, serial);
                 have = true;
                 if (!first_of_many || list.problem.empty()) break;
                 have = false;
             }
-            if (!have) list = Places();
+            if (!have) list = Places(true);
             if (!came_from.empty()) {
                 for (size_t i = 0; i < list.entries.size(); ++i) {
                     if (list.entries[i].path == came_from && list.entries[i].kind != FolderEntry::Kind::kUp) {
@@ -245,20 +375,16 @@ void FolderReader::Run(std::vector<fs::path> folders, fs::path came_from, bool f
             list.problem = "This folder cannot be read.";
             list.entries.push_back({FolderEntry::Kind::kUp, {}, "..", {}});
         }
-        {
-            std::lock_guard<std::mutex> lock(shared->mutex);
-            if (shared->wanted.load() == serial) {
-                shared->listing = std::make_shared<const FolderListing>(std::move(list));
-                shared->done.store(serial);
-            }
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        if (shared->wanted.load() == serial) {
+            shared->listing = std::make_shared<const FolderListing>(std::move(list));
+            shared->done.store(serial);
         }
-        shared->threads.fetch_sub(1);
     };
     try {
         std::thread(work).detach();
-    } catch (const std::system_error&) {   // no thread to be had: the list stays as it was
-        shared->threads.fetch_sub(1);
-        shared->done.store(serial);
+    } catch (const std::system_error&) {
+        Show(NoMoreReads("The system has no thread free to read a folder. Try again in a while."));
     }
 }
 

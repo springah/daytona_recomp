@@ -8,6 +8,7 @@
 // take seconds to answer (or never does), and the caller draws the game's pictures.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -37,18 +38,31 @@ public:
     FolderReader();
     ~FolderReader();   // leaves a read that does not come back to itself
 
-    // Reads `folder` (empty = the places); the entry `came_from` gets the cursor.
+    // Reads `folder` (empty = the places); the entry `came_from` gets the cursor. At any time: a read
+    // that still runs is given up, and what it brings is thrown away. Where the folder has a read
+    // of before still waiting for it, or too many wait in the whole program, no other is started:
+    // the list says so and has the places.
     void Open(const std::filesystem::path& folder, const std::filesystem::path& came_from = {});
-    // The first of these that is there and can be read, else the places. The list starts so.
+    // The first of these that is there and can be read, else the usual folders, else the places. One
+    // that an earlier read still waits for is passed over. The list starts so.
     void OpenFirst(std::vector<std::filesystem::path> folders);
     bool Reading() const;
-    // The last folder that was read; null before the first.
+    // While a read runs, now and then: has it taken a second, the list becomes a way out (one up,
+    // and the places). The folder still comes when it answers, unless StopWaiting.
+    void OfferWayOut();
+    // The player has begun to use that way out: the list stays. Nothing if none was offered.
+    void StopWaiting();
+    bool Offered() const { return offered_; }
+    // The list to show; null before the first.
     std::shared_ptr<const FolderListing> Listing() const;
 
 private:
     struct Shared;
     void Run(std::vector<std::filesystem::path> folders, std::filesystem::path came_from, bool first_of_many);
+    void Show(FolderListing list);   // at once, in place of a read
     std::shared_ptr<Shared> shared_;
+    std::chrono::steady_clock::time_point started_{};
+    bool offered_ = false;
 };
 
 // Where the list starts without a remembered folder: the player's Downloads folder, then home. May

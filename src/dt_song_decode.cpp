@@ -8,6 +8,8 @@
 //   * the memory a decoder may take for itself is capped (Budget; stb_vorbis gets one block and
 //     nothing else), so a header that asks for gigabytes ends in "cannot be decoded";
 //   * the samples are taken in pieces, and what is kept grows with what was really decoded;
+//   * how much of a file is read is bounded too, so that a huge one full of rubbish does not hold up
+//     every start of the game;
 //   * frames whose rate or channels differ from the first one's are left out (MP3), and a value that
 //     is no number becomes silence.
 
@@ -66,8 +68,11 @@ namespace {
 
 constexpr size_t kPiece = 4096;                      // frames decoded at a time
 constexpr size_t kMostForADecoder = 32u << 20;       // memory of its own; a real song needs under 1 MB
+// The most that is read of a file; what lies beyond is not looked at.
 constexpr size_t kLargestMp3 = 64u << 20;            // ten minutes at MP3's highest rate is under 25 MB
 constexpr size_t kLargestOgg = 128u << 20;           // ten minutes of Vorbis at its highest is under 40 MB
+constexpr uint64_t kMostOfAFlac = 1536ull << 20;     // ten minutes in stereo at 192 kHz, 24 bits, are under 700 MB
+constexpr uint64_t kLongestRubbish = 24ull << 20;    // a picture in the file is stepped over; a frame is under 2.1 MB
 
 // The dr_ libraries' own memory, counted.
 struct Budget {
@@ -107,23 +112,44 @@ bool UsualShape(uint32_t channels, uint32_t rate, std::string& why) {
     return false;
 }
 
-// Keeps the first two channels of `frames` frames: all the mix uses, as for a WAV.
-void Keep(Pcm& out, const float* in, size_t frames, uint32_t channels) {
-    const size_t most = size_t(kMaxSeconds * out.rate);
-    if (out.frames() + frames > most) {
-        frames = most - out.frames();
-        out.cut = true;
+// What is kept of a song: its first two channels, which is all the mix uses, its first kMaxSeconds,
+// and a high rate brought down (ThinBy), all three as for a WAV.
+class Kept {
+public:
+    Kept(Pcm& out, uint32_t channels, uint32_t rate)
+        : out_(out), channels_(channels), by_(ThinBy(rate)), most_(uint64_t(kMaxSeconds * rate)) {
+        out.rate = rate / by_;
+        out.channels = std::min<uint32_t>(channels, 2);
     }
-    const size_t at = out.samples.size();
-    out.samples.resize(at + frames * out.channels);
-    float* dst = out.samples.data() + at;
-    for (size_t f = 0; f < frames; ++f) {
-        for (uint32_t c = 0; c < out.channels; ++c) {
-            const float v = in[f * channels + c];
-            *dst++ = std::isfinite(v) ? std::clamp(v, -4.0f, 4.0f) : 0.0f;
+    void Take(const float* in, size_t frames) {
+        if (seen_ + frames > most_) {
+            frames = size_t(most_ - seen_);
+            out_.cut = true;
+        }
+        seen_ += frames;
+        for (size_t f = 0; f < frames; ++f) {
+            for (uint32_t c = 0; c < out_.channels; ++c) {
+                const float v = in[f * channels_ + c];
+                sum_[c] += std::isfinite(v) ? std::clamp(v, -4.0f, 4.0f) : 0.0f;
+            }
+            if (++summed_ < by_) continue;
+            for (uint32_t c = 0; c < out_.channels; ++c) out_.samples.push_back(by_ == 1 ? sum_[c] : sum_[c] / float(by_));
+            sum_[0] = sum_[1] = 0.0f;
+            summed_ = 0;
         }
     }
-}
+    // Decoded, but of no use: it counts towards the longest song all the same.
+    void Pass(size_t frames) {
+        seen_ += std::min<uint64_t>(frames, most_ - seen_);
+        if (seen_ >= most_) out_.cut = true;
+    }
+
+private:
+    Pcm& out_;
+    uint32_t channels_, by_, summed_ = 0;
+    uint64_t most_, seen_ = 0;
+    float sum_[2] = {0.0f, 0.0f};
+};
 
 bool Decoded(const Pcm& out, const char* kind, std::string& why) {
     if (!out.samples.empty()) return true;
@@ -148,8 +174,7 @@ bool DecodeMp3(const fs::path& path, Pcm& out, std::string& why) {
     }
     if (UsualShape(mp3->channels, mp3->sampleRate, why)) {
         const uint32_t channels = mp3->channels, rate = mp3->sampleRate;
-        out.rate = rate;
-        out.channels = std::min<uint32_t>(channels, 2);
+        Kept kept(out, channels, rate);
         // One MP3 frame at a time, since each may have a shape of its own.
         std::vector<float> piece(size_t(DRMP3_MAX_PCM_FRAMES_PER_MP3_FRAME) * 2);
         while (!out.cut) {
@@ -157,7 +182,8 @@ bool DecodeMp3(const fs::path& path, Pcm& out, std::string& why) {
                                                                DRMP3_MAX_PCM_FRAMES_PER_MP3_FRAME);
             const drmp3_uint64 got = drmp3_read_pcm_frames_f32(mp3.get(), want, piece.data());
             if (got == 0) break;
-            if (mp3->mp3FrameChannels == channels && mp3->mp3FrameSampleRate == rate) Keep(out, piece.data(), size_t(got), channels);
+            if (mp3->mp3FrameChannels == channels && mp3->mp3FrameSampleRate == rate) kept.Take(piece.data(), size_t(got));
+            else kept.Pass(size_t(got));
         }
     }
     drmp3_uninit(mp3.get());
@@ -166,25 +192,34 @@ bool DecodeMp3(const fs::path& path, Pcm& out, std::string& why) {
 }
 
 bool DecodeFlac(const fs::path& path, Pcm& out, std::string& why) {
-    // From the file as it goes: ten minutes of FLAC can be a few hundred megabytes.
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
+    // From the file as it goes: ten minutes of FLAC can be a few hundred megabytes. A stretch of
+    // kLongestRubbish without a frame in it is taken for the end: the decoder would look through
+    // the rest of the file, however long, at every start of the game.
+    struct Source {
+        std::ifstream file;
+        uint64_t since_frame = 0, all = 0;   // read
+    } in;
+    in.file.open(path, std::ios::binary);
+    if (!in.file) {
         why = "it could not be read";
         return false;
     }
     const auto read = [](void* self, void* to, size_t bytes) -> size_t {
-        std::ifstream& f = *static_cast<std::ifstream*>(self);
-        f.read(static_cast<char*>(to), static_cast<std::streamsize>(bytes));
-        return size_t(f.gcount());
+        Source& s = *static_cast<Source*>(self);
+        if (s.since_frame > kLongestRubbish || s.all > kMostOfAFlac) return 0;
+        s.file.read(static_cast<char*>(to), static_cast<std::streamsize>(bytes));
+        s.since_frame += uint64_t(s.file.gcount());
+        s.all += uint64_t(s.file.gcount());
+        return size_t(s.file.gcount());
     };
     const auto seek = [](void* self, int offset, drflac_seek_origin origin) -> drflac_bool32 {
-        std::ifstream& f = *static_cast<std::ifstream*>(self);
+        std::ifstream& f = static_cast<Source*>(self)->file;
         f.clear();
         f.seekg(offset, origin == DRFLAC_SEEK_SET ? std::ios::beg : origin == DRFLAC_SEEK_CUR ? std::ios::cur : std::ios::end);
         return f.good() ? DRFLAC_TRUE : DRFLAC_FALSE;
     };
     const auto tell = [](void* self, drflac_int64* at) -> drflac_bool32 {
-        const std::streamoff p = static_cast<std::ifstream*>(self)->tellg();
+        const std::streamoff p = static_cast<Source*>(self)->file.tellg();
         *at = p;
         return p >= 0 ? DRFLAC_TRUE : DRFLAC_FALSE;
     };
@@ -197,13 +232,13 @@ bool DecodeFlac(const fs::path& path, Pcm& out, std::string& why) {
     }
     if (UsualShape(flac->channels, flac->sampleRate, why)) {
         const uint32_t channels = flac->channels;
-        out.rate = flac->sampleRate;
-        out.channels = std::min<uint32_t>(channels, 2);
+        Kept kept(out, channels, flac->sampleRate);
         std::vector<float> piece(kPiece * channels);
         while (!out.cut) {
             const drflac_uint64 got = drflac_read_pcm_frames_f32(flac, kPiece, piece.data());
             if (got == 0) break;
-            Keep(out, piece.data(), size_t(got), channels);
+            in.since_frame = 0;
+            kept.Take(piece.data(), size_t(got));
         }
     }
     drflac_close(flac);
@@ -228,13 +263,12 @@ bool DecodeOgg(const fs::path& path, Pcm& out, std::string& why) {
     const stb_vorbis_info info = stb_vorbis_get_info(ogg);
     if (UsualShape(uint32_t(std::max(info.channels, 0)), info.sample_rate, why)) {
         const uint32_t channels = uint32_t(info.channels);
-        out.rate = info.sample_rate;
-        out.channels = std::min<uint32_t>(channels, 2);
+        Kept kept(out, channels, info.sample_rate);
         std::vector<float> piece(kPiece * channels);
         while (!out.cut) {
             const int got = stb_vorbis_get_samples_float_interleaved(ogg, int(channels), piece.data(), int(piece.size()));
             if (got <= 0) break;
-            Keep(out, piece.data(), size_t(got), channels);
+            kept.Take(piece.data(), size_t(got));
         }
     }
     stb_vorbis_close(ogg);

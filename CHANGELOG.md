@@ -10,32 +10,36 @@ per-platform build and packaging notes.
 
 - **The music of the Dreamcast and Saturn versions, imported in the game.** F4 > Sound > "Music from another version": a
   list of folders and disc images (`.chd`, `.cue`, `.gdi`) to pick from with a pad, the keyboard or the mouse, no window
-  of another program, so it works in a Steam Deck's Gaming Mode. The import is the one `--import_music` does, on a thread
+  of another program: made for a Steam Deck's Gaming Mode as well. The import is the one `--import_music` does, on a thread
   of its own behind the game: the game and its sound go on, the import goes on with the menu closed, "Stop" and quitting
   the game end it, and every song it wrote by then is whole. A page says what came of it, or why the image was refused.
-  The same page chooses whose songs the three courses play from the next start: the game's own, or an imported disc's.
-  That is `[Audio] course_songs` (`auto`, `game`, or a folder of `music/imported`); no file in the `music` folder is
-  copied, replaced or deleted for it, and your own song for a course always goes first. Songs the command put into
-  `music` are known by their content and give way to what is chosen here. For a disc the port does not know,
-  `course_songs.txt` beside its songs says which are the courses'. The list never waits for a slow drive, and never
-  writes; the folder used last is remembered in `cache/music`, not in `daytona.ini`.
+  The same page chooses whose songs the three courses play from the next start: the game's own, an imported disc's, or
+  what is in the `music` folder. That is `[Audio] course_songs` (`auto`, `game`, or a folder of `music/imported`); no
+  file in the `music` folder is copied, replaced or deleted for it, and your own song for a course always goes first.
+  Songs the command put into `music` are known by their content and give way to what is chosen here. For a disc the port
+  does not know, `course_songs.txt` beside its songs says which are the courses'. The list writes nothing, and a folder
+  that does not answer (a sleeping drive, a share that is gone) does not hold it: after a second it offers the way back
+  and the drives, and the next opening of the list does not start there. The folder used last is remembered in
+  `cache/music`, not in `daytona.ini`.
   Checked by script on Windows: both known discs from their images and forged ones made of test tones, every state of the
-  page, refusals (damaged, empty, without audio, gone since the list was read), stopping and quitting half way, a folder
-  of odd names, links that go round in circles, and the forged disc's beginner song found in the game's sound in a race.
+  page, refusals (damaged, empty, without audio, gone since the list was read), stopping half way and quitting (by the
+  menu's way, the game's own Exit Game, and "Quit and update"), a folder of odd names, links that go round in circles, and
+  the forged disc's beginner song found in the game's sound in a race.
   A race with an import running came at 2500 ms per 300 pictures, as without. **Not checked:** by hand; with a real pad;
-  on a Steam Deck; a network share that stalls. File names in letters the menu's font does not have show as "?", with
-  their size and date beside them.
+  on a Steam Deck; a real network share that stalls (a stand-in was: a folder made not to answer). File names in letters
+  the menu's font does not have show as "?", with the number of them where nothing else is left, and size and date.
 - **The `music` folder is there from the first start**, with a short note in it: the names a song can have, and where the
   import is. A folder that is there already is never touched, whatever is or is not in it. Checked by script on Windows.
 - **`.ogg` (Vorbis) and `.flac` songs in the `music` folder, and `.mp3` on the Steam Deck / Linux as on Windows.** Read by
   three small decoders that are now in the port (dr_mp3, dr_flac and stb_vorbis, `thirdparty/audio_decoders`). MP3 no
   longer goes through FFmpeg on Windows: one decoder on every system. What a file says of itself is not trusted: no
-  decoder gets more than 32 MB of its own, ten minutes are the most that is read, and a file that is damaged, cut short or
-  not what its name says costs a line in the log and the game plays its own song. Checked with test tones made with FLAC
-  1.4.3 and VLC: `.flac` gives the original samples exactly, `.mp3` and `.ogg` within what the formats lose; about 4,700
-  files damaged at random or forged on purpose, with the memory checks of LLVM's sanitizers on, without a fault. A song of
-  each kind was found in the game's sound in a race on Windows, and read by the Linux build in WSL, as was the import from
-  the settings menu.
+  decoder gets more than 32 MB of its own, ten minutes are the most that is read, a song at 88.2 kHz or more is brought
+  down to 44.1 or 48 kHz as it is read (`.wav` too, for the memory it would take), and a file that is damaged, cut short
+  or not what its name says costs a line in the log and the game plays its own song. Checked with test tones made with
+  FLAC 1.4.3 and VLC: `.flac` gives the original samples exactly, `.mp3` and `.ogg` within what the formats lose; about
+  6,200 files damaged at random or forged on purpose, with the memory checks of LLVM's sanitizers on, without a fault. A
+  song of each kind was found in the game's sound in a race on Windows, and read by the Linux build in WSL, as was the
+  import from the settings menu.
 - [docs/MUSIC.md](docs/MUSIC.md) says where the song `extra` plays: in a race started with the D-pad held to the right.
 
 ## v1.3.0 — 2026-12-26

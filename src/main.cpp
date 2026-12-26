@@ -4187,7 +4187,6 @@ protected:
                 // The new settings menu reads its own key and pad shortcuts, opens and
                 // closes. Nothing below is for it: that is the old dialog's.
                 if (settings_menu_) {
-                    dt_menu::FollowMusicImport(*settings_menu_);
                     settings_menu_->Frame();
                     return;
                 }

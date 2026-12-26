@@ -37,7 +37,8 @@ A game file's own name (`d1a_bgm04_int.wav`, as in the game's
 - `.mp3`, `.ogg` (Vorbis), `.flac`, `.wav` and ready-made `.adx` files, on Windows and
   on the Steam Deck / Linux. (v1.3.0 reads `.wav` and `.adx`, and `.mp3` on Windows only.)
   With two files for the same song, the first of `.adx`, `.wav`, `.flac`, `.ogg`, `.mp3`
-  is used. Opus, AAC (`.m4a`) and WMA are not read.
+  is used. Opus, AAC (`.m4a`) and WMA are not read. Of an `.ogg` made of several
+  songs joined end to end, only the first is played, and not always to its end.
 - A song is converted to the game's format on the first start after it is added or
   changed. That takes about a second for a four-minute song, and the result is kept
   in `cache/music`.
@@ -59,21 +60,28 @@ from an image of your disc (`.chd`, `.cue` + `.bin`, or `.gdi`).
 ### In the game
 
 Press F4 (Start+Back on a pad) and go to Sound > "Music from another version" >
-"Import from a disc image". Pick the image in the list; a pad alone is enough, also
-in a Steam Deck's Gaming Mode. The game goes on while it imports, and the import goes
-on with the menu closed. (v1.3.0 does not have this page yet: use the command below.)
+"Import from a disc image". Pick the image in the list; the page is made for a pad
+alone, and needs no window of another program. The game goes on while it imports, and
+the import goes on with the menu closed. (v1.3.0 does not have this page yet: use the
+command below.)
+
+A folder on a drive that does not answer (one that sleeps, a network share that is
+gone) does not hold the list up: after a second it offers the way back and the drives.
 
 The same page says what the three courses play, and chooses it: the game's own songs,
-or those of a disc you have imported. A new choice plays from the next start. Your own
-song for a course (`beginner.wav`, say) always goes first, and no file in the `music`
-folder is changed or deleted for a choice. In `daytona.ini` it is `course_songs` under
-`[Audio]`:
+those of a disc you have imported, or whatever is in the `music` folder. A new choice
+plays from the next start. Your own song for a course (`beginner.wav`, say) always goes
+first, and no file in the `music` folder is changed or deleted for a choice. In
+`daytona.ini` it is `course_songs` under `[Audio]`:
 
-- `auto`, the default: whatever is in the `music` folder plays;
+- `auto`, the default ("The music folder" on the page): whatever is in the `music`
+  folder plays;
 - `game`: the game's own three songs;
 - `dreamcast`, `saturn-cce` ...: that folder of `music/imported`.
 
-The first disc you import on this page is chosen by itself.
+The first disc you import on this page is chosen by itself, if you have chosen nothing
+yet, the port knows which of its songs are the courses', and the `music` folder has no
+songs that the command below put there.
 
 ### As a command
 
@@ -94,6 +102,12 @@ from the next start. The command also puts the beginner, advanced and expert son
 into `music` as `beginner.adx`, `advanced.adx` and `expert.adx`, where you have no song
 for that course yet; your own songs are never replaced. Once something is chosen on the
 page in the game, that goes before these copies.
+
+A copy is known by its content: a `beginner.adx`, `advanced.adx` or `expert.adx` that
+is the same, byte for byte, as the song `course_songs.txt` names for that course. So
+one you copied there yourself gives way too. And if you change that line in
+`course_songs.txt`, a copy of the song it named before counts as your own song from
+then on, and goes first: delete it.
 
 Importing the same disc again changes nothing, either way. Copy the image to the PC
 first: reading it straight from a network share works, but a share that stalls can

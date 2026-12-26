@@ -57,6 +57,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <system_error>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -473,12 +474,16 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, bool co
             "the library only.");
     }
     const fs::path out_dir = music_dir / "imported" / id.source;   // id.source: letters, digits, '-' only
-    // What an import that was cut off (the program ended) left half written.
+    // What an import that was cut off (the program ended) left half written. Not what is new: that
+    // may be the work of another import of this disc, in another program, at this moment. (A song
+    // left half written a minute ago is written over by its own name.)
     {
+        const auto old = fs::file_time_type::clock::now() - std::chrono::minutes(10);
         std::error_code ec;
         std::vector<fs::path> left;
         for (fs::directory_iterator it(out_dir, ec), end; !ec && it != end; it.increment(ec)) {
-            if (PathText(it->path().filename()).ends_with(".adx.tmp")) left.push_back(it->path());
+            std::error_code one;
+            if (PathText(it->path().filename()).ends_with(".adx.tmp") && it->last_write_time(one) < old && !one) left.push_back(it->path());
         }
         for (const fs::path& p : left) fs::remove(p, ec);
     }
@@ -711,7 +716,7 @@ bool ImportJob::Start(const fs::path& image, const fs::path& music_dir, bool cop
         report_ = ImportReport{};
     }
     running_.store(true);
-    thread_ = std::thread([this, image, music_dir, copies] {
+    const auto work = [this, image, music_dir, copies] {
         // Behind everything the game does: it may be running a race meanwhile.
 #if defined(_WIN32)
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -733,7 +738,19 @@ bool ImportJob::Start(const fs::path& image, const fs::path& music_dir, bool cop
             report_ = std::move(r);
         }
         running_.store(false);
-    });
+    };
+    try {
+        // DT_TEST_NO_IMPORT_THREAD=1, a test switch: as if the system had none left.
+        if (std::getenv("DT_TEST_NO_IMPORT_THREAD") != nullptr) {
+            throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+        }
+        thread_ = std::thread(work);
+    } catch (const std::system_error&) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        report_.refusal = "the system has no thread free for the import, so try again in a while";
+        running_.store(false);
+        return false;
+    }
     return true;
 }
 
