@@ -52,6 +52,7 @@ constexpr const char* kSetting = "course_songs";
 constexpr const char* kLastFolder = "last_import_folder.txt";   // in the cache folder
 constexpr const char* kLastSongFolder = "last_song_folder.txt";
 constexpr const char* kNextStart = "* From the next start of the game. ";
+const std::string kStar = "*  ";   // before the value: what is too long loses its end
 
 // What the page knows, for as long as the program runs: an import goes on with the menu closed.
 struct State {
@@ -640,7 +641,7 @@ Row SlotRow(pmenu::Menu& menu, const dt_music::Library& library, const std::stri
     }
     const SlotState now = StateOf(library, choice, slot);
     const bool later = s.changed[slot] || (slot < dt_music::kCourses && now.own.empty() && model.waits_for_restart(kSetting));
-    row.value = [text = now.text + (later ? "  *" : "")] { return text; };
+    row.value = [text = (later ? kStar : "") + now.text] { return text; };
     if (later) row.help = kNextStart;
     if (!now.own.empty() && MusicIsOff(model)) row.help += "\"Your own music\" on the Sound page is off, so the game's own song plays.";
     else if (now.own.size() > 1) row.help += OtherFiles(now);
@@ -765,7 +766,7 @@ std::vector<Row> Rows(pmenu::Menu& menu) {
         });
         const bool later = model.waits_for_restart(kSetting);
         const std::string text = choice == dt_music::kAuto ? "The music folder" : choice == dt_music::kGame ? "The game's own" : TitleOf(*library, choice);
-        row.value = [text = text + (later ? "  *" : "")] { return text; };
+        row.value = [text = (later ? kStar : "") + text] { return text; };
         row.help = std::string(later ? kNextStart : "") + "For the courses that have no song of your own.";
         rows.push_back(std::move(row));
     }

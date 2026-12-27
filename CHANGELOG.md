@@ -28,6 +28,8 @@ per-platform build and packaging notes.
 - **"Console colours" (Debug page) changes the picture at once,** not at the next start. It stays off unless you turn it on.
 - The settings menu says more about "Internal resolution", "HUD position" and "Console colours".
 - `internal_resolution_scale = 7` or `8` in `daytona.ini` is shown as 6x in the settings menu, which is what is drawn.
+- **Sound > "Music":** the star of a song that plays from the next start stands before its name, so a long name no longer
+  pushes it out of the row.
 - For builders: `build.ps1` starts a build folder over when a configure that failed half-way left it without its options
   (`-O3 -DNDEBUG`). What was built there worked, but slowly, and with a message box at every failed assertion.
 
