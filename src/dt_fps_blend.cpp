@@ -27,6 +27,11 @@
 // the last finished step moved back by what is still owed. Costs half a step to a step of delay.
 // The HUD and anything else 2D still step at 60.
 //
+// The draw half ends with a third call to every running screen (sub_821FDF40: slot +20 of each,
+// after update +12 and draw +16), and that one belongs to the STEP, not to the picture: counts go
+// down there, a list that the next update fills again is emptied. So it is held back while more
+// than one picture is drawn of a step, and made once, just before the next update.
+//
 // Developer switches (environment, read once). A player uses the setting, not these:
 //   DT_BLEND=0           the mode off whatever the setting says
 //   DT_RATE_FLIP=<s>     the mode off and on again every s seconds (tests changing it live)
@@ -921,6 +926,29 @@ static void SyncVblankRate(int hz) {
                 dt_fps_blend::Setting());
 }
 
+// DT_BLEND_LOG=1: every kind of screen whose "after the picture" was called, once: the address of
+// its method (most are empty).
+static void LogAfterPicture(uint8_t* base) {
+    static std::vector<uint32_t> known;
+    if (!dt_guest_mem::Readable(0x833F3070u, 4)) return;
+    const uint32_t manager = REX_LOAD_U32(0x833F3070u);        // sub_821FDF40 reads it there
+    if (!dt_guest_mem::Readable(manager, 4)) return;
+    const uint32_t head = REX_LOAD_U32(manager);
+    if (!dt_guest_mem::Readable(head, 12)) return;
+    uint32_t node = REX_LOAD_U32(head);
+    for (int i = 0; node != head && i < 256 && dt_guest_mem::Readable(node, 12); ++i, node = REX_LOAD_U32(node)) {
+        const uint32_t task = REX_LOAD_U32(node + 8);
+        if (!dt_guest_mem::Readable(task, 20)) continue;
+        const uint32_t table = REX_LOAD_U32(task);
+        if (!dt_guest_mem::Readable(table, 24)) continue;
+        const uint32_t method = REX_LOAD_U32(table + 20);
+        if (std::find(known.begin(), known.end(), method) != known.end()) continue;
+        known.push_back(method);
+        REXLOG_WARN("fps-blend: after the picture: method {:08X} (update {:08X}, draw {:08X})", method,
+                    REX_LOAD_U32(table + 12), REX_LOAD_U32(table + 16));
+    }
+}
+
 // The sky's placement: counted to show it runs in the draw half (so a register written before a
 // draw is used for that picture).
 static bool g_in_draw = false;
@@ -928,6 +956,29 @@ static uint32_t g_sky_in_draw = 0, g_sky_elsewhere = 0;
 REX_HOOK_RAW(sub_821E7ED8) {
     ++(g_in_draw ? g_sky_in_draw : g_sky_elsewhere);
     __imp__sub_821E7ED8(ctx, base);
+}
+
+// "After the picture" (see the top of this file). Until 27 December 2026 it ran once a picture: the
+// lobby's extra pictures then had no players in them, and its countdown ran at the display's rate.
+static bool g_hold_after_picture = false;   // this picture may not be the step's last
+static bool g_after_picture_owed = false;
+extern "C" REX_FUNC(__imp__sub_821FDF40);
+REX_HOOK_RAW(sub_821FDF40) {
+    if (g_hold_after_picture) {
+        g_after_picture_owed = true;
+        return;
+    }
+    static const bool log = EnvInt("DT_BLEND_LOG", 0, 1) != 0;
+    if (log) LogAfterPicture(base);
+    __imp__sub_821FDF40(ctx, base);
+}
+
+// Before the next update: what the last step's pictures left undone.
+static void SettleAfterPicture(PPCContext& ctx, uint8_t* base) {
+    g_hold_after_picture = false;
+    if (!g_after_picture_owed) return;
+    g_after_picture_owed = false;
+    sub_821FDF40(ctx, base);
 }
 
 REX_HOOK_RAW(sub_8219B320) {
@@ -953,6 +1004,7 @@ REX_HOOK_RAW(sub_8219B320) {
         g_scroll_prev.valid = false;
         g_scroll_cur.valid = false;
         g_patches.clear();
+        SettleAfterPicture(ctx, base);
     }
     if (extra == 0) SyncVblankRate(hz);
     // Only the paced mode below counts time; at 60 a hold has nothing to settle, and the flag
@@ -1009,6 +1061,13 @@ REX_HOOK_RAW(sub_8219B320) {
             }
             owed -= hz;
             Restore(base);
+            // (A second update for one picture: the step between was never drawn, and its "after the
+            // picture" is due all the same, unless the game is one that draws nothing now.)
+            if (updates > 0) {
+                sub_821FC660(ctx, base);
+                g_after_picture_owed = (ctx.r3.u32 & 0xFF) == 0;
+            }
+            SettleAfterPicture(ctx, base);
             sub_8219B1D0(ctx, base);          // update
             ++g_steps;
             static const bool check = EnvInt("DT_BLEND_CHECK", 0, 1) != 0;
@@ -1027,7 +1086,9 @@ REX_HOOK_RAW(sub_8219B320) {
         ApplyBlend(base, fraction);
         dt_fps_blend::g_picture_fraction.store(fraction, std::memory_order_relaxed);
         g_in_draw = true;
+        g_hold_after_picture = true;
         sub_8219ADF8(ctx, base);              // draw + present
+        g_hold_after_picture = false;
         g_in_draw = false;
         dt_fps_blend::g_picture_fraction.store(1.0f, std::memory_order_relaxed);
         if (log) {
@@ -1063,7 +1124,10 @@ REX_HOOK_RAW(sub_8219B320) {
     }
     for (int i = 1; i <= extra; ++i) {
         if (blend) ApplyBlend(base, static_cast<float>(i) / static_cast<float>(extra + 1));
+        g_hold_after_picture = true;
         sub_8219ADF8(ctx, base);   // draw + present, an in-between picture
+        g_hold_after_picture = false;
+        g_after_picture_owed = false;          // the step's own picture below makes it
     }
     if (blend) Restore(base);
     sub_8219ADF8(ctx, base);       // draw + present, this step's picture
