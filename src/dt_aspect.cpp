@@ -70,8 +70,8 @@ std::atomic<uint32_t> g_window_h{0};
 // The picture's shape can be anything from 16:10 to 4:1. Wider than 16:9 was the first half
 // (2026-12-07); 16:10, for a Steam Deck's 1280x800 screen, is from 2026-12-17: told that its
 // 1080-line screen is 1728 wide, the game draws a taller view and its 2D, authored 1920 wide,
-// loses 96 px at each side, which is the room it had to spare: the title, the menus, Circuit
-// Select and the race HUD all still fit. Narrower than that they would not (4:3 would cut 240 px
+// loses 96 px at each side, which is the room it had to spare: the title, the menus and the race
+// HUD all still fit, and Circuit Select with a little help (ColumnShift). Narrower than that they would not (4:3 would cut 240 px
 // off each side, the lap counter and the position with it), so 16:10 is the limit and a window
 // narrower than 16:10 gets a 16:10 picture with bars.
 constexpr float kNarrowest = 1.6f;
@@ -371,7 +371,51 @@ float EdgeDistance(const uint8_t* base, uint32_t* running_mode) {
 
 // Which layer the sprites being queued belong to, on the thread that draws the 2D.
 thread_local Side t_entity_side = Side::kNone;   // inside an Entity's own draw
+thread_local uint32_t t_entity = 0;               // ... and which one draws
 thread_local uint32_t t_slot_table = 0;          // inside the walk over the sprite slots
+
+// The layer the sprite being queued belongs to, or empty.
+std::string_view LayerBeingDrawn(const uint8_t* base) {
+    if (t_slot_table != 0 && dt_guest_mem::Readable(t_slot_table, 17140)) {
+        const uint32_t slot = LoadU32(base, t_slot_table + 17136);
+        const uint32_t entity = slot < 252 ? EntityByKey(base, LoadU32(base, t_slot_table + slot * 68)) : 0;
+        return entity != 0 ? LayerName(base, entity) : std::string_view();
+    }
+    return t_entity != 0 ? LayerName(base, t_entity) : std::string_view();
+}
+
+// Circuit Select on a picture narrower than 16:9. The 2D gives up the same strip at both sides there (96 of 1920 px at
+// 16:10), and all of the game's 2D stays clear of it but one thing: the frame that blinks round the chosen course is wider
+// than the course's plate and starts 85 px from the edge. So the outer two columns of that screen (plate, frame, map and
+// number of laps) stand closer to the middle, by as much as brings the frame into the picture. Nothing changes its shape.
+// Returns the pixels (of the mode the sprite is authored for) that this sprite moves to the right; 0 for all others.
+float ColumnShift(const uint8_t* base, uint32_t sprite) {
+    const float aspect = dt_aspect::Wanted();
+    if (aspect <= 0.0f || aspect >= 16.0f / 9.0f) return 0.0f;
+    constexpr uint32_t kQuadVtable = 0x82076E04;
+    if (!dt_guest_mem::Readable(sprite, 252) || LoadU32(base, sprite) != kQuadVtable) return 0.0f;
+    static uint32_t seen = 0xFFFFFFF0u;   // the last picture with that screen; only the thread that draws the 2D comes here
+    const uint32_t picture = dt_fps_blend::FrameCount();
+    const std::string_view name = LayerBeingDrawn(base);
+    const bool plates = name.starts_with("circuit_select");
+    if (plates) seen = picture;
+    if (!plates && (picture - seen > 2 || (name != "map" && !name.starts_with("p_lap_bgn_") && !name.starts_with("p_lap_exp_")))) {
+        return 0.0f;
+    }
+    const uint32_t from = LoadU32(base, sprite + 240);
+    if (from >= 16) return 0.0f;
+    const uint32_t from_w = LoadU32(base, kModeTable + from * 12), from_h = LoadU32(base, kModeTable + from * 12 + 4);
+    if (from_w == 0 || from_h == 0) return 0.0f;
+    const auto f = [&](uint32_t at) { return std::bit_cast<float>(LoadU32(base, sprite + at)); };
+    // The sprite's middle: its size through the first row of its matrix, and its position.
+    const float middle = f(188) + f(136) + 0.5f * (f(16) * f(124) + f(20) * f(128));
+    const float width = static_cast<float>(from_w), scale = width / 1920.0f;
+    constexpr float kFrameFromEdge = 85.0f, kClear = 6.0f;   // of 1920
+    const float cut = 0.5f * (width - static_cast<float>(from_h) * aspect);
+    const float shift = cut + (kClear - kFrameFromEdge) * scale;
+    if (shift <= 0.0f) return 0.0f;
+    return middle < width * 0.40f ? shift : middle > width * 0.60f ? -shift : 0.0f;
+}
 
 // When a right-hand HUD item was last queued (steady clock, ms): "the race HUD is on screen",
 // for the map and radar projection.
@@ -403,11 +447,14 @@ bool HudAtEdges() {
 // sub_821257F8(entity): an Entity draws itself (every registered one, once a frame).
 REX_HOOK_RAW(sub_821257F8) {
     const Side before = t_entity_side;
+    const uint32_t outer = t_entity;
+    t_entity = ctx.r3.u32;
     t_entity_side = g_hud_edges.load(std::memory_order_relaxed) && RaceHudUp(base)
                         ? SideOfLayer(LayerName(base, ctx.r3.u32))
                         : Side::kNone;
     __imp__sub_821257F8(ctx, base);
     t_entity_side = before;
+    t_entity = outer;
 }
 
 // sub_821803E0(table): draw the sprite slots.
@@ -432,6 +479,9 @@ REX_HOOK_RAW(sub_821803E0) {
 // sub_821E7B70(sprite, priority, layer, ...): put a sprite on the frame's draw list.
 REX_HOOK_RAW(sub_821E7B70) {
     const uint32_t sprite = ctx.r3.u32;
+    if (const float shift = ColumnShift(base, sprite); shift != 0.0f) {
+        StoreF32(base, sprite + 188, std::bit_cast<float>(LoadU32(base, sprite + 188)) + shift);
+    }
     Side side = t_entity_side;
     if (side == Side::kNone && t_slot_table != 0 && g_hud_edges.load(std::memory_order_relaxed) && RaceHudUp(base) &&
         dt_guest_mem::Readable(t_slot_table, 17140)) {

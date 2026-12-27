@@ -8,6 +8,9 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Circuit Select at 16:10 (a Steam Deck's screen): the frame that blinks round BEGINNER or EXPERT is no longer cut** at
+  the screen's edge. The outer two courses stand 17 pixels of 1920 closer to the middle there; at 16:9 and wider nothing
+  is different. Seen in pictures by script on Windows, not on a Deck.
 - **Fixed on the Steam Deck / Linux: a start that stood still without a picture while the machine was very busy.** With
   every core of a Deck busy it was between a quarter and a third of the starts. A new thread of the game could miss the
   call to start and then slept for good; that code was there from the first version. By script on a Deck, with eight busy
