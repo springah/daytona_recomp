@@ -1020,7 +1020,10 @@ REX_HOOK_RAW(sub_8219B320) {
             CaptureScroll(g_scroll_cur, base, log && (g_steps % 300) == 0);
             if (check) CheckAgainstMiddleStep(g_two_back, g_cur, g_patches);
         }
-        const float fraction = std::min(1.0f, static_cast<float>(owed + unit) / static_cast<float>(hz));
+        // (Whole units only. A late picture adds the time it took, whatever that was, and the rest of a
+        // unit then stays in `owed`: it counts for the speed, but in here it would shift every picture
+        // from then on, at 120 to 0.8 and 1 of a step in place of 0.5 and 1.)
+        const float fraction = std::min(1.0f, static_cast<float>(owed - owed % unit + unit) / static_cast<float>(hz));
         ApplyBlend(base, fraction);
         dt_fps_blend::g_picture_fraction.store(fraction, std::memory_order_relaxed);
         g_in_draw = true;

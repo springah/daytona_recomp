@@ -8,6 +8,10 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Above 60 pictures a second the scenery moves evenly again after a late picture.** One picture that came late, which
+  nearly every session has in its first second, left all the pictures between two game steps slightly out of place until
+  the rate was changed or the game ended. Measured by script at 90 and 120 on a PC and at 90 on a Steam Deck. Not judged
+  by eye, and not tried on a real 120 Hz screen.
 - **On Windows nothing of Direct3D is loaded any more before the check for a too long path** (exit code 21, v1.3.1).
   Windows loaded `d3d12.dll` and `dxgi.dll` with the program, before any code of it; now they come in at their first use.
   By the list of loaded DLLs no graphics driver was there at that moment before either. On a PC without Direct3D 12 a
