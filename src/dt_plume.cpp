@@ -2791,7 +2791,8 @@ std::unique_ptr<plume::RenderFramebuffer> g_framebuffer;
 // With [Graphics] antialiasing the first kind of pass, and only that, is drawn into the two
 // targets here and resolved into g_color_target when it is closed (EndFrame). Everything
 // after that is as without it: the mirror, the second pass, the readback, the present. So
-// the HUD and the menus are the same pixels at every setting.
+// the HUD and the menus are the same pixels at every setting, but for the course map and
+// the radar's ground and cars, which the game draws at the end of the 3D pass.
 //
 // A multisampled pass must start with the game's own clear of colour and depth (it always
 // did); one that goes on from what is there is drawn as without antialiasing, because these
