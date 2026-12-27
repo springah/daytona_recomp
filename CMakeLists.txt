@@ -195,6 +195,8 @@ set(DAYTONA_SOURCES
     src/dt_data_folder.cpp
     # The first thing a start does: no path of 260 bytes or more reaches the graphics driver.
     src/dt_exe_path.cpp
+    # A PC without Direct3D 12: a sentence and an exit code, not a crash.
+    src/dt_delay_load.cpp
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
     # The set-up window (the sibling ports' launcher): first-run install of the player's own game files, inside

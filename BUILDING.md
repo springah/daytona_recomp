@@ -204,6 +204,11 @@ has taken the whole PC down there. Never try it with a real folder of that
 length; `DT_TEST_EXE_PATH_BYTES=<n>` makes the check believe the path has n bytes, if
 that is more than it has.
 
+**A PC without Direct3D 12** (`src/dt_delay_load.cpp`, Windows): `d3d12.dll` and
+`dxgi.dll` are loaded at their first use, and when one is not there the game
+names it in a message and ends with exit code 22. `DT_TEST_NO_DLL=d3d12.dll`
+pretends it.
+
 The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
 reference for the native one.
 

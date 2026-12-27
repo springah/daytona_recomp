@@ -10,9 +10,12 @@ per-platform build and packaging notes.
 
 - **On Windows nothing of Direct3D is loaded any more before the check for a too long path** (exit code 21, v1.3.1).
   Windows loaded `d3d12.dll` and `dxgi.dll` with the program, before any code of it; now they come in at their first use.
-  By the list of loaded DLLs no graphics driver was there at that moment before either.
+  By the list of loaded DLLs no graphics driver was there at that moment before either. On a PC without Direct3D 12 a
+  message says so, exit code 22; Windows itself said it before. By script on Windows, with a path length and a missing DLL
+  that were pretended. **Not checked:** a real path of that length, a PC without Direct3D 12.
 - **The line at the foot of the settings menu:** a message too long for it, as with a very long song name, has "..." in its
-  middle and keeps its end, and at the larger text sizes the key hints no longer run into the version.
+  middle and keeps its end, and at the larger text sizes the key hints no longer run into the version. **Not checked:** on
+  a Steam Deck.
 - **The road, the walls and the kerbs are calmer in the distance.** The game brings smaller copies of its textures for
   what is far away ("mip levels"), and the native renderer drew every texture at full size. It now uses them as the game
   asks for them, as rally_recomp does. "Texture filtering" (Debug page) has more to work with. Seen in pictures by script
