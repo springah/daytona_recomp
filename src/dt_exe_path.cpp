@@ -5,8 +5,12 @@
 // (windowed_app_main_sdl.cpp: app_context.Initialize()). So nothing here may use anything
 // of the rest of the program that has to be set up first.
 //
+// Nothing of Direct3D is loaded by then either: CMakeLists.txt has d3d12.dll and dxgi.dll loaded
+// at their first use, where Windows would else load them with the program, before any code of it.
+//
 // Never test it with a real path of that length: that is the crash it is there for.
 // DT_TEST_EXE_PATH_BYTES=<n> makes it believe that the path is n bytes long.
+// DT_TEST_MODULES_AT_GUARD=1 prints on stderr which DLLs are loaded when the guard runs.
 
 #include "dt_exe_path.h"
 
@@ -32,6 +36,7 @@ static_assert(!TooLong(259) && TooLong(260));
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <psapi.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -44,7 +49,21 @@ constexpr const char* kGame = "Daytona USA";
 constexpr const wchar_t* kGameWide = L"Daytona USA";
 constexpr const char* kExample = "C:\\Games\\Daytona";
 
+void PrintModules() {
+  HMODULE modules[512];
+  DWORD bytes = 0;
+  if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes)) return;
+  if (bytes > sizeof(modules)) bytes = sizeof(modules);
+  for (DWORD i = 0; i < bytes / sizeof(HMODULE); ++i) {
+    char name[MAX_PATH] = "";
+    K32GetModuleBaseNameA(GetCurrentProcess(), modules[i], name, MAX_PATH);
+    std::fprintf(stderr, "at the guard: %s\n", name);
+  }
+  std::fflush(stderr);
+}
+
 int Check() {
+  if (const char* print = std::getenv("DT_TEST_MODULES_AT_GUARD"); print != nullptr && *print == '1') PrintModules();
   std::wstring path(32768, L'\0');   // the longest Windows has
   path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));
   std::size_t bytes = Utf8Bytes(path);

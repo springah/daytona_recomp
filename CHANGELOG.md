@@ -8,6 +8,9 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **On Windows nothing of Direct3D is loaded any more before the check for a too long path** (exit code 21, v1.3.1).
+  Windows loaded `d3d12.dll` and `dxgi.dll` with the program, before any code of it; now they come in at their first use.
+  By the list of loaded DLLs no graphics driver was there at that moment before either.
 - For builders: `build.ps1` starts a build folder over when a configure that failed half-way left it without its options
   (`-O3 -DNDEBUG`). What was built there worked, but slowly, and with a message box at every failed assertion.
 

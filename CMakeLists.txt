@@ -490,7 +490,10 @@ if(DT_PLUME_D3D12_DEBUG)
         D3D12_DEBUG_LAYER_BREAK_ON_WARNING=false)
 endif()
 if(WIN32)
-    target_link_libraries(daytona PRIVATE d3d12 dxgi)
+    # Loaded at their first use, not with the program: a graphics driver has crashed the PC in a program with a very long
+    # path, and src/dt_exe_path.cpp has to be able to end such a start before anything of the graphics is loaded.
+    target_link_libraries(daytona PRIVATE d3d12 dxgi delayimp)
+    target_link_options(daytona PRIVATE "LINKER:/DELAYLOAD:d3d12.dll" "LINKER:/DELAYLOAD:dxgi.dll")
 endif()
 
 # ppc_config.h / ppc_detail.h are daytona's local PPC context detail headers,
