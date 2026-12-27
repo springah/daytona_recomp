@@ -3,6 +3,7 @@
 #include "dt_aspect.h"
 #include "dt_blit_blobs.h"
 #include "dt_guest_mem.h"
+#include "dt_lan.h"
 #include "dt_plume_surface.h"
 #include "dt_shader_blobs.h"
 
@@ -9202,6 +9203,7 @@ void OnFrameEnd(const uint8_t* gamma_ramp) {
     if (!Enabled() || !g_init_ok) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     ++g_swaps;
+    dt_lan::NotePicture();
     // The device's display gamma ramp, as it stands at this Swap (1536 bytes,
     // see PrepareGammaRamp). Copied, not kept as a pointer: the upload runs
     // inside EndFrame / PresentTarget below, on this thread, from the copy.

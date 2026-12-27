@@ -7,6 +7,7 @@
 #include "dt_commit.h"
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
+#include "dt_lan.h"
 #include "dt_menu.h"
 #include "dt_menu_music.h"
 #include "dt_d3d9_trace.h"
@@ -814,6 +815,24 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# Music sets it. Read when the game starts.\n"
         << "course_songs = auto\n"
         << "\n"
+        << "[Network]\n"
+        << "# true: the game's Multiplayer menu plays with another PC or Steam Deck on\n"
+        << "# your home network (never over the internet). Both need the same version of\n"
+        << "# this game. Windows may ask about its firewall when a race is made or\n"
+        << "# looked for: allow it. F4, Local network play sets these too.\n"
+        << "lan = false\n"
+        << "# The name the other players see, up to 15 letters. Empty = Player and the\n"
+        << "# last number of this PC's address.\n"
+        << "lan_name =\n"
+        << "# This PC's address on the network: auto, or one of its own.\n"
+        << "lan_address = auto\n"
+        << "# The other PC's address (several with commas between). Empty = they find\n"
+        << "# each other. Type it on both when they do not.\n"
+        << "lan_peer =\n"
+        << "# Added to the game's ports 1000 to 1002 (30000: 31000 to 31002, UDP). The\n"
+        << "# same on every PC.\n"
+        << "lan_port_offset = 30000\n"
+        << "\n"
         << "[Storage]\n"
         << "cache_path = cache\n"
         << "# Leave empty to use the platform save folder.\n"
@@ -1198,6 +1217,14 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     ini_word("graphics.fsr_quality", "present_fsr_quality_mode", true);
     if (auto value = ini_bool("graphics.dither")) SetCvarBool("present_dither", *value);
 
+    // [Network]: play on the home network (dt_lan.cpp). An address outside the home is
+    // refused by the SDK, with a line in the log.
+    if (auto value = ini_bool("network.lan")) SetCvarBool("net_lan", *value);
+    if (const std::string* text = ini_value("network.lan_name")) SetCvar("net_lan_name", Trim(*text));
+    if (const std::string* text = ini_value("network.lan_address")) SetCvar("net_lan_address", Lower(Trim(*text)));
+    if (const std::string* text = ini_value("network.lan_peer")) SetCvar("net_lan_peers", Trim(*text));
+    if (auto value = ini_int("network.lan_port_offset")) SetCvarInt("net_lan_port_offset", ClampInt(*value, 0, 60000));
+
     // [Wheel]: the SDK's steering-wheel settings (thirdparty/rexglue-sdk,
     // src/input/sdl/sdl_wheel.cpp) under plain names.
     if (auto value = ini_bool("wheel.enabled")) SetCvarBool("wheel", *value);
@@ -1325,6 +1352,11 @@ constexpr IniBinding kIniBindings[] = {
     {"wheel", "buttons", "wheel_buttons", nullptr},
     {"wheel", "device", "wheel_device", nullptr},
     {"wheel", "log", "wheel_log", nullptr},
+    {"network", "lan", "net_lan", nullptr},
+    {"network", "lan_name", "net_lan_name", nullptr},
+    {"network", "lan_address", "net_lan_address", nullptr},
+    {"network", "lan_peer", "net_lan_peers", nullptr},
+    {"network", "lan_port_offset", "net_lan_port_offset", nullptr},
     {"audio", "custom_music", "custom_music", nullptr},
     {"audio", "course_songs", "course_songs", nullptr},
     {"diagnostics", "log_level", "log_level", nullptr},
@@ -3625,6 +3657,9 @@ protected:
 
     void OnPreSetup(rex::RuntimeConfig& config) override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPreSetup);
+
+        // Before the game opens its network: what [Network] lan needs to know (it does nothing when off).
+        dt_lan::SetUp(DAYTONA_UPDATE_STR(DAYTONA_VERSION));
 
         // The stick settings as daytona.ini and the command line left them,
         // under either renderer and before the game's first frame. (With the

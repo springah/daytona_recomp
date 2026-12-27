@@ -212,6 +212,9 @@ set(DAYTONA_SOURCES
     # DT_WHEEL_PROBE=1: a wheel with no device behind it, and a log of what the game sends it (test switch).
     src/dt_wheel_probe.cpp
     src/dt_commit.cpp
+    # [Network] lan, off by default: the game's own system link mode, and the check of its packets.
+    src/dt_lan.cpp
+    src/dt_lan_check.cpp
     # DT_AUTOPILOT=1: reach a race and drive with no key presses (test switch for unattended runs).
     src/dt_autopilot.cpp
     # DT_ASPECT: a wider display mode than 16:9, from the game's own mode record.
