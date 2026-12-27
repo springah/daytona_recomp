@@ -9,6 +9,7 @@
 //   46 s .. 78 s    A every 4 s (save notice, Main Menu, Arcade, course, car,
 //                                transmission: the defaults all the way down)
 //   from 82 s       right trigger held and a slow weave on the left stick
+//                   (DT_AUTOPILOT_LINE: along a line of points, round after round)
 //
 // The times are the ones the keyboard recipe used (Return at 40 s, then Space
 // every 4 s); they lean on the boot taking under 38 s. The game only parses a
@@ -18,15 +19,18 @@
 
 #include <rex/logging.h>
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dt_autopilot {
@@ -92,6 +96,91 @@ Script ParseScript() {
     }
     REXLOG_WARN("autopilot: {} scripted presses from DT_AUTOPILOT_SCRIPT", script.steps.size());
     return script;
+}
+
+// The car this player drives, as the game keeps it for the other players (448 bytes, the arcade
+// board's own memory, so little-endian; the others' follow): place at +92 (x) and +100 (z) in metres,
+// metres a step at +116, direction at +142 (a turn is 65536; 0 looks along z, a quarter against x).
+constexpr uint32_t kOwnCar = 0x82E20890u + 8192u;
+const uint8_t* Car(const uint8_t* base, uint32_t which) {
+    return base + kOwnCar + which * 448u + (base[0x82E28891u] & 1) * 0x4000u;
+}
+struct Place {
+    float x, z, speed;
+    int16_t direction;
+};
+Place PlaceOf(const uint8_t* car) {
+    static_assert(std::endian::native == std::endian::little);
+    Place p;
+    std::memcpy(&p.x, car + 92, 4);
+    std::memcpy(&p.z, car + 100, 4);
+    std::memcpy(&p.speed, car + 116, 4);
+    std::memcpy(&p.direction, car + 142, 2);
+    return p;
+}
+
+// DT_AUTOPILOT_LOG=1: where the first two cars are, four times a second, while driving.
+void LogCars(const uint8_t* base, double t) {
+    static const bool on = std::getenv("DT_AUTOPILOT_LOG") != nullptr;
+    static double next = 0.0;
+    if (!on || t < next) return;
+    next = t + 0.25;
+    const Place own = PlaceOf(Car(base, 0)), other = PlaceOf(Car(base, 1));
+    REXLOG_WARN("autopilot: at {:.2f} own {:.1f} {:.1f} speed {:.2f} direction {}, next {:.1f} {:.1f} speed {:.2f} "
+                "direction {}",
+                t, own.x, own.z, own.speed, own.direction, other.x, other.z, other.speed, other.direction);
+}
+
+// DT_AUTOPILOT_LINE=<file>: drive along these points ("x z" a line, once round the course) in place of
+// the weave, well enough to come to the finish.
+std::vector<std::pair<float, float>> ReadLine() {
+    std::vector<std::pair<float, float>> line;
+    const char* const name = std::getenv("DT_AUTOPILOT_LINE");
+    std::FILE* const file = name != nullptr ? std::fopen(name, "r") : nullptr;
+    if (name != nullptr && file == nullptr) REXLOG_WARN("autopilot: cannot read {}", name);
+    float x, z;
+    while (file != nullptr && std::fscanf(file, "%f %f", &x, &z) == 2) line.emplace_back(x, z);
+    if (file != nullptr) std::fclose(file);
+    return line;
+}
+const std::vector<std::pair<float, float>>& Line() {
+    static const auto line = ReadLine();
+    return line;
+}
+bool OnALine() { return Line().size() > 2; }
+
+int16_t FollowLine(const uint8_t* base, uint8_t& throttle, uint8_t& brake) {
+    const auto& line = Line();
+    const Place car = PlaceOf(Car(base, 0));
+    size_t nearest = 0;
+    float best = 1.0e12f;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const float dx = line[i].first - car.x, dz = line[i].second - car.z;
+        if (dx * dx + dz * dz < best) best = dx * dx + dz * dz, nearest = i;
+    }
+    // The point three quarters of a second ahead, and at least 15 m.
+    size_t ahead = nearest;
+    for (float way = 0.0f, want = std::max(15.0f, car.speed * 45.0f); way < want;) {
+        const size_t after = (ahead + 1) % line.size();
+        way += std::max(0.1f, std::hypot(line[after].first - line[ahead].first, line[after].second - line[ahead].second));
+        ahead = after;
+    }
+    constexpr float kTurn = 65536.0f / 6.2831853f;
+    const float to = std::atan2(-(line[ahead].first - car.x), line[ahead].second - car.z) * kTurn;
+    const int16_t off = static_cast<int16_t>(static_cast<int32_t>(to) - car.direction);
+    // Which way a stick to the right turns the car: the other way on the
+    // scale of `direction`, but Mirror Mode swaps it, so it is watched.
+    static int16_t direction_before = car.direction;
+    static float stick_before = 0.0f, agree = -1.0f;
+    const float turned = static_cast<int16_t>(car.direction - direction_before);
+    agree = std::clamp(agree * 0.999f + stick_before * turned * 1.0e-7f, -20.0f, 20.0f);
+    direction_before = car.direction;
+    const float stick = std::clamp((agree >= 0.0f ? 1.0f : -1.0f) * off * 8.0f, -32000.0f, 32000.0f);
+    stick_before = stick;
+    // Far off the way it should go: slower.
+    if (std::abs(off) > 5000 && car.speed > 0.8f) throttle = 0;
+    if (std::abs(off) > 9000 && car.speed > 0.8f) brake = 160;
+    return static_cast<int16_t>(stick);
 }
 
 }  // namespace
@@ -208,8 +297,10 @@ void AfterGetState(uint8_t* base, uint32_t user, uint32_t result, uint32_t state
 
     uint32_t bump = phase.load();
     if (driving) {
+        LogCars(base, t);
         base[state_ea + 7] = 255;
-        const int16_t stick = static_cast<int16_t>(9000.0 * std::sin(t * 1.2));
+        const int16_t stick = OnALine() ? FollowLine(base, base[state_ea + 7], base[state_ea + 6])
+                                        : static_cast<int16_t>(9000.0 * std::sin(t * 1.2));
         const uint16_t be_stick = std::byteswap(static_cast<uint16_t>(stick));
         std::memcpy(base + state_ea + 8, &be_stick, 2);
         bump += static_cast<uint32_t>(t * 60.0);  // the stick moves every frame
