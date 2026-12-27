@@ -8,6 +8,10 @@ per-platform build and packaging notes.
 
 ## v1.3.1 — 2026-12-27
 
+- **The update to this version, tried against GitHub itself.** After the release, on Windows, from the published v1.2.16
+  and v1.3.0: the game found v1.3.1, and that version's own updater code downloaded, checked and installed it and started
+  the new game. Settings, saves and songs were kept, and going back by unzipping the old version worked. By a script;
+  not by hand: the button "Download and install" itself was not pressed.
 - **Mirror Mode on a picture that is not 16:9: a piece of the sky is no longer black.** The game mirrors the sky there, and
   the port placed it as in the usual mode, so the right of the screen had none for part of a lap. By script on Windows
   at 16:10, 21:9 and 32:9, on all three courses; 16:9 never had it.
@@ -217,7 +221,7 @@ per-platform build and packaging notes.
   Checked by script on Windows only (`scripts/update_check.py`): killed after each file operation, damaged files, files
   taken away, a second start, two installs at once, the window closed, held and write-protected files, a folder with
   Japanese and Russian letters. **Not checked:** a real power cut, a real exFAT disk, a full disk, a network share, a
-  virus scanner, a Windows shutdown, an update from GitHub itself, by hand.
+  virus scanner, a Windows shutdown, an update from GitHub itself (tried since, see v1.3.1), by hand.
 - **`daytona.ini`: when a save breaks off, all of it is kept.** If the new file cannot take the old one's place and
   writing into the old one breaks off too (a full disk, for one), the complete settings stay in `daytona.ini.saved`. No
   later save touches that file, and the log names it at every start of the game. Until now it was deleted. Checked by
