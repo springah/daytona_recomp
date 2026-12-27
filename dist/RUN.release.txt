@@ -262,8 +262,8 @@ SETTINGS AND LOGS
   Linux in WSL on software Vulkan, and on a real Steam Deck in Desktop Mode
   and in Gaming Mode. Not by hand, not with a real wheel.
   settings_menu = old under [Display] in daytona.ini brings back the
-  settings screen of the versions up to 1.2.16, for this one release: there
-  "Save to config" writes the file.
+  settings screen of the versions up to 1.2.16 for now: there "Save to
+  config" writes the file.
 
   If a file daytona.ini.saved appears beside daytona.ini, a save failed half
   way (a full disk, for one): it holds all the settings of that moment.

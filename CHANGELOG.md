@@ -6,7 +6,7 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.3.1 — 2026-12-27
 
 - **Mirror Mode on a picture that is not 16:9: a piece of the sky is no longer black.** The game mirrors the sky there, and
   the port placed it as in the usual mode, so the right of the screen had none for part of a lap. By script on Windows

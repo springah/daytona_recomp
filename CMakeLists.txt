@@ -113,7 +113,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.0: a new settings menu (ports_menu, shared with the sibling ports), an
 # update install on Windows that survives being cut off, your own music, and a
 # window that gives nothing to draw on is asked again.
-project(daytona VERSION 1.3.0 LANGUAGES C CXX)
+# 1.3.1: songs chosen and disc music imported in the settings menu, several
+# buttons for one wheel action, no start that stands still on a busy Linux
+# machine, the sky in Mirror Mode on a picture that is not 16:9.
+project(daytona VERSION 1.3.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

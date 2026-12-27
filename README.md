@@ -22,7 +22,7 @@ its last build.
 
 1. Download the Windows zip or the Steam Deck / Linux AppImage from
    [Releases](https://github.com/springah/daytona_recomp/releases). The newest
-   one is [**v1.3.0**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.0).
+   one is [**v1.3.1**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.1).
    It goes out for testing first: the update check in the game offers it once it
    is marked as the latest release.
 2. Start `daytona.exe` or the AppImage.
@@ -81,7 +81,7 @@ This menu is new in v1.3.0. So far it
 has only been tried by scripted runs: on Windows, on Linux in WSL on software
 Vulkan, and on a Steam Deck in Desktop Mode and in Gaming Mode. Not by hand,
 not with a real wheel. `settings_menu = old` under `[Display]` brings back
-the one of v1.2.16, for this one release.
+the one of v1.2.16 for now.
 
 ## Build
 

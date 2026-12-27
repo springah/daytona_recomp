@@ -5,7 +5,7 @@ from your own Dreamcast or Saturn disc image. The game's own files are never
 changed.
 
 Both are done in the game: F4 (Start+Back on a pad), Sound, "Music". A pad alone is
-enough. (v1.3.0 does not have this page: use the `music` folder and the command below.)
+enough. (New in v1.3.1. v1.3.0 does not have this page: use the `music` folder and the command below.)
 
 "Your own music" on the Sound page turns your songs on or off. In `daytona.ini` it is
 `custom_music` under `[Audio]`: `true`, the default, plays the songs in the `music`
@@ -36,7 +36,7 @@ the page only.
 
 The page does nothing you cannot do by hand. The `music` folder is beside `daytona.ini`
 (on the Steam Deck / Linux, inside `daytona-data`). The game makes it at its first
-start, with a short note in it. (v1.3.0 does not yet: make it yourself.) Name songs
+start, with a short note in it. (v1.3.0 does not: make it yourself.) Name songs
 after what they replace.
 
 ### File names
