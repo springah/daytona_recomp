@@ -6,6 +6,11 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- For builders: `build.ps1` starts a build folder over when a configure that failed half-way left it without its options
+  (`-O3 -DNDEBUG`). What was built there worked, but slowly, and with a message box at every failed assertion.
+
 ## v1.3.1 — 2026-12-27
 
 - **The update to this version, tried against GitHub itself.** After the release, on Windows, from the published v1.2.16

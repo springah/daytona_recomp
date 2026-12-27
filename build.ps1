@@ -478,17 +478,24 @@ Step "Configuring ($preset)"
 # wipes its cache and re-runs, and the preset's -march flags are lost on the
 # way, so the SDK's SSSE3 byte-swap intrinsics fail to compile. Spot that
 # state (foreign compiler, or empty CMAKE_CXX_FLAGS) and configure from scratch.
+# The same for a configure that failed half-way: it can leave the options of the
+# configuration itself empty (-O3 -DNDEBUG for Release). What is built then
+# works, but it is slow and stops with a message box at every failed assertion.
 $cache = Join-Path $buildDir 'CMakeCache.txt'
 if (Test-Path $cache) {
     $cacheCxx = ''
     $cacheFlags = ''
+    $configFlags = @{}
     foreach ($line in Get-Content -LiteralPath $cache) {
         if ($line -match '^CMAKE_CXX_COMPILER:\w+=(.*)$') { $cacheCxx = $Matches[1] }
         if ($line -match '^CMAKE_CXX_FLAGS:\w+=(.*)$') { $cacheFlags = $Matches[1] }
+        if ($line -match "^(CMAKE_(?:C|CXX)_FLAGS_$($Config.ToUpperInvariant())):\w+=(.*)$") { $configFlags[$Matches[1]] = $Matches[2].Trim() }
     }
+    $noFlags = @('C', 'CXX' | ForEach-Object { "CMAKE_$($_)_FLAGS_$($Config.ToUpperInvariant())" } | Where-Object { -not $configFlags[$_] })
     $wantCxx = $clangxx.Replace('\', '/')
-    if (($cacheCxx -and $cacheCxx -ne $wantCxx) -or -not $cacheFlags) {
-        Note "$buildDir was configured with '$cacheCxx' (flags '$cacheFlags'); reconfiguring it from scratch."
+    if (($cacheCxx -and $cacheCxx -ne $wantCxx) -or -not $cacheFlags -or $noFlags.Count -gt 0) {
+        $empty = if ($noFlags.Count -gt 0) { "; empty: $($noFlags -join ', ')" } else { '' }
+        Note "$buildDir was configured with '$cacheCxx' (flags '$cacheFlags'$empty); reconfiguring it from scratch."
         Remove-Item -LiteralPath $cache -Force
         Remove-Item -LiteralPath (Join-Path $buildDir 'CMakeFiles') -Recurse -Force -ErrorAction SilentlyContinue
     }
