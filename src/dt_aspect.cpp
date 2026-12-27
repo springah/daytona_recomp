@@ -685,6 +685,11 @@ REX_HOOK_RAW(sub_82136AC0) {
 // FillWideSides) took the first tile for a menu panel and laid a mirrored copy of it over the
 // hole.
 //
+// Mirror mode, found 2026-12-27: there the game's four layers are drawn mirrored, so a piece at x covers [x - 4096, x], x runs
+// the other way with the heading, and pieces 2 and 0 are at x + 4096. What has to start at or before the screen's left edge is
+// then what ends at x: x at or right of that edge. Until v1.3.0 the pair was placed as in the usual mode here too, a whole
+// period too far left, and the right of a wide or narrow (16:10) screen had no sky for part of a lap.
+//
 // Where the pieces are is kept for that renderer code, so it leaves the sky alone (IsSkyQuad).
 namespace {
 
@@ -696,6 +701,14 @@ struct SkyPiece {
 std::mutex g_sky_mutex;
 SkyPiece g_sky_pieces[4];
 thread_local int t_sky_piece = -1;   // the piece being placed, inside sub_821E7E10
+thread_local bool t_sky_mirrored = false;
+
+// The game's own question (sub_82142400): is this race in mirror mode?
+bool MirrorMode(const PPCContext& ctx, uint8_t* base) {
+    PPCContext c = ctx;
+    sub_82142400(c, base);
+    return (c.r3.u32 & 0xFF) != 0;
+}
 
 }  // namespace
 
@@ -730,8 +743,11 @@ REX_HOOK_RAW(sub_821E7E10) {
         // The un-widened x is r5 - extra, and measured from the screen's left edge that is
         // (r5 - extra) + extra: r5 itself. An even piece is its partner's x plus or minus one
         // period, so both have the same remainder.
+        t_sky_mirrored = MirrorMode(ctx, base);
         int32_t from_left = ctx.r5.s32 % kPeriod;
-        if (from_left > 0) {
+        if (t_sky_mirrored) {
+            if (from_left < 0) from_left += kPeriod;   // now in [0, 4096): ends at or after the left edge
+        } else if (from_left > 0) {
             from_left -= kPeriod;   // now in (-4096, 0]: starts at or before the left edge
         }
         // dev: DT_SKY_FORCE=<n> puts the left piece n pixels (of mode 12; 0 or below covers the
@@ -743,8 +759,8 @@ REX_HOOK_RAW(sub_821E7E10) {
         static const uint32_t every = log && std::atoi(log) > 4 ? static_cast<uint32_t>(std::atoi(log)) : 240u;
         static std::atomic<uint32_t> calls{0};
         if (log && (calls.fetch_add(1) % every) < 4) {
-            REXLOG_WARN("aspect: sky piece {} x_in={} y={} -> {} px of mode 12 from the screen's left edge", ctx.r4.u32,
-                        ctx.r5.s32, ctx.r6.s32, from_left + ((ctx.r4.u32 & 1u) == 0 ? kPeriod : 0));
+            REXLOG_WARN("aspect: sky piece {} x_in={} y={} -> {} px of mode 12 from the screen's left edge{}", ctx.r4.u32,
+                        ctx.r5.s32, ctx.r6.s32, from_left + ((ctx.r4.u32 & 1u) == 0 ? kPeriod : 0), t_sky_mirrored ? " (mirrored: its right end)" : "");
         }
         int32_t x = from_left - extra;
         if ((ctx.r4.u32 & 1u) == 0) {
@@ -1029,7 +1045,8 @@ REX_HOOK_RAW(sub_82136CA8) {
         std::memcpy(&be, base + out + 4, 4);
         const float placed_y = std::bit_cast<float>(std::byteswap(be));
         std::lock_guard<std::mutex> lock(g_sky_mutex);
-        g_sky_pieces[t_sky_piece] = SkyPiece{placed_x + shift, placed_y, 4096.0f * scale, 2048.0f * scale, NowMs()};
+        const float left = placed_x + shift - (t_sky_mirrored ? 4096.0f * scale : 0.0f);
+        g_sky_pieces[t_sky_piece] = SkyPiece{left, placed_y, 4096.0f * scale, 2048.0f * scale, NowMs()};
         return;
     }
     std::memcpy(&be, base + out, 4);

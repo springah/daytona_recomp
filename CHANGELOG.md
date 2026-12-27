@@ -8,6 +8,9 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
+- **Mirror Mode on a picture that is not 16:9: a piece of the sky is no longer black.** The game mirrors the sky there, and
+  the port placed it as in the usual mode, so the right of the screen had none for part of a lap. By script on Windows
+  at 16:10, 21:9 and 32:9, on all three courses; 16:9 never had it.
 - **Circuit Select at 16:10 (a Steam Deck's screen): the frame that blinks round BEGINNER or EXPERT is no longer cut** at
   the screen's edge. The outer two courses stand 17 pixels of 1920 closer to the middle there; at 16:9 and wider nothing
   is different. Seen in pictures by script on Windows, not on a Deck.
