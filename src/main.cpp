@@ -708,6 +708,10 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# following the window when it is resized or goes fullscreen. The picture's\n"
         << "# shape is aspect_ratio below at every setting.\n"
         << "internal_resolution_scale = 1\n"
+        << "# Smooths the edges of the 3D picture: off, or 2, 4, 8 samples a pixel (MSAA; the\n"
+        << "# console uses 4). Not the HUD, and nothing inside a texture: that is the setting\n"
+        << "# above. More than the graphics card can do becomes the next lower one.\n"
+        << "antialiasing = off\n"
         << "# The shape of the picture: 16:9 (as on the console), 16:10 (a Steam Deck's\n"
         << "# screen), 21:9, 32:9, any width:height from 16:10 to 4:1, or auto (the shape\n"
         << "# of the window: your monitor's when fullscreen; it follows the window when\n"
@@ -1172,6 +1176,18 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             NoteBadIniValue("graphics.internal_resolution_scale", text, "a whole number, or window");
         }
     }
+    // Native renderer only: the emulated one always does what the game asks for.
+    if (auto it = values.find("graphics.antialiasing"); it != values.end()) {
+        std::string text = Lower(Trim(it->second));
+        if (text.size() == 2 && text[1] == 'x') text.pop_back();   // "4x"
+        if (text == "off" || text == "none" || text == "0" || text == "1") text = "off";
+        if (text == "off" || text == "2" || text == "4" || text == "8") {
+            g_ini_at_start.antialiasing = text;
+            dt_plume::SetAntialiasing(text == "off" ? 1u : uint32_t(text[0] - '0'));
+        } else if (!text.empty()) {
+            NoteBadIniValue("graphics.antialiasing", it->second, "off, 2, 4 or 8");
+        }
+    }
     // The game's display mode and the frame target are sized from this once, at start.
     if (auto it = values.find("graphics.aspect_ratio"); it != values.end()) {
         dt_aspect::SetFromIni(Trim(it->second));
@@ -1452,6 +1468,8 @@ bool SaveDaytonaIni(const std::filesystem::path& path, std::string* why = nullpt
     std::map<std::string, bool> picked_changed;
     wanted["graphics.aspect_ratio"] = g_ini_picked.aspect;
     picked_changed["graphics.aspect_ratio"] = g_ini_picked.aspect != "16:9";
+    wanted["graphics.antialiasing"] = g_ini_picked.antialiasing;
+    picked_changed["graphics.antialiasing"] = g_ini_picked.antialiasing != "off";
     wanted["graphics.hud_position"] = g_ini_picked.hud;
     picked_changed["graphics.hud_position"] = g_ini_picked.hud != "centre";
     wanted["display.refresh_rate"] = g_ini_picked.rate;

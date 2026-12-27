@@ -19,6 +19,7 @@
 struct NativeIniSettings {
     std::string aspect = "16:9";
     int scale = 1;                      // [Graphics] internal_resolution_scale; 0 = the window's size
+    std::string antialiasing = "off";   // [Graphics] antialiasing: "off", "2", "4", "8"
     std::string rate = "60";            // [Display] refresh_rate: "60", "display" or a number (dt_fps_blend.h)
     std::string hud = "centre";         // [Graphics] hud_position: "centre" or "edges" (dt_aspect.h)
     // [Display] settings_text_size: "normal", "large" or "larger" (see "The overlay's font" in main.cpp).

@@ -605,6 +605,11 @@ struct Combo {
     // cannot be recomputed from the shader alone.
     std::vector<plume::RenderInputSlot> slots;
     std::vector<uint32_t> slot_consts;   // slot -> fetch constant (i.e. stream)
+    std::vector<plume::RenderInputElement> elements;   // what `slots` hold, for the pipeline below
+    // Antialiasing: the same pipeline for the multisampled targets, for a combination the
+    // game draws into a multisampled surface (ms_wanted; see "Antialiasing").
+    std::unique_ptr<plume::RenderPipeline> ms_pipeline;
+    bool ms_wanted = false;
     // THE LAYOUT IS PER COMBINATION, NOT PER SHADER. D3D9 re-patches a shader's
     // vfetch every time the declaration or the stream strides change, so a
     // shader has as many layouts as it has uses: vs_bbb7 draws both from one
@@ -645,6 +650,7 @@ uint64_t g_draw_vs = 0;
 uint32_t g_draw_start = 0;
 uint32_t g_draw_count = 0;
 uint32_t g_draw_combo = 0xFFFFFFFFu;   // index into g_combos, latched the same way
+bool g_draw_multisampled = false;      // the game's surface has 2 or 4 samples (RB_SURFACE_INFO), latched the same way
 Combo g_combos[kMaxCombos];
 uint32_t g_combo_count = 0;
 uint64_t g_draws = 0;
@@ -1109,6 +1115,13 @@ void SetInternalResolutionScale(uint32_t scale) {
 
 uint32_t InternalResolutionScale() {
     return g_internal_scale_request.load();
+}
+
+// [Graphics] antialiasing: samples a pixel in the 3D pass, 1 = off (see "Antialiasing" below).
+static std::atomic<uint32_t> g_aa_request{1};
+
+void SetAntialiasing(uint32_t samples) {
+    g_aa_request.store(samples);
 }
 
 // [Graphics] anisotropic_filtering for the native renderer: -1 what the game
@@ -2767,6 +2780,30 @@ std::unique_ptr<plume::RenderCommandFence> g_upload_fence;
 std::unique_ptr<plume::RenderTexture> g_color_target;
 std::unique_ptr<plume::RenderTexture> g_depth_target;
 std::unique_ptr<plume::RenderFramebuffer> g_framebuffer;
+
+// ── Antialiasing ────────────────────────────────────────────────────────────
+// The game draws every picture in two passes. The 3D scene goes into a surface with 4x
+// MULTISAMPLING on the console (RB_SURFACE_INFO bits 16-17, the device's shadow +10368),
+// which the resolve then averages; the second pass draws that picture over the whole screen
+// and the HUD or the menu on top, on a surface with one sample. (Measured 2026-12-27 with
+// DT_PLUME_PASSLOG: every pass from the title to a race.)
+//
+// With [Graphics] antialiasing the first kind of pass, and only that, is drawn into the two
+// targets here and resolved into g_color_target when it is closed (EndFrame). Everything
+// after that is as without it: the mirror, the second pass, the readback, the present. So
+// the HUD and the menus are the same pixels at every setting.
+//
+// A multisampled pass must start with the game's own clear of colour and depth (it always
+// did); one that goes on from what is there is drawn as without antialiasing, because these
+// targets do not hold it.
+std::unique_ptr<plume::RenderTexture> g_ms_color;
+std::unique_ptr<plume::RenderTexture> g_ms_depth;
+std::unique_ptr<plume::RenderFramebuffer> g_ms_framebuffer;
+uint32_t g_ms_samples = 1;    // what they were made with; 1 = there are none
+uint32_t g_ms_asked = 1;      // the request they answer (more than g_ms_samples after a step down)
+uint32_t g_ms_w = 0, g_ms_h = 0;
+bool g_pass_ms = false;       // the open pass goes into them
+
 std::unique_ptr<plume::RenderBuffer> g_readback;
 enum class OffscreenState { kNone, kReady, kFailed };
 OffscreenState g_offscreen = OffscreenState::kNone;
@@ -5239,6 +5276,12 @@ bool CreateFrameTargets(uint32_t w, uint32_t h, FrameTargets* out, std::string* 
         made.mirror = g_device->createTexture(
             plume::RenderTextureDesc::Texture2D(w, h, 1, kRenderTargetFormat));
         if (made.mirror == nullptr) {
+            // The other road reads what the resolve wrote into the game's memory, and
+            // nothing is written there (g_guest_writeback): the 3D picture would be black.
+            if (!g_guest_writeback) {
+                *why = "no copy of the 3D picture";
+                return false;
+            }
             REXLOG_WARN("plume: resolve mirror failed -- resolve destinations will re-upload");
         }
     }
@@ -5300,6 +5343,8 @@ void AdoptFrameTargets(FrameTargets& made, uint32_t scale) {
         }
     }
 }
+
+void EnsureMultisampledTargets();
 
 bool EnsureOffscreen() {
     if (g_offscreen != OffscreenState::kNone) return g_offscreen == OffscreenState::kReady;
@@ -5437,6 +5482,7 @@ bool EnsureOffscreen() {
                 g_frame_w, g_frame_h, scale == 0 ? std::string("window") : std::to_string(scale),
                 static_cast<uint32_t>(kRenderTargetFormat),
                 g_swapchain != nullptr ? "presenting to a window" : "headless");
+    EnsureMultisampledTargets();
     return true;
 }
 
@@ -5504,6 +5550,98 @@ bool CarryOverPass(plume::RenderTexture* source, plume::RenderTexture* dest,
     return true;
 }
 
+// The multisampled targets (see "Antialiasing"), gone. Nothing may be executing against them.
+void DropMultisampledTargets() {
+    for (uint32_t i = 0; i < g_combo_count; ++i) g_combos[i].ms_pipeline.reset();
+    g_ms_framebuffer.reset();
+    g_ms_color.reset();
+    g_ms_depth.reset();
+    g_ms_samples = g_ms_asked = 1;
+    g_ms_w = g_ms_h = 0;
+}
+
+uint32_t AskedSamples() {
+    const auto parse = [](const char* text) { return uint32_t(std::clamp(std::atoi(text), 1, 8)); };   // "off" is 1
+    uint32_t asked = g_aa_request.load();
+    // DT_PLUME_AA_SCRIPT="100:4,103:off,106:8" (dev): changes the setting at those seconds after
+    // the first frame, as the menu's row would; the present one stands until the first.
+    static const char* script = std::getenv("DT_PLUME_AA_SCRIPT");
+    if (script != nullptr && *script != 0) {
+        static const auto t0 = std::chrono::steady_clock::now();
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        for (const char* p = script; p != nullptr; p = std::strchr(p, ',')) {
+            if (*p == ',') ++p;
+            char* end = nullptr;
+            const double at = std::strtod(p, &end);
+            if (end == p || *end != ':') break;
+            if (now >= at) asked = parse(end + 1);
+        }
+    }
+    return asked >= 8 ? 8u : asked >= 4 ? 4u : asked >= 2 ? 2u : 1u;
+}
+
+// Make the multisampled targets what the setting and the frame's size ask for. Called with no
+// frame open: after the frame targets were made, and at every guest Swap, where it is a
+// comparison of a few numbers. A count the card does not have, or has no memory for, steps
+// down to the next one; with none left the picture is drawn as without antialiasing.
+void EnsureMultisampledTargets() {
+    if (g_offscreen != OffscreenState::kReady || g_frame_open) return;
+    const uint32_t asked = AskedSamples();
+    if (asked == g_ms_asked && (asked == 1 || (g_ms_w == g_frame_w && g_ms_h == g_frame_h))) return;
+    WaitFence(g_fence, g_fence_pending);
+    WaitFence(g_fence_alt, g_fence_alt_pending);
+    DropMultisampledTargets();
+    g_ms_asked = asked;
+    g_ms_w = g_frame_w;
+    g_ms_h = g_frame_h;
+    if (asked == 1) {
+        REXLOG_WARN("plume: antialiasing off");
+        return;
+    }
+    // DT_TEST_AA_REFUSE=<n>: as if there were no memory for n samples or more; =-<n>: as if the
+    // card did not have them.
+    static const int refuse = std::getenv("DT_TEST_AA_REFUSE") ? std::atoi(std::getenv("DT_TEST_AA_REFUSE")) : 0;
+    uint32_t can = g_device->getSampleCountsSupported(kRenderTargetFormat) &
+                   g_device->getSampleCountsSupported(kDepthTargetFormat);
+    if (refuse < 0) can &= uint32_t(-refuse) - 1u;
+    for (uint32_t samples = asked; samples > 1; samples /= 2) {
+        const char* why = "this graphics card does not have it";
+        if ((can & samples) != 0) {
+            why = "no memory for it";
+            if (refuse <= 0 || samples < uint32_t(refuse)) {
+                g_ms_color = g_device->createTexture(
+                    plume::RenderTextureDesc::ColorTarget(g_frame_w, g_frame_h, kRenderTargetFormat, samples));
+                if (g_ms_color != nullptr) {
+                    g_ms_depth = g_device->createTexture(
+                        plume::RenderTextureDesc::DepthTarget(g_frame_w, g_frame_h, kDepthTargetFormat, samples));
+                }
+            }
+            if (g_ms_color != nullptr && g_ms_depth != nullptr) {
+                const plume::RenderTexture* color = g_ms_color.get();
+                g_ms_framebuffer = g_device->createFramebuffer(
+                    plume::RenderFramebufferDesc(&color, 1, g_ms_depth.get()));
+            }
+            if (g_ms_framebuffer != nullptr) {
+                g_ms_samples = samples;
+                // Every pipeline the 3D pass is known to use, now: no draw waits for one.
+                BuildPipelinesLocked("antialiasing");
+                if (g_ms_samples == samples) {
+                    REXLOG_WARN("plume: antialiasing {}x -- the 3D picture is drawn at {}x{} with {} samples a "
+                                "pixel (about {} MB)", samples, g_frame_w, g_frame_h, samples,
+                                (uint64_t(g_frame_w) * g_frame_h * 8u * samples) >> 20);
+                    return;
+                }
+                why = "a pipeline for it could not be made";
+            }
+            g_ms_framebuffer.reset();
+            g_ms_color.reset();
+            g_ms_depth.reset();
+        }
+        REXLOG_WARN("plume: antialiasing {}x at {}x{} is not possible ({}); {}", samples, g_frame_w, g_frame_h, why,
+                    samples > 2 ? "trying the next lower one" : "the picture is drawn without it");
+    }
+}
+
 // The frame target follows the window or the setting while the game runs.
 // Called at a guest Swap with no frame open: that is the one point where
 // nothing is half-drawn, and the game's next frame starts from its own clear.
@@ -5547,6 +5685,9 @@ void ResizeFrameTargetLocked() {
     WaitFence(g_fence, g_fence_pending);
     WaitFence(g_fence_alt, g_fence_alt_pending);
 
+    // They are made again at the new size (EnsureMultisampledTargets); first, so that their
+    // memory is free for the new targets.
+    DropMultisampledTargets();
     FrameTargets made;
     std::string why;
     if (!CreateFrameTargets(w, h, &made, &why)) {
@@ -6133,21 +6274,124 @@ void ApplyGuestClear(uint32_t flags) {
 // 2026-12-18 nothing set it until the first report, so the first window's line
 // always said "wall 0ms (0.0fps)".
 std::chrono::steady_clock::time_point g_last_endframe{};
+
+// DT_PLUME_PASSLOG=<seconds>:<count> (dev): from <seconds> after the first frame, one
+// line for each of <count> passes (a pass is what is recorded between two closes of the
+// frame): how many draws, how many of them use depth or sample the resolved picture, what
+// was cleared first, and the multisampling the console itself was asked for.
+struct PassNote {
+    uint32_t draws = 0, depth_draws = 0, mirror_draws = 0, first_mirror = 0;
+    uint32_t cleared = 0, surface_info = 0, msaa_seen = 0;   // msaa_seen: bit n = RB_SURFACE_INFO's value n
+};
+PassNote g_pass;
+const bool g_pass_log = std::getenv("DT_PLUME_PASSLOG") != nullptr;
+
+bool PassLogNow() {
+    static double at = 0.0;
+    static int left = [] {
+        int count = 0;
+        const char* v = std::getenv("DT_PLUME_PASSLOG");
+        return v != nullptr && std::sscanf(v, "%lf:%d", &at, &count) == 2 ? count : 0;
+    }();
+    static const auto t0 = std::chrono::steady_clock::now();
+    if (left <= 0 || std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < at) return false;
+    --left;
+    return true;
+}
+
+void NotePassDraw(uint32_t depth_key, const uint32_t (&shared)[64][4], const uint8_t* base) {
+    ++g_pass.draws;
+    if ((depth_key & 0x6u) != 0) ++g_pass.depth_draws;
+    for (uint32_t s_i = 0; s_i < 8; ++s_i) {
+        const uint32_t slot = shared[s_i / 4][s_i % 4];
+        const bool mirror = slot != 0 && std::any_of(g_mirror_slots.begin(), g_mirror_slots.end(),
+                                                     [slot](const auto& m) { return m.second == slot; });
+        if (!mirror) continue;
+        if (++g_pass.mirror_draws == 1) g_pass.first_mirror = g_pass.draws;
+        break;
+    }
+    if (const uint8_t* p = dt_guest_mem::Resolve(base, g_device_ea + 10368u, 4)) {
+        g_pass.surface_info = LoadBE32(p);
+        g_pass.msaa_seen |= 1u << ((g_pass.surface_info >> 16) & 3u);
+    }
+}
+
+// DT_PLUME_GPUTIME=1 (dev): how long the graphics card itself works on the two kinds of pass,
+// from the first command of its list to the last (the copy into the window has a list of its
+// own and is not in it). One line with the 300-frame timing line. Off, nothing is recorded.
+const bool g_gpu_time = std::getenv("DT_PLUME_GPUTIME") != nullptr;
+struct GpuTimeSlot {
+    std::unique_ptr<plume::RenderQueryPool> pool;
+    bool open = false, scene = false;   // scene: the pass the game draws multisampled
+};
+GpuTimeSlot g_gpu_slot, g_gpu_slot_alt;   // swapped with g_cmd / g_cmd_alt
+double g_gpu_ms[2] = {};                  // scene, the rest
+uint32_t g_gpu_n[2] = {};
+
+void GpuTimeBegin() {
+    if (!g_gpu_time) return;
+    if (g_gpu_slot.pool == nullptr) g_gpu_slot.pool = g_device->createQueryPool(2);
+    g_cmd->resetQueryPool(g_gpu_slot.pool.get(), 0, 2);
+    g_cmd->writeTimestamp(g_gpu_slot.pool.get(), 0);
+    g_gpu_slot.scene = g_draw_multisampled;
+    g_gpu_slot.open = true;
+}
+
+// The slot's fence was waited for: its two times are there.
+void GpuTimeTake() {
+    if (!g_gpu_slot.open) return;
+    g_gpu_slot.open = false;
+    g_gpu_slot.pool->queryResults();
+    const uint64_t* t = g_gpu_slot.pool->getResults();
+    const int kind = g_gpu_slot.scene ? 0 : 1;
+    if (t[1] >= t[0]) {
+        g_gpu_ms[kind] += double(t[1] - t[0]) * 1e-6;
+        ++g_gpu_n[kind];
+    }
+}
+
+void GpuTimeReport() {
+    if (!g_gpu_time) return;
+    REXLOG_WARN("plume: GPU time -- 3D pass {:.3f} ms ({} of them), the rest {:.3f} ms ({}); {}x{}, {} sample(s)",
+                g_gpu_n[0] ? g_gpu_ms[0] / g_gpu_n[0] : 0.0, g_gpu_n[0],
+                g_gpu_n[1] ? g_gpu_ms[1] / g_gpu_n[1] : 0.0, g_gpu_n[1], g_frame_w, g_frame_h, g_ms_samples);
+    g_gpu_ms[0] = g_gpu_ms[1] = 0.0;
+    g_gpu_n[0] = g_gpu_n[1] = 0;
+}
+
 bool BeginFrame() {
     if (g_frame_open) return true;
     if (!EnsureOffscreen()) return false;
+    if (g_pass_log) {
+        g_pass = PassNote();
+        g_pass.cleared = g_clear_pending;
+    }
 
     // Safe because these are the RETIRED slot's chunks, not the in-flight one's:
     // EndFrame swapped the slots and waited on this one's fence before handing
     // it back. Nothing is still reading these bytes.
     ArenaRewind();
+    // Which targets: decided by the pass's first draw, for the whole pass (see "Antialiasing").
+    g_pass_ms = false;
+    if (g_ms_samples > 1 && g_draw_multisampled && g_persist && g_target_primed) {
+        g_pass_ms = (g_clear_pending & 0x0Fu) != 0 && (g_clear_pending & 0x10u) != 0;
+        static bool said = false;
+        if (!g_pass_ms && !said) {
+            said = true;
+            REXLOG_WARN("plume: a multisampled pass that does not start with a clear ({:02X}): drawn "
+                        "without antialiasing", g_clear_pending);
+        }
+    }
     g_cmd->begin();
+    GpuTimeBegin();
     const plume::RenderTextureBarrier to_write[] = {
-        plume::RenderTextureBarrier(g_color_target.get(), plume::RenderTextureLayout::COLOR_WRITE),
-        plume::RenderTextureBarrier(g_depth_target.get(), plume::RenderTextureLayout::DEPTH_WRITE),
+        plume::RenderTextureBarrier(g_pass_ms ? g_ms_color.get() : g_color_target.get(),
+                                    plume::RenderTextureLayout::COLOR_WRITE),
+        plume::RenderTextureBarrier(g_pass_ms ? g_ms_depth.get() : g_depth_target.get(),
+                                    plume::RenderTextureLayout::DEPTH_WRITE),
     };
     g_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, to_write, 2);
-    g_cmd->setFramebuffer(g_framebuffer.get());
+    g_cmd->setFramebuffer(g_pass_ms ? g_ms_framebuffer.get() : g_framebuffer.get());
     if (g_last_endframe.time_since_epoch().count() == 0) {
         g_last_endframe = std::chrono::steady_clock::now();
     }
@@ -6821,6 +7065,14 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     if (g_index_state != IndexState::kReady) { ++g_draws_noindex; return; }
     if (!BeginFrame()) return;
     if (g_frame_draws >= kMaxDrawsPerFrame) { ++g_frame_skipped; return; }
+    const plume::RenderPipeline* const pipeline = g_pass_ms ? c.ms_pipeline.get() : c.pipeline.get();
+    if (pipeline == nullptr) {
+        // Only its multisampled form can be missing here: built at the end of this frame.
+        c.ms_wanted = true;
+        g_pipelines_dirty = true;
+        ++g_draws_nopipe;
+        return;
+    }
 
     // Topology decides the draw shape. QUADLIST expands 4 verts -> 6 indices
     // and TRIANGLEFAN n -> (n-2)*3, both through static index buffers, because
@@ -7154,6 +7406,7 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
         shared[12 + s_i / 4][s_i % 4] = smp;
     }
     }
+    if (g_pass_log) NotePassDraw(c.depth, shared, base);
     // Once per combination: this runs on every draw and the answer is a
     // property of the combination, not of the draw.
     if (!c.logged_samplers) {
@@ -7194,7 +7447,7 @@ void DrawIntoFrame(Combo& c, const Created& s, uint32_t start_vertex, uint32_t v
     {
     ProfMs prof_cmd(g_ms_p_cmd);
     Step("setPipeline");
-    g_cmd->setPipeline(c.pipeline.get());
+    g_cmd->setPipeline(pipeline);
     Step("setGraphicsPipelineLayout");
     g_cmd->setGraphicsPipelineLayout(g_pipeline_layout.get());
     // Constant-buffer binding order matches how the layout was built: b0, b1,
@@ -7315,6 +7568,14 @@ void EndFrame(bool present) {
     if (!g_frame_open) return;
     ScopedMs timer(g_ms_endframe);
     g_frame_open = false;
+    if (g_pass_log && PassLogNow()) {
+        REXLOG_WARN("plume: pass {} -- {} draws, {} with depth, {} sample the resolved picture (the "
+                    "first is draw {}); cleared first {:02X}; closed by {}; surface info {:08X}, "
+                    "multisampling seen {:X}",
+                    g_frame_index + 1u, g_pass.draws, g_pass.depth_draws, g_pass.mirror_draws,
+                    g_pass.first_mirror, g_pass.cleared, present ? "the Swap" : "a resolve",
+                    g_pass.surface_info, g_pass.msaa_seen);
+    }
 
     // Warm the overlay's font atlas HERE, under the same conditions as any
     // guest texture upload -- NOT inside the present recording. The SDK
@@ -7374,6 +7635,7 @@ void EndFrame(bool present) {
                             g_ms_p_cmd,
                         g_arena_chunks.size(), g_arena_peak / 1024);
         }
+        GpuTimeReport();
         g_last_endframe = now;
         g_ms_endframe = g_ms_scatter = g_ms_record = 0.0;
         g_ms_e_fence = g_ms_e_present = 0.0;
@@ -7422,8 +7684,26 @@ void EndFrame(bool present) {
     } seq_dump;
     static const auto seq_t0 = std::chrono::steady_clock::now();
     static uint32_t seq_written = 0;
-    const bool seq_now = seq_written < seq_dump.count &&
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - seq_t0).count() >= seq_dump.at;
+    // DT_PLUME_DUMPAT="<seconds> <seconds> ..." (rising): two closed frames, the 3D picture and
+    // the finished one, at each of those times, into DT_PLUME_DUMPSEQ's folder and by its names.
+    static const std::vector<double> dump_at = [] {
+        std::vector<double> at;
+        for (const char* p = std::getenv("DT_PLUME_DUMPAT"); p != nullptr && *p != 0;) {
+            char* end = nullptr;
+            const double t = std::strtod(p, &end);
+            if (end == p) break;
+            at.push_back(t);
+            p = end;
+        }
+        return at;
+    }();
+    static size_t dump_next = 0;   // two for each time
+    const double seq_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - seq_t0).count();
+    // The pair starts at a 3D pass, so that both are of one picture.
+    const bool at_now = dump_next < dump_at.size() * 2 &&
+        ((dump_next & 1u) != 0 || (seq_s >= dump_at[dump_next / 2] && g_draw_multisampled));
+    if (at_now) ++dump_next;
+    const bool seq_now = at_now || (seq_written < seq_dump.count && seq_s >= seq_dump.at);
 
     // DT_PLUME_DUMP=<frame>: the one frame to write out as a BMP (below). It asks
     // for its own readback since 2026-12-18; it used to work only because the
@@ -7457,6 +7737,18 @@ void EndFrame(bool present) {
     if (do_present && EnsureSwapchainSized() &&
         g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) {
         backbuffer = g_swapchain->getTexture(swap_index);
+    }
+
+    // A multisampled pass: its samples averaged into the frame target, which is from here on
+    // what it would have been without antialiasing (see "Antialiasing").
+    if (g_pass_ms) {
+        const plume::RenderTextureBarrier to_resolve[] = {
+            plume::RenderTextureBarrier(g_ms_color.get(), plume::RenderTextureLayout::RESOLVE_SOURCE),
+            plume::RenderTextureBarrier(g_color_target.get(), plume::RenderTextureLayout::RESOLVE_DEST),
+        };
+        g_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, to_resolve, 2);
+        g_cmd->resolveTexture(g_color_target.get(), g_ms_color.get());
+        g_pass_ms = false;
     }
 
     // One barrier batch: the frame target stops being a render target, and the
@@ -7500,6 +7792,7 @@ void EndFrame(bool present) {
                                                               g_frame_w, g_frame_h, 1, g_readback_row),
             plume::RenderTextureCopyLocation::Subresource(g_color_target.get()));
     }
+    if (g_gpu_slot.open) g_cmd->writeTimestamp(g_gpu_slot.pool.get(), 1);
     g_cmd->end();
 
     const plume::RenderCommandList* lists[] = {g_cmd.get()};
@@ -7540,6 +7833,7 @@ void EndFrame(bool present) {
         std::swap(g_arena_chunks, g_arena_chunks_alt);
         std::swap(g_frame_buffers, g_frame_buffers_alt);
         std::swap(g_texture_graveyard, g_texture_graveyard_alt);
+        std::swap(g_gpu_slot, g_gpu_slot_alt);
         {
             // Frame N-1. It has had a whole frame to finish, so this is usually
             // already signalled -- which is the entire point, and is what the
@@ -7549,6 +7843,7 @@ void EndFrame(bool present) {
             WaitFence(g_fence, g_fence_pending);
         }
     }
+    GpuTimeTake();
 
     if (backbuffer != nullptr) {
         ScopedMs present_timer(g_ms_e_present);
@@ -8009,6 +8304,53 @@ void ApplyDepthControl(plume::RenderGraphicsPipelineDesc& desc, uint32_t depth_c
     desc.depthEnabled = (zfunc != 7u) || z_write;
 }
 
+// The pipeline of a combination whose layout (slots, elements) is latched. The arrays stay
+// the combination's own: the description only points at them.
+plume::RenderGraphicsPipelineDesc PipelineDescFor(const Combo& c, const plume::RenderShader* vs,
+                                                  const plume::RenderShader* ps) {
+    plume::RenderGraphicsPipelineDesc desc;
+    desc.pipelineLayout = g_pipeline_layout.get();
+    desc.vertexShader = vs;
+    desc.pixelShader = ps;
+    desc.inputSlots = c.slots.data();
+    desc.inputSlotsCount = uint32_t(c.slots.size());
+    desc.inputElements = c.elements.data();
+    desc.inputElementsCount = uint32_t(c.elements.size());
+    desc.renderTargetFormat[0] = kRenderTargetFormat;
+    desc.renderTargetBlend[0] = BlendDescFromControl(c.blend, c.write_mask);
+    desc.renderTargetCount = 1;
+    desc.depthTargetFormat = kDepthTargetFormat;
+    ApplyDepthControl(desc, c.depth);
+    // QUADLIST and TRIANGLEFAN both become an indexed TRIANGLE_LIST: neither
+    // exists in D3D12/Vulkan, and both expand with a static index pattern
+    // (0,1,2, 0,2,3 per quad; 0,i,i+1 for a fan). TRIANGLELIST draws as
+    // itself, non-indexed; TRIANGLESTRIP keeps STRIP topology (it exists
+    // natively). See RENDERER_INPUT_SPEC.md.
+    desc.primitiveTopology = c.topology == 6   // XENOS: 6 = strip
+        ? plume::RenderPrimitiveTopology::TRIANGLE_STRIP
+        : plume::RenderPrimitiveTopology::TRIANGLE_LIST;
+    return desc;
+}
+
+// The same pipeline for the multisampled targets, where there are any and the combination
+// draws into them. Without it the 3D picture would have holes, so a failure switches
+// antialiasing off until the setting or the size changes.
+void BuildMultisampledPipeline(Combo& c) {
+    if (g_ms_samples <= 1 || !c.ms_wanted || c.ms_pipeline != nullptr) return;
+    auto vs = g_shaders.find(c.vs);
+    auto ps = g_shaders.find(c.ps);
+    if (vs == g_shaders.end() || ps == g_shaders.end()) return;
+    plume::RenderGraphicsPipelineDesc desc =
+        PipelineDescFor(c, vs->second.shader.get(), ps->second.shader.get());
+    desc.multisampling = g_ms_samples;
+    c.ms_pipeline = g_device->createGraphicsPipeline(desc);
+    if (c.ms_pipeline == nullptr) {
+        REXLOG_WARN("plume: the {}x pipeline of combo {} FAILED -- antialiasing is switched off", g_ms_samples,
+                    uint32_t(&c - g_combos));
+        g_ms_samples = 1;
+    }
+}
+
 void BuildPipelines(const char* reason) {
     if (!Enabled() || !g_init_ok) return;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -8145,6 +8487,7 @@ void BuildPipelinesLocked(const char* reason) {
         if (c.pipeline_state != PipelineState::kPending) {
             built += (c.pipeline_state == PipelineState::kBuilt);
             failed += (c.pipeline_state == PipelineState::kFailed);
+            if (c.pipeline_state == PipelineState::kBuilt) BuildMultisampledPipeline(c);
             continue;
         }
         auto vs = g_shaders.find(c.vs);
@@ -8216,30 +8559,11 @@ void BuildPipelinesLocked(const char* reason) {
         if (!usable) { c.pipeline_state = PipelineState::kFailed; ++failed; continue; }
         c.slots = slots;
         c.slot_consts = slot_consts;
+        c.elements = elements;
         ++c.layout_gen;
 
-        plume::RenderGraphicsPipelineDesc desc;
-        desc.pipelineLayout = g_pipeline_layout.get();
-        desc.vertexShader = vs->second.shader.get();
-        desc.pixelShader = ps->second.shader.get();
-        desc.inputSlots = slots.data();
-        desc.inputSlotsCount = uint32_t(slots.size());
-        desc.inputElements = elements.data();
-        desc.inputElementsCount = uint32_t(elements.size());
-        desc.renderTargetFormat[0] = kRenderTargetFormat;
-        desc.renderTargetBlend[0] = BlendDescFromControl(c.blend, c.write_mask);
-        desc.renderTargetCount = 1;
-        desc.depthTargetFormat = kDepthTargetFormat;
-        ApplyDepthControl(desc, c.depth);
-        // QUADLIST and TRIANGLEFAN both become an indexed TRIANGLE_LIST: neither
-        // exists in D3D12/Vulkan, and both expand with a static index pattern
-        // (0,1,2, 0,2,3 per quad; 0,i,i+1 for a fan). TRIANGLELIST draws as
-        // itself, non-indexed; TRIANGLESTRIP keeps STRIP topology (it exists
-        // natively). See RENDERER_INPUT_SPEC.md.
-        desc.primitiveTopology = c.topology == 6   // XENOS: 6 = strip
-            ? plume::RenderPrimitiveTopology::TRIANGLE_STRIP
-            : plume::RenderPrimitiveTopology::TRIANGLE_LIST;
-
+        const plume::RenderGraphicsPipelineDesc desc =
+            PipelineDescFor(c, vs->second.shader.get(), ps->second.shader.get());
         c.pipeline = g_device->createGraphicsPipeline(desc);
         if (c.pipeline == nullptr) {
             c.pipeline_state = PipelineState::kFailed;
@@ -8295,6 +8619,7 @@ void BuildPipelinesLocked(const char* reason) {
         }
         c.pipeline_state = PipelineState::kBuilt;
         ++built;
+        BuildMultisampledPipeline(c);
         std::string desc_str;
         for (const auto& e : elements) {
             desc_str += std::string(e.semanticName) + std::to_string(e.semanticIndex) +
@@ -8531,6 +8856,7 @@ void OnDrawVertices(uint32_t device_ea, uint32_t primitive_type, uint32_t start_
     static const uint8_t* depth_ptr = nullptr;
     static const uint8_t* color_ptr = nullptr;
     static const uint8_t* cull_ptr = nullptr;
+    static const uint8_t* surface_ptr = nullptr;
     if (shadow_dev != device_ea) {
         shadow_dev = device_ea;
         blend_ptr = dt_guest_mem::Resolve(base, device_ea + 10552, 4);
@@ -8538,7 +8864,9 @@ void OnDrawVertices(uint32_t device_ea, uint32_t primitive_type, uint32_t start_
         depth_ptr = dt_guest_mem::Resolve(base, device_ea + 10548, 4);
         color_ptr = dt_guest_mem::Resolve(base, device_ea + 10556, 4);
         cull_ptr = dt_guest_mem::Resolve(base, device_ea + 10568, 4);
+        surface_ptr = dt_guest_mem::Resolve(base, device_ea + 10368, 4);
     }
+    g_draw_multisampled = surface_ptr != nullptr && ((LoadBE32(surface_ptr) >> 16) & 3u) != 0;
     const uint32_t blend = blend_ptr != nullptr ? LoadBE32(blend_ptr) : 0x00010001u;
     const uint8_t write_mask = cwmask_ptr != nullptr ? uint8_t(LoadBE32(cwmask_ptr) & 0xF) : 0xFu;
     const uint32_t depthctl = depth_ptr != nullptr ? LoadBE32(depth_ptr) : 0u;
@@ -8635,6 +8963,10 @@ void OnDrawVertices(uint32_t device_ea, uint32_t primitive_type, uint32_t start_
         REXLOG_WARN("plume: new combo {} -- blend {:08X} write-mask {:X} depth {:08X} "
                     "(z {} write {} func {})", g_combo_count - 1, blend, write_mask, depth_key,
                     (depth_key >> 1) & 1, (depth_key >> 2) & 1, (depth_key >> 4) & 7);
+    }
+    if (g_draw_multisampled && !found->ms_wanted) {
+        found->ms_wanted = true;
+        g_pipelines_dirty = g_pipelines_dirty || g_ms_samples > 1;
     }
     ++found->draws;
     found->vertices += vertex_count;
@@ -9221,6 +9553,7 @@ void OnFrameEnd(const uint8_t* gamma_ramp) {
     // Between two guest frames: the one moment the frame target can change
     // size (the window did, or the setting).
     ResizeFrameTargetLocked();
+    EnsureMultisampledTargets();
 }
 
 // The game held still (dt_freeze.cpp): the frame target still holds the last
@@ -9490,6 +9823,9 @@ void Shutdown() {
     g_arena_chunks_alt.clear();
     g_shaders.clear();
     for (uint32_t i = 0; i < g_combo_count; ++i) g_combos[i].pipeline.reset();
+    DropMultisampledTargets();
+    g_gpu_slot = GpuTimeSlot();
+    g_gpu_slot_alt = GpuTimeSlot();
     g_pipeline_layout.reset();
     g_quad_indices.reset();
     g_fan_indices.reset();

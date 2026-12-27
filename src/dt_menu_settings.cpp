@@ -114,6 +114,18 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
                        nullptr});
     }
     {
+        Setting s = Pick(Base("antialiasing", "Antialiasing",
+                              "Smooths the edges of the 3D picture. Higher needs a faster graphics card.", "Graphics",
+                              "antialiasing"),
+                         {{"off", "Off"}, {"2", "2x"}, {"4", "4x (as on the console)"}, {"8", "8x"}},
+                         host.fresh.antialiasing);
+        s.apply = [picked](const std::string& v) {
+            picked->antialiasing = v;
+            dt_plume::SetAntialiasing(v == "off" ? 1u : uint32_t(std::atoi(v.c_str())));   // the next picture
+        };
+        all.push_back({std::move(s), [picked] { return picked->antialiasing; }, nullptr});
+    }
+    {
         Setting s = Pick(Base("aspect_ratio", "Aspect ratio",
                               "The shape of the picture. A wider one shows more of the track, it does not stretch.",
                               "Graphics", "aspect_ratio"),

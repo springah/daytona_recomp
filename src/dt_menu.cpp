@@ -107,7 +107,8 @@ std::vector<Row> SettingRows(std::initializer_list<const char*> ids) {
 void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
     menu.add_category("Display", [] {
         std::vector<Row> rows = SettingRows({"fullscreen", "window_size", "monitor", "vsync", "frame_rate",
-                                             "internal_resolution", "aspect_ratio", "hud_position"});
+                                             "internal_resolution", "antialiasing", "aspect_ratio",
+                                             "hud_position"});
         // The tick is not always what the screen can do: off under gamescope, on where there is no mailbox mode.
         const char* now = nullptr;
         switch (dt_plume::WhatVsyncGives()) {

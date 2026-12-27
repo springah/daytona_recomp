@@ -180,6 +180,10 @@ void ForceDisable();
 // stepped down.
 void SetInternalResolutionScale(uint32_t scale);
 uint32_t InternalResolutionScale();
+// [Graphics] antialiasing: 1 (off, the default), 2, 4 or 8 samples a pixel where the game
+// itself asks the console for multisampling: the 3D picture, not the HUD. May be called at
+// any time: taken up at the next guest Swap. What the card cannot make is stepped down.
+void SetAntialiasing(uint32_t samples);
 // [Graphics] anisotropic_filtering: -1 what the game asks for (app), 0 none
 // (off), else 2 to 16 for every linear-filtered texture the game made with mip
 // levels. Call before the first frame; read when the first sampler is made, so
