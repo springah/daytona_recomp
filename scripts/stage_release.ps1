@@ -105,8 +105,9 @@ $RepoFiles   = [ordered]@{
 }
 # Opcode names of the SDK's GPL disassembler (thirdparty/disasm, for its recompiler tool only) that must not be in the exe.
 $GplNames    = @('bdnzflrl+', 'evmhogsmiaa', 'nmacchwso.', 'addme64o')
-# An assertion's text (thirdparty\plume\plume_d3d12.cpp), UTF-16 in an exe that was built without NDEBUG.
+# An assertion's text, UTF-16 in an exe that was built without NDEBUG, and the source file it stands in.
 $AssertText  = 'bufferStructuredView->structureByteStride > 0'
+$AssertFile  = 'thirdparty\plume\plume_d3d12.cpp'
 $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
 # ===================== END OF PER-GAME BLOCK =================================
 #
@@ -117,7 +118,7 @@ $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the
 # this part in every repo, or not at all.
 # The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
 # $RehearsalName, $SilentVar, $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
-# $IniFromRepo, $GplNames, $AssertText, $Placeholder.
+# $IniFromRepo, $GplNames, $AssertText, $AssertFile, $Placeholder.
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -390,6 +391,11 @@ try {
     $exeText = Latin1 $exeBytes
     if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
     # The exe may be older than the options above: the text of an assertion is in it only when it was built without NDEBUG.
+    # (Looked up in the source as well: once it is worded differently there, not finding it in the exe would say nothing.)
+    $assertPath = Join-Path $Root $AssertFile
+    if (-not (Test-Path -LiteralPath $assertPath -PathType Leaf) -or -not [System.IO.File]::ReadAllText($assertPath).Contains("assert($AssertText)")) {
+        Fail "$AssertFile no longer holds assert($AssertText): choose another assertion of a file that is in $GameExe (`$AssertText and `$AssertFile in the per-game block)"
+    }
     if ($exeText.Contains(($AssertText.ToCharArray() -join "`0"))) { Fail "$GameExe was built with assertions on (no NDEBUG): delete $Build and build again with build.ps1" }
     $gpl = @($GplNames | Where-Object { $exeText.Contains($_) })
     if ($gpl.Count -gt 0) { Fail "$GameExe holds GNU binutils' PowerPC disassembler ($($gpl -join ', ')), which is under the GPL: find out what links the SDK's thirdparty/disasm" }

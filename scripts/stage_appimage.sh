@@ -73,8 +73,25 @@ for f in librexruntime.so libTracyClient.so; do
 done
 stamp="$(strings "$build/daytona" | grep -m1 -o 'Daytona USA v[0-9][0-9.]*' || true)"
 [ "$stamp" = "Daytona USA v$version" ] || die "the binary says '$stamp', not 'Daytona USA v$version'"
-# The scripted checks' hooks (BUILDING.md): asked of the build folder and looked for in the binary, which may be older.
 [ -f "$build/CMakeCache.txt" ] || die "$build has no CMakeCache.txt: it is not a CMake build folder"
+# An optimised build without assertions, as in stage_release.ps1: asked of the build folder, and an assertion's text looked for
+# in the binary, which may be older. The text is looked up in the source too: once it is worded differently there, not finding it
+# in the binary would say nothing. (The release recipe starts from an empty build folder; this is for every other way here.)
+for o in CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE; do
+  flags="$(sed -n "s/^$o:[A-Z]*=//p" "$build/CMakeCache.txt" | tr -d '\r')"
+  level="$(printf '%s\n' $flags | grep '^-O' | tail -1 || true)"   # the last one counts
+  case "$level" in -O2 | -O3) ;; *) level="" ;; esac
+  case " $flags " in *' -DNDEBUG '*) ;; *) level="" ;; esac
+  [ -n "$level" ] || die "$build has $o='$flags', not an optimised build without assertions (-O3 -DNDEBUG): delete that folder and build again"
+done
+assert_text='bufferStructuredView->structureByteStride > 0'
+assert_file=thirdparty/plume/plume_vulkan.cpp
+grep -qF "assert($assert_text)" "$repo/$assert_file" ||
+  die "$assert_file no longer holds assert($assert_text): choose another assertion of a file that is in the program (this script)"
+if grep -qaF -- "$assert_text" "$build/daytona"; then
+  die "the binary was built with assertions on (no NDEBUG): delete $build and build again"
+fi
+# The scripted checks' hooks (BUILDING.md): asked of the build folder and looked for in the binary, which may be older.
 hooks="$(sed -n 's/^RECOMP_TEST_HOOKS:[A-Z]*=//p' "$build/CMakeCache.txt" | tr -d '\r')"
 case "$hooks" in
   '' | OFF | FALSE | NO | N | 0) ;;
