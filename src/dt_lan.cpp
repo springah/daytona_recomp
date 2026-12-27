@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -130,6 +131,46 @@ REX_HOOK_RAW(sub_821E9C00) {
         }
     }
     __imp__sub_821E9C00(ctx, base);
+}
+
+// ── The clock the other cars are moved by ────────────────────────────────────
+// Between its packets, fifteen a second, the game drives another player's car itself: every step it
+// takes the car as it was at the packet's time stamp and runs it forward by the packet's age, in
+// whole steps. (sub_821BAA20; sixty steps are kept for it.) Age and length of a step come from two
+// clocks, read once a step in sub_821BA088: the time, and the time between the last two
+// pictures. On the console both follow the screen: a step is a picture, 16 or 17 ms.
+// Here a step does not come at an even beat (at 90 pictures a second 11 and 22 ms by turns), and a
+// picture is shorter than a step above 60, so the car was a step too far one time and too short the
+// next. So these two get the clock of the console: every step one sixtieth of a second after the last,
+// kept to the real time slowly. The time stamp and the step length in our own packets come from
+// these two as well; the form of a packet stays the same.
+namespace {
+thread_local bool t_in_net_step = false;   // (the swap callback asks for the time too, on a thread of its own)
+double g_net_clock = 0.0;   // microseconds, as sub_821F17E0 counts
+}  // namespace
+
+REX_HOOK_RAW(sub_821F17E0) {   // the time in microseconds, r3 64-bit
+    __imp__sub_821F17E0(ctx, base);
+    if (!t_in_net_step) return;
+    constexpr double kStep = 1000000.0 / 60.0;
+    const double now = static_cast<double>(ctx.r3.u64);
+    g_net_clock += kStep;
+    const double off = now - g_net_clock;
+    if (std::abs(off) > 250000.0) g_net_clock = now;   // the first one, or a long stop
+    else g_net_clock += off * 0.02;
+    ctx.r3.u64 = static_cast<uint64_t>(g_net_clock);
+}
+REX_HOOK_RAW(sub_821304A0) {   // the length of a step in microseconds, to *r3
+    const uint32_t out = ctx.r3.u32;
+    __imp__sub_821304A0(ctx, base);
+    if (!t_in_net_step) return;
+    REX_STORE_U32(out, 16667);
+    ctx.r3.u64 = 1;
+}
+REX_HOOK_RAW(sub_821BA088) {   // once a step
+    t_in_net_step = lan::Enabled();
+    __imp__sub_821BA088(ctx, base);
+    t_in_net_step = false;
 }
 
 // ── The menu's questions about Xbox LIVE ─────────────────────────────────────
