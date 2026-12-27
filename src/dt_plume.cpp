@@ -5551,12 +5551,18 @@ bool CarryOverPass(plume::RenderTexture* source, plume::RenderTexture* dest,
     return true;
 }
 
-// The multisampled targets (see "Antialiasing"), gone. Nothing may be executing against them.
-void DropMultisampledTargets() {
+// The multisampled targets (see "Antialiasing") and every pipeline made for their sample
+// count, gone: a pipeline of one count drawing into targets of another is an illegal draw.
+// Nothing may be executing against them.
+void ReleaseMultisampledTargets() {
     for (uint32_t i = 0; i < g_combo_count; ++i) g_combos[i].ms_pipeline.reset();
     g_ms_framebuffer.reset();
     g_ms_color.reset();
     g_ms_depth.reset();
+}
+
+void DropMultisampledTargets() {
+    ReleaseMultisampledTargets();
     g_ms_samples = g_ms_asked = 1;
     g_ms_w = g_ms_h = 0;
 }
@@ -5634,9 +5640,7 @@ void EnsureMultisampledTargets() {
                 }
                 why = "a pipeline for it could not be made";
             }
-            g_ms_framebuffer.reset();
-            g_ms_color.reset();
-            g_ms_depth.reset();
+            ReleaseMultisampledTargets();   // with the pipelines that could be made
         }
         REXLOG_WARN("plume: antialiasing {}x at {}x{} is not possible ({}); {}", samples, g_frame_w, g_frame_h, why,
                     samples > 2 ? "trying the next lower one" : "the picture is drawn without it");
@@ -8344,7 +8348,14 @@ void BuildMultisampledPipeline(Combo& c) {
     plume::RenderGraphicsPipelineDesc desc =
         PipelineDescFor(c, vs->second.shader.get(), ps->second.shader.get());
     desc.multisampling = g_ms_samples;
-    c.ms_pipeline = g_device->createGraphicsPipeline(desc);
+    // DT_TEST_AA_PIPELINE=<n>:<k>: as if no pipeline with n samples or more could be made after k of them.
+    static int left = 0;
+    static const uint32_t refuse = [] {
+        unsigned n = 0;
+        const char* v = std::getenv("DT_TEST_AA_PIPELINE");
+        return v != nullptr && std::sscanf(v, "%u:%d", &n, &left) == 2 ? uint32_t(n) : 0u;
+    }();
+    if (refuse == 0 || g_ms_samples < refuse || left-- > 0) c.ms_pipeline = g_device->createGraphicsPipeline(desc);
     if (c.ms_pipeline == nullptr) {
         REXLOG_WARN("plume: the {}x pipeline of combo {} FAILED -- antialiasing is switched off", g_ms_samples,
                     uint32_t(&c - g_combos));
