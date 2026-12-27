@@ -45,14 +45,16 @@ struct OwnFile {
     std::filesystem::path path;
     std::string file;       // its name
     std::string shown;      // the song's: what it was called where the menu took it from, else the file's
-    bool chosen = false;    // put there by the menu
+    bool chosen = false;    // named in the menu's note (below), so it goes before an import's songs. Says nothing about whose it is
+    bool made = false;      // the menu made this file: see MenuCopy
     bool copy = false;      // an import's copy of a course song (dt_music_sets.cpp): not the player's
+    std::filesystem::path twin;   // copy: the imported song it is the same as
     uint64_t size = 0;
     std::filesystem::file_time_type time{};
 };
 
-// The menu's own note in the music folder: which files it put there and what the songs were called. A line counts as
-// long as the file has the size it says. The folder itself is what decides; without the note only the names are lost.
+// The menu's own note in the music folder: what the songs it put there were called. A line counts as long as the file has
+// the size it says. Anybody can write such a note, so it only gives names to show, and never says that a file may go.
 struct ChosenSong {
     std::string file;
     uint64_t size = 0;
@@ -66,13 +68,26 @@ constexpr const char* kReplacedFolder = "replaced";
 // At the start of the game: what a copy that was cut off with the program has left in the music folder.
 void ClearUnfinishedSongs(const std::filesystem::path& music_dir);
 
+// The proof that the menu made a file of the music folder, and that there is another one of it where the player took it from:
+// what the copy was when it was written. In the cache folder, where nobody puts songs. Only a file that still is exactly that
+// (or byte for byte an imported song) is ever deleted; every other one, and any without a proof, is moved into kReplacedFolder.
+struct MenuCopy {
+    std::string file;
+    uint64_t size = 0;
+    int64_t time = 0;
+    uint64_t sum = 0;       // of the content
+};
+std::vector<MenuCopy> ReadMenuCopies(const std::filesystem::path& cache_dir);
+int64_t TimeOf(std::filesystem::file_time_type time);
+bool SameFile(const std::filesystem::path& a, const std::filesystem::path& b);
+
 struct SongRequest {
     size_t slot = 0;
     std::filesystem::path source;                  // copied into the music folder as <slot><its kind>; empty: only `remove`
     std::string shown;                             // the song's name
     // The files of the music folder that are there for the slot now and make room, as the player was told of them. One that
-    // the menu put there, or that is an import's copy, is deleted; any other may be all he has of that song, and is moved
-    // into music/replaced.
+    // the menu made, or that is an import's copy, is deleted; any other may be all he has of that song, and is moved into
+    // music/replaced.
     std::vector<OwnFile> old;
 };
 struct SongResult {
@@ -86,12 +101,13 @@ struct SongResult {
 
 // Does a request on a thread of its own: the game goes on. The song is read as the start of the game would read it and
 // copied under another name, which becomes the right one when all of it is there; only then does anything go. The source is
-// never changed. At any stop there is the old song, the new one, or both, and never half of one. A file for the slot that
+// never changed. At any stop there is the old song, the new one, or both, and never half of one (a program ended between two
+// steps can leave the place empty for once: the old song is in music/replaced then). A file for the slot that
 // has come or changed since the player was asked is never replaced: the request is refused then.
 class SongJob {
 public:
     // False while one runs, and when the system has no thread for it.
-    bool Start(const std::filesystem::path& music_dir, SongRequest request);
+    bool Start(const std::filesystem::path& music_dir, const std::filesystem::path& cache_dir, SongRequest request);
     bool Running() const;
     double Fraction() const;      // of the copy
     void Cancel();

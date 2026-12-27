@@ -517,7 +517,7 @@ void StartSong(pmenu::Menu& menu, dt_music::SongRequest request, const std::stri
     s.song_started = true;   // (also when it could not be started: FollowSong says why)
     s.song_wait_for = 0;
     s.song_before = before;
-    s.song.Start(dt_music::MusicFolder(), std::move(request));
+    s.song.Start(dt_music::MusicFolder(), dt_music::CacheFolder(), std::move(request));
 }
 
 // Puts a song in a slot, or takes the slot's own away (no `source`): at once, or once the player has said that the
@@ -528,14 +528,22 @@ void ChangeSong(pmenu::Menu& menu, size_t slot, const SlotState& now, const fs::
     request.slot = slot;
     request.source = source;
     request.shown = shown;
-    const std::vector<dt_music::OwnFile>& going = source.empty() && now.own.empty() ? now.copies : now.own;
+    std::vector<dt_music::OwnFile> going = source.empty() && now.own.empty() ? now.copies : now.own;
+    if (!source.empty()) {   // one of these files itself, picked in the music folder: it stays, whatever goes
+        const bool plays = !going.empty() && dt_music::SameFile(going.front().path, source);
+        std::erase_if(going, [&](const dt_music::OwnFile& f) { return dt_music::SameFile(f.path, source); });
+        if (plays && going.empty()) {
+            menu.status(std::string(dt_music::kSlots[slot].label) + ": " + shown + " is there already.", false);
+            return;
+        }
+    }
     request.old = source.empty() ? going : now.all;
     if (going.empty()) {
         if (!source.empty()) StartSong(menu, std::move(request), now.text);
         return;
     }
     std::vector<std::string> deleted, moved;
-    for (const dt_music::OwnFile& f : going) (f.chosen || f.copy ? deleted : moved).push_back(WithFile(f));
+    for (const dt_music::OwnFile& f : going) (f.made || f.copy ? deleted : moved).push_back(WithFile(f));
     std::string text = (source.empty() ? now.without : shown) + " for " + dt_music::kSlots[slot].label + ".";
     if (!moved.empty()) text += "\n\n" + Listed(moved) + (moved.size() > 1 ? " are" : " is") + " moved to " + kReplaced + ".";
     if (!deleted.empty()) {

@@ -254,6 +254,7 @@ Library ReadLibrary(const fs::path& music_dir) {
 
     ec.clear();
     const std::vector<ChosenSong> chosen = ReadChosen(music_dir);
+    const std::vector<MenuCopy> made = ReadMenuCopies(CacheFolder());
     std::array<std::string, kSlotCount> slot;
     for (size_t i = 0; i < kSlotCount; ++i) slot[i] = SlotOf(kSlots[i].name);
     for (fs::directory_iterator it(music_dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -277,6 +278,9 @@ Library ReadLibrary(const fs::path& music_dir) {
                     file.chosen = true;
                 }
             }
+            for (const MenuCopy& c : made) {   // (its content is only looked at when the file is to go)
+                file.made = file.made || (c.file == file.file && c.size == file.size && c.time == TimeOf(file.time));
+            }
             if (i < kCourses && key == kCourseList[i].place && ext == ".adx" && !file.chosen) {
                 Library::InFolder& there = library.folder[i];
                 const auto set = std::find_if(library.sets.begin(), library.sets.end(), [&](const ImportedSet& s) {
@@ -286,6 +290,7 @@ Library ReadLibrary(const fs::path& music_dir) {
                     there.copy_of = set->id;
                     there.copies.push_back(path);
                     file.copy = true;
+                    file.twin = imported / set->id / rex::to_path(set->course[i]);
                 }
             }
             library.slot[i].push_back(std::move(file));

@@ -1,8 +1,9 @@
 // Daytona USA -- custom soundtrack, part 4: a song of the player's own put in its place from the settings menu.
 //
 // What the menu does is what a player can do by hand: a file named after the slot in the music folder. Nothing else is
-// kept but a note of what the songs were called (kNote), for the menu to show; a file that is in it also counts as the
-// player's own choice, never as the copy an import made (dt_music_sets.cpp).
+// kept there but a note of what the songs were called (kNote), for the menu to show; a file that is in it also counts as the
+// player's own choice, never as the copy an import made (dt_music_sets.cpp). Which files the menu made is kept in the cache
+// folder (kProofs), as only those may be deleted.
 
 #include "dt_own_songs.h"
 
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -35,6 +37,7 @@ using namespace detail;
 namespace {
 
 constexpr const char* kNote = "chosen in the menu.txt";
+constexpr const char* kProofs = "songs copied by the menu.txt";
 constexpr size_t kMaxNoteBytes = 64 * 1024;
 
 std::string OneLine(std::string s) {   // (a file's name can have a line break on Linux)
@@ -42,11 +45,6 @@ std::string OneLine(std::string s) {   // (a file's name can have a line break o
         if (static_cast<unsigned char>(c) < ' ') c = '?';
     }
     return s;
-}
-
-bool SameFile(const fs::path& a, const fs::path& b) {
-    std::error_code ec;
-    return a == b || (fs::equivalent(a, b, ec) && !ec);
 }
 
 void WriteChosen(const fs::path& dir, const std::vector<ChosenSong>& songs) {
@@ -72,11 +70,66 @@ bool Unchanged(const OwnFile& f) {
     return fs::file_size(f.path, a) == f.size && fs::last_write_time(f.path, b) == f.time && !a && !b;
 }
 
+// The sum (FNV-1a, 64 bits) of a file's content; false when it could not be read to its end.
+bool ContentSum(const fs::path& file, uint64_t& sum) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    sum = 0xcbf29ce484222325ull;
+    std::vector<char> part(1 << 20);
+    while (in) {
+        in.read(part.data(), std::streamsize(part.size()));
+        for (std::streamsize i = 0; i < in.gcount(); ++i) sum = (sum ^ uint8_t(part[size_t(i)])) * 0x100000001b3ull;
+    }
+    return in.eof() && !in.bad();
+}
+
+bool SameContent(const fs::path& a, const fs::path& b) {
+    std::ifstream x(a, std::ios::binary), y(b, std::ios::binary);
+    if (!x || !y) return false;
+    std::vector<char> p(1 << 20), q(1 << 20);
+    for (;;) {
+        x.read(p.data(), std::streamsize(p.size()));
+        y.read(q.data(), std::streamsize(q.size()));
+        if (x.bad() || y.bad() || x.gcount() != y.gcount() || !std::equal(p.begin(), p.begin() + x.gcount(), q.begin())) return false;
+        if (x.eof() && y.eof()) return true;
+        if (x.eof() != y.eof()) return false;
+    }
+}
+
+// May this file go for good? Only when the same song is somewhere else for certain; asked of the file as it is now.
+bool ThereIsAnother(const OwnFile& f, const std::vector<MenuCopy>& proofs) {
+    if (f.copy) return !f.twin.empty() && SameContent(f.path, f.twin);
+    std::error_code ec, et;
+    const uint64_t size = fs::file_size(f.path, ec);
+    const int64_t time = TimeOf(fs::last_write_time(f.path, et));
+    const std::string name = PathText(f.path.filename());
+    if (ec || et) return false;
+    for (const MenuCopy& c : proofs) {
+        uint64_t sum = 0;
+        if (c.file == name && c.size == size && c.time == time && ContentSum(f.path, sum) && sum == c.sum) return true;
+    }
+    return false;
+}
+
+void WriteMenuCopies(const fs::path& cache_dir, const std::vector<MenuCopy>& copies) {
+    std::string text = "# The songs in the music folder that the settings menu copied there: size, time, sum, name.\n";
+    for (const MenuCopy& c : copies) text += fmt::format("{} {} {:016x} {}\n", c.size, c.time, c.sum, c.file);
+    WriteFileAtomically(cache_dir / kProofs, std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+// A folder, or not there yet; not a file, and not a link to somewhere else.
+bool ReplacedIsUsable(const fs::path& dir) {
+    std::error_code ec;
+    const fs::file_type type = fs::symlink_status(dir / kReplacedFolder, ec).type();
+    return type == fs::file_type::not_found || type == fs::file_type::directory;
+}
+
 // Out of the way, into music/replaced, under its own name or with a number. Empty when that failed.
 fs::path MoveAway(const fs::path& dir, const fs::path& file) {
     std::error_code ec;
     const fs::path folder = dir / kReplacedFolder;
-    fs::create_directories(folder, ec);
+    if (!ReplacedIsUsable(dir)) return {};
+    const bool made = fs::create_directory(folder, ec);
     for (int n = 1; n < 1000; ++n) {
         fs::path to = folder / file.stem();
         if (n > 1) to += fmt::format(" ({})", n);
@@ -85,9 +138,9 @@ fs::path MoveAway(const fs::path& dir, const fs::path& file) {
         ec.clear();
         fs::rename(file, to, ec);
         if (!ec) return to;
-        fs::remove(folder, ec);   // when it was made for nothing: one with something in it stays
-        return {};
+        break;
     }
+    if (made) fs::remove(folder, ec);   // made for nothing (and empty: with anything in it this does nothing)
     return {};
 }
 
@@ -124,10 +177,11 @@ std::string Copy(const fs::path& from, const fs::path& to, const std::atomic<boo
 
 constexpr const char* kChangedMeanwhile = "another file for it has come into the music folder meanwhile, please look again";
 
-SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>& cancel, std::atomic<double>& fraction) {
+SongResult Do(const fs::path& dir, const fs::path& cache_dir, const SongRequest& r, const std::atomic<bool>& cancel, std::atomic<double>& fraction) {
     SongResult result;
     std::error_code ec;
     std::vector<ChosenSong> note = ReadChosen(dir);
+    std::vector<MenuCopy> proofs = ReadMenuCopies(cache_dir);
     // Only ever a plain file of the music folder itself (or a link there: that goes, not what it leads to).
     const auto ours = [&dir](const fs::path& file) {
         std::error_code one;
@@ -144,15 +198,27 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
             return result;
         }
     }
+    const auto goes = [&](const OwnFile& old) {   // with a new song an import's copy stays: it gives way to it anyway
+        return r.source.empty() || !old.copy;
+    };
+    if (!ReplacedIsUsable(dir)) {   // seen before anything is touched
+        for (const OwnFile& old : r.old) {
+            if (!goes(old) || !there(old.path) || (!r.source.empty() && SameFile(old.path, r.source)) || ThereIsAnother(old, proofs)) continue;
+            result.why = fmt::format("{} would be moved to the folder \"{}\" in the music folder, but that is no folder", old.file, kReplacedFolder);
+            return result;
+        }
+    }
     // One old file away: true when it is gone.
     const auto take_away = [&](const OwnFile& old) {
         if (!there(old.path)) return true;
         if (!ours(old.path)) return false;
-        if (!old.chosen && !old.copy) return !MoveAway(dir, old.path).empty();
+        if (!ThereIsAnother(old, proofs)) return !MoveAway(dir, old.path).empty();
         std::error_code one;
         return fs::remove(old.path, one) && !one;
     };
     fs::path target;
+    bool copied = false;
+    MenuCopy proof;
     if (!r.source.empty()) {
         const std::string ext = LowerAscii(PathText(r.source.extension()));
         if (!fs::is_regular_file(r.source, ec)) {
@@ -166,6 +232,7 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
             fs::path part = target;
             part += ".tmp";
             result.why = Copy(r.source, part, cancel, fraction);
+            const bool summed = result.why.empty() && !cancel.load() && ContentSum(part, proof.sum);
             // (Looked at once, here: from the next line on the new song goes in.)
             result.cancelled = result.why.empty() && cancel.load();
             fs::path moved;
@@ -173,7 +240,7 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
                 const auto old = std::find_if(r.old.begin(), r.old.end(), [&](const OwnFile& f) { return SameFile(f.path, target); });
                 if (old == r.old.end() || !Unchanged(*old)) {
                     result.why = kChangedMeanwhile;
-                } else if (!old->chosen && !old->copy) {   // (one of the others is simply replaced by the rename)
+                } else if (!ThereIsAnother(*old, proofs)) {   // (else it is simply replaced by the rename)
                     moved = MoveAway(dir, old->path);
                     if (moved.empty()) result.why = fmt::format("{} in the music folder cannot be moved away", old->file);
                 }
@@ -190,12 +257,18 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
                 fs::remove(part, ec);
                 return result;
             }
+            copied = true;
+            std::error_code es, et;
+            proof.file = PathText(target.filename());
+            proof.size = fs::file_size(target, es);
+            proof.time = TimeOf(fs::last_write_time(target, et));
+            std::erase_if(proofs, [&](const MenuCopy& c) { return c.file == proof.file; });
+            if (summed && !es && !et) proofs.push_back(proof);
         }
         result.target = PathText(target.filename());
     }
     for (const OwnFile& old : r.old) {
-        // Not the new song itself; and an import's copy stays, as it gives way to the player's song anyway.
-        if (!r.source.empty() && (old.copy || SameFile(old.path, target) || SameFile(old.path, r.source))) continue;
+        if (!goes(old) || (!r.source.empty() && (SameFile(old.path, target) || SameFile(old.path, r.source)))) continue;
         if (!take_away(old)) result.kept.push_back(old.file);
     }
     if (r.source.empty() && !result.kept.empty()) {
@@ -205,16 +278,22 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
     std::erase_if(note, [&](const ChosenSong& s) {
         std::error_code one;
         try {
-            return (!result.target.empty() && s.file == result.target) || !fs::is_regular_file(dir / rex::to_path(s.file), one);
+            return (copied && s.file == result.target) || !fs::is_regular_file(dir / rex::to_path(s.file), one);
         } catch (const std::exception&) {
             return true;
         }
     });
-    if (!target.empty()) {
-        const uint64_t size = fs::file_size(target, ec);
-        if (!ec) note.push_back({result.target, size, OneLine(r.shown)});
-    }
+    if (copied) note.push_back({result.target, proof.size, OneLine(r.shown)});   // (a file that was there already is simply his)
     WriteChosen(dir, note);
+    std::erase_if(proofs, [&](const MenuCopy& c) {
+        std::error_code one;
+        try {
+            return !fs::is_regular_file(dir / rex::to_path(c.file), one);
+        } catch (const std::exception&) {
+            return true;
+        }
+    });
+    WriteMenuCopies(cache_dir, proofs);
     result.ok = result.why.empty();
     return result;
 }
@@ -258,11 +337,33 @@ std::vector<ChosenSong> ReadChosen(const fs::path& music_dir) {
     return songs;
 }
 
-bool SongJob::Start(const fs::path& music_dir, SongRequest request) {
+bool SameFile(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    return a == b || (fs::equivalent(a, b, ec) && !ec);
+}
+
+int64_t TimeOf(fs::file_time_type time) { return int64_t(time.time_since_epoch().count()); }
+
+std::vector<MenuCopy> ReadMenuCopies(const fs::path& cache_dir) {
+    std::vector<MenuCopy> copies;
+    std::vector<uint8_t> bytes;
+    std::error_code ec;
+    if (cache_dir.empty() || !fs::is_regular_file(cache_dir / kProofs, ec) || !ReadFile(cache_dir / kProofs, bytes, kMaxNoteBytes)) return copies;
+    std::istringstream in(std::string(bytes.begin(), bytes.end()));
+    for (std::string line; std::getline(in, line) && copies.size() < 200;) {
+        std::istringstream words(line);
+        MenuCopy c;
+        if (!(words >> c.size >> c.time >> std::hex >> c.sum) || words.get() != ' ' || !std::getline(words, c.file) || !PlainName(c.file)) continue;
+        copies.push_back(std::move(c));
+    }
+    return copies;
+}
+
+bool SongJob::Start(const fs::path& music_dir, const fs::path& cache_dir, SongRequest request) {
     if (Running()) return false;
     request_ = std::move(request);
     state_ = std::make_shared<State>();
-    const auto work = [state = state_, dir = music_dir, request = request_] {
+    const auto work = [state = state_, dir = music_dir, cache = cache_dir, request = request_] {
         // Behind everything the game does: it may be running a race meanwhile.
 #if defined(_WIN32)
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -271,7 +372,7 @@ bool SongJob::Start(const fs::path& music_dir, SongRequest request) {
 #endif
         SongResult result;
         try {
-            result = Do(dir, request, state->cancel, state->fraction);
+            result = Do(dir, cache, request, state->cancel, state->fraction);
         } catch (const std::exception&) {   // out of memory, a name the system cannot take
             result = SongResult{};
             result.why = "it could not be read";
