@@ -7,6 +7,7 @@
 #include "dt_aspect.h"
 #include "dt_fps_blend.h"
 #include "dt_menu_keys.h"
+#include "dt_menu_lan.h"
 #include "dt_plume.h"
 
 #include <rex/cvar.h>
@@ -243,6 +244,7 @@ std::vector<HostSetting> Settings(const SettingsHost& host) {
     };
     add(DisplaySpecs(host));
     add(SoundSpecs());
+    add(LanSettings());
     add(ControlsSpecs());
     // (The keys' defaults are the ones they have in this run: SetKeyboardDefaults in main.cpp.)
     add(pmenu::rexglue::KeySettings(KeyRows()));

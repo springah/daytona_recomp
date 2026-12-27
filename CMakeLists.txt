@@ -229,6 +229,7 @@ set(DAYTONA_SOURCES
     src/dt_menu.cpp
     src/dt_menu_keys.cpp
     src/dt_menu_music.cpp
+    src/dt_menu_lan.cpp
     src/dt_menu_settings.cpp
     src/dt_menu_wheel.cpp
     src/daytona_debug.cpp

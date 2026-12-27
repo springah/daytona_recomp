@@ -4,6 +4,7 @@
 
 #include "dt_data_folder.h"
 #include "dt_menu_keys.h"
+#include "dt_menu_lan.h"
 #include "dt_menu_music.h"
 #include "dt_menu_wheel.h"
 #include "dt_plume.h"
@@ -133,6 +134,7 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         }));
         return rows;
     });
+    menu.add_category("Local network play", [&menu, version = host.overlay.version] { return LanRows(menu, version); });
     const std::string& achievements = host.overlay.achievements_entry;
     menu.add_page(achievements, shared::MakeAchievementsPage(achievements, host.achievements));
     if (daytona::launcher::UpdatesByLauncher()) {
@@ -204,7 +206,10 @@ std::unique_ptr<GameMenu> MakeGameMenu(Host host) {
     shared::OverlayHost overlay = host.overlay;
     const auto self = std::make_shared<GameMenu*>(nullptr);
     overlay.input = [input = host.overlay.input, self] {
-        if (*self != nullptr) FollowMusic(**self);
+        if (*self != nullptr) {
+            FollowMusic(**self);
+            FollowLan((*self)->menu());
+        }
         return input();
     };
     auto menu = std::make_unique<GameMenu>(std::move(overlay));
