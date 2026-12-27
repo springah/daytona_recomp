@@ -269,8 +269,10 @@ Library ReadLibrary(const fs::path& music_dir) {
             OwnFile file;
             file.path = path;
             file.file = file.shown = PathText(path.filename());
+            file.size = it->file_size(one);
+            file.time = it->last_write_time(one);
             for (const ChosenSong& c : chosen) {
-                if (LowerAscii(c.file) == LowerAscii(file.file) && c.size == it->file_size(one) && !one) {
+                if (LowerAscii(c.file) == LowerAscii(file.file) && c.size == file.size) {
                     file.shown = c.shown;
                     file.chosen = true;
                 }

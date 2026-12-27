@@ -47,6 +47,8 @@ struct OwnFile {
     std::string shown;      // the song's: what it was called where the menu took it from, else the file's
     bool chosen = false;    // put there by the menu
     bool copy = false;      // an import's copy of a course song (dt_music_sets.cpp): not the player's
+    uint64_t size = 0;
+    std::filesystem::file_time_type time{};
 };
 
 // The menu's own note in the music folder: which files it put there and what the songs were called. A line counts as
@@ -58,23 +60,34 @@ struct ChosenSong {
 };
 std::vector<ChosenSong> ReadChosen(const std::filesystem::path& music_dir);
 
+// The folder for the player's own files that made room, in the music folder. No song is read from it.
+constexpr const char* kReplacedFolder = "replaced";
+
+// At the start of the game: what a copy that was cut off with the program has left in the music folder.
+void ClearUnfinishedSongs(const std::filesystem::path& music_dir);
+
 struct SongRequest {
     size_t slot = 0;
     std::filesystem::path source;                  // copied into the music folder as <slot><its kind>; empty: only `remove`
     std::string shown;                             // the song's name
-    std::vector<std::filesystem::path> remove;     // files of the music folder that make room
+    // The files of the music folder that are there for the slot now and make room, as the player was told of them. One that
+    // the menu put there, or that is an import's copy, is deleted; any other may be all he has of that song, and is moved
+    // into music/replaced.
+    std::vector<OwnFile> old;
 };
 struct SongResult {
     bool ok = false;
     bool cancelled = false;
     bool cut = false;                  // longer than the ten minutes that are played
     std::string why;                   // when not ok: why, in plain words
-    std::vector<std::string> kept;     // of `remove`, what could not be deleted
+    std::string target;                // the new song's file
+    std::vector<std::string> kept;     // of `old`, what could not be taken away
 };
 
 // Does a request on a thread of its own: the game goes on. The song is read as the start of the game would read it and
-// copied under another name, which becomes the right one when all of it is there; only then is anything removed. The
-// source is never changed. At any stop there is the old song, the new one, or both, and never half of one.
+// copied under another name, which becomes the right one when all of it is there; only then does anything go. The source is
+// never changed. At any stop there is the old song, the new one, or both, and never half of one. A file for the slot that
+// has come or changed since the player was asked is never replaced: the request is refused then.
 class SongJob {
 public:
     // False while one runs, and when the system has no thread for it.

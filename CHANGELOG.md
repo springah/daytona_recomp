@@ -38,7 +38,8 @@ per-platform build and packaging notes.
   then a song from your folders (`.mp3`, `.ogg`, `.flac`, `.wav`, `.adx`), any song of an imported disc, or the game's
   own. It plays from the next start. The song is copied into the `music` folder under the name of its place, so the page
   and the folder are one thing; the original is not touched. A song that cannot be read is refused with the reason, and
-  before a file of yours in the `music` folder is replaced or deleted the page asks. With two files for one place it says
+  before a song of yours in the `music` folder makes room the page asks; a file you put there yourself is not deleted but
+  moved to `music/replaced`. With two files for one place it says
   which one plays. File names only, no path, go into the log and into the note the page keeps in the folder
   (`chosen in the menu.txt`). Nothing of this is in `daytona.ini`.
   Checked by script on Windows: every state of the page with a pad's buttons, a song of each kind chosen there and found in

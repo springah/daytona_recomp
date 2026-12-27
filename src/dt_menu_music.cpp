@@ -451,11 +451,13 @@ struct SlotState {
     std::string text;                          // the song that plays there
     std::vector<dt_music::OwnFile> own;        // the player's files for it, the one that plays first
     std::vector<dt_music::OwnFile> copies;     // ... an import's, where they count
+    std::vector<dt_music::OwnFile> all;        // both, whether they count or not
     std::string without;                       // what plays when `own` (or without any, the copies) is gone
 };
 SlotState StateOf(const dt_music::Library& library, const std::string& choice, size_t slot) {
     SlotState out;
-    for (const dt_music::OwnFile& f : library.slot[slot]) {
+    out.all = library.slot[slot];
+    for (const dt_music::OwnFile& f : out.all) {
         if (!f.copy) out.own.push_back(f);
         else if (choice == dt_music::kAuto) out.copies.push_back(f);
     }
@@ -481,6 +483,31 @@ std::string OtherFiles(const SlotState& now) {
 // "My Song.mp3 (beginner.mp3)" where the menu gave the file its name.
 std::string WithFile(const dt_music::OwnFile& f) { return f.shown == f.file ? f.file : f.shown + " (" + f.file + ")"; }
 
+constexpr const char* kReplaced =
+#if defined(_WIN32)
+    "music\\replaced";
+#else
+    "music/replaced";
+#endif
+
+// "a", "a and b", "a, b and c"
+std::string Listed(const std::vector<std::string>& names) {
+    std::string text;
+    for (size_t i = 0; i < names.size(); ++i) text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+    return text;
+}
+
+// The first words of a text for a box of a row: at most `most` bytes and whole letters, whatever the text is.
+std::string FirstWords(std::string text, size_t most) {
+    if (text.size() <= most) return text;
+    size_t end = text.rfind(' ', most - 2);
+    if (end == std::string::npos || end == 0) end = most - 2;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+    text.resize(end);
+    while (!text.empty() && (text.back() == ',' || text.back() == ' ')) text.pop_back();
+    return text + " ...";
+}
+
 void StartSong(pmenu::Menu& menu, dt_music::SongRequest request, const std::string& before) {
     State& s = TheState();
     if (s.song_started) {
@@ -494,33 +521,32 @@ void StartSong(pmenu::Menu& menu, dt_music::SongRequest request, const std::stri
 }
 
 // Puts a song in a slot, or takes the slot's own away (no `source`): at once, or once the player has said that the
-// files of his that are there for it may go.
+// files of his that are there for it may go. (What the menu once copied there is deleted, what he put there himself is
+// moved into a folder beside it: dt_own_songs.cpp.)
 void ChangeSong(pmenu::Menu& menu, size_t slot, const SlotState& now, const fs::path& source, const std::string& shown) {
     dt_music::SongRequest request;
     request.slot = slot;
     request.source = source;
     request.shown = shown;
     const std::vector<dt_music::OwnFile>& going = source.empty() && now.own.empty() ? now.copies : now.own;
-    std::string names;
-    bool chosen = false;
-    for (const dt_music::OwnFile& f : going) {
-        request.remove.push_back(f.path);
-        names += (names.empty() ? "" : names.find(" and ") == std::string::npos && &f == &going.back() ? " and " : ", ") + WithFile(f);
-        chosen = chosen || f.chosen;
-    }
+    request.old = source.empty() ? going : now.all;
     if (going.empty()) {
         if (!source.empty()) StartSong(menu, std::move(request), now.text);
         return;
     }
-    const bool many = going.size() > 1;
+    std::vector<std::string> deleted, moved;
+    for (const dt_music::OwnFile& f : going) (f.chosen || f.copy ? deleted : moved).push_back(WithFile(f));
     std::string text = (source.empty() ? now.without : shown) + " for " + dt_music::kSlots[slot].label + ".";
-    text += "\n\n" + names + (many ? " are" : " is") + " in the music folder for it now and would be deleted there.";
-    if (chosen) text += " The song you chose it from is not touched.";
+    if (!moved.empty()) text += "\n\n" + Listed(moved) + (moved.size() > 1 ? " are" : " is") + " moved to " + kReplaced + ".";
+    if (!deleted.empty()) {
+        text += "\n\n" + Listed(deleted) + (deleted.size() > 1 ? " are" : " is") + " deleted from the music folder. ";
+        text += deleted.size() > 1 ? "The songs they were copied from are not touched." : "The song it was copied from is not touched.";
+    }
     menu.push(std::make_unique<pmenu::AskPage>(
         dt_music::kSlots[slot].label, std::move(text),
         std::vector<pmenu::AskButton>{
             {"Leave it as it is"},
-            {source.empty() ? "Delete" : "Replace", [&menu, request, before = now.text] { StartSong(menu, request, before); }}}));
+            {source.empty() ? "Take it away" : "Replace", [&menu, request, before = now.text] { StartSong(menu, request, before); }}}));
 }
 
 // The songs of an imported set, to put one of them in a slot.
@@ -529,12 +555,7 @@ std::unique_ptr<pmenu::Page> SetSongsPage(pmenu::Menu& menu, size_t slot, const 
     for (const dt_music::ImportedSet::Song& song : set.list) {
         std::string about = song.about.empty() ? "What it is, is not known." : song.about;
         if (about[0] >= 'a' && about[0] <= 'z') about[0] = char(about[0] - 'a' + 'A');
-        std::string start = song.about.empty() ? "Choose" : about.substr(0, about.find(" ("));   // the help has all of it
-        if (start.size() > 30) {
-            start.resize(start.rfind(' ', 28));
-            if (start.ends_with(',')) start.pop_back();
-            start += " ...";
-        }
+        const std::string start = song.about.empty() ? "Choose" : FirstWords(about.substr(0, about.find(" (")), 30);   // the help has all of it
         Row row = Row::action(song.file, start, [&menu, slot, now, id = set.id, title = set.title, song] {
             menu.pop();
             fs::path source = dt_music::MusicFolder() / "imported" / id;
@@ -587,6 +608,7 @@ void OpenSlot(pmenu::Menu& menu, size_t slot) {
             SlotState rest = now;
             rest.without = WithFile(rest.own.front());
             rest.own.erase(rest.own.begin());
+            rest.all.clear();
             ChangeSong(menu, slot, rest, {}, {});
         }});
     }
@@ -635,12 +657,17 @@ void FollowSong(pmenu::rexglue::OverlayMenu& overlay) {
     const dt_music::SongRequest& request = s.song.Request();
     const dt_music::SongResult result = s.song.Result();
     const dt_music::Slot& what = dt_music::kSlots[request.slot];
-    const std::string song = request.source.empty() ? StateOf(*library, dt_music::UsableChoice(*library, model.get(kSetting)), request.slot).text
-                                                    : request.shown;
+    const SlotState now = StateOf(*library, dt_music::UsableChoice(*library, model.get(kSetting)), request.slot);
+    const std::string song = request.source.empty() ? now.text : request.shown;
+    // Another file goes before it: one that could not be taken away, or that came into the folder just now.
+    const std::string first = result.ok && !request.source.empty() && !now.own.empty() &&
+                                      dt_music::detail::LowerAscii(now.own.front().file) != dt_music::detail::LowerAscii(result.target)
+                                  ? now.own.front().file : std::string();
     const bool other = !request.source.empty() || song != s.song_before;   // (not when only a file that did not play went)
     if (result.ok) {
         s.changed[request.slot] = s.changed[request.slot] || other;
-        REXLOG_WARN("music: {}: {} was chosen in the menu{}", what.name, song, other ? ", from the next start" : "");
+        REXLOG_WARN("music: {}: {} was chosen in the menu{}", what.name, song,
+                    !first.empty() ? ", but " + first + " goes before it" : other ? std::string(", from the next start") : std::string());
     } else {
         REXLOG_WARN("music: {}: {} was not put there: {}", what.name, song, result.cancelled ? "stopped" : result.why);
     }
@@ -653,11 +680,12 @@ void FollowSong(pmenu::rexglue::OverlayMenu& overlay) {
         std::string why = result.why;
         if (!why.empty() && why[0] >= 'a' && why[0] <= 'z' && why.rfind(".") == std::string::npos) why[0] = char(why[0] - 'a' + 'A');
         page.text += why + ". Nothing was changed.";
-    } else if (result.cut || !result.kept.empty()) {
+    } else if (result.cut || !result.kept.empty() || !first.empty()) {
         page.title = what.label;
-        page.text = song + ", from the next start of the game.";
-        if (result.cut) page.text += "\n\nIt is longer than ten minutes: only the first ten are played.";
-        for (const std::string& file : result.kept) page.text += "\n\n" + file + " could not be deleted, and is still there for it.";
+        page.text = first.empty() ? song + ", from the next start of the game."
+                                  : first + " still plays. It is in the music folder for it too, and goes before " + result.target + ".";
+        if (result.cut) page.text += "\n\n" + song + " is longer than ten minutes: only the first ten are played.";
+        for (const std::string& file : result.kept) page.text += "\n\n" + file + " could not be taken away.";
     }
     std::string line = result.cancelled ? "Stopped. Nothing was changed." : std::string(what.label) + ": " + song + (other ? ", from the next start." : ".");
     if (result.ok && MusicIsOff(model)) line = std::string(what.label) + ": " + song + ". \"Your own music\" is off (Sound page).";

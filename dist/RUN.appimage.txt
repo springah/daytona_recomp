@@ -173,9 +173,9 @@ SETTINGS
 YOUR OWN MUSIC
   In the game: Start+Select (or F4), Sound, "Music". Choose a course, or one
   of the places behind "More songs", then "Choose a song"; it plays from the
-  next start. The controls alone are enough. The song is copied; yours stays
-  where it is, and before a song of yours in the music folder is replaced or
-  deleted the page asks.
+  next start. The page is made for the controls. The song is copied; yours
+  stays where it is, and before a song of yours in the music folder makes
+  room the page asks.
   Or by hand: put songs in the folder named music inside daytona-data (the
   game makes it at its first start), named after what
   they replace: beginner, advanced, expert, extra (the race

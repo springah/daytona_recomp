@@ -62,6 +62,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <vector>
 
@@ -743,8 +744,14 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
                         rate);
         }
         if (!orig.loop || a.loop) {
-            out = song.path;
             how = a.loop ? "ADX, as it is, with its own loop" : "ADX, as it is";
+            out = song.path;
+            if (!g_cache_usable || song.path.parent_path() != g_music_dir) return true;
+            // From a copy: the settings menu can put another song under this name while the game runs, and the game
+            // noted this one's length when it was put in place.
+            const fs::path copy = CachePath(song, "as-it-is");
+            std::vector<uint8_t> whole;
+            if (CacheFileGood(copy, channels) || (ReadFile(song.path, whole) && WriteFileAtomically(copy, whole))) out = copy;
             return true;
         }
         if (!g_cache_usable) {
@@ -822,6 +829,7 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     if (vfs == nullptr || g_music_dir.empty() || !fs::is_directory(g_music_dir, ec)) return;
     const auto t0 = std::chrono::steady_clock::now();
     const std::string folder = rex::path_to_utf8(g_music_dir);
+    ClearUnfinishedSongs(g_music_dir);
 
     // The songs in the folder (not its sub-folders).
     std::vector<Song> songs;
@@ -961,8 +969,9 @@ void ApplyNow(rex::filesystem::VirtualFileSystem* vfs) {
     std::set<std::string> kept;   // cache file names in use
     for (auto& [slot, candidates] : picks) {
         std::stable_sort(candidates.begin(), candidates.end(), [](const Pick& a, const Pick& b) {
-            if (a.rank != b.rank) return a.rank < b.rank;
-            return ReadableRank(a.song->ext) < ReadableRank(b.song->ext);
+            // By name in the end, as the settings menu lists them (ReadLibrary): not by the folder's own order.
+            const int ka = ReadableRank(a.song->ext), kb = ReadableRank(b.song->ext);
+            return std::tie(a.rank, ka, a.song->name) < std::tie(b.rank, kb, b.song->name);
         });
         for (size_t i = 1; i < candidates.size(); ++i) {
             if (candidates[i].rank == candidates[0].rank) {

@@ -21,6 +21,12 @@
 #include <thread>
 #include <utility>
 
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#endif
+
 namespace dt_music {
 
 namespace fs = std::filesystem;
@@ -56,6 +62,35 @@ void WriteChosen(const fs::path& dir, const std::vector<ChosenSong>& songs) {
     WriteFileAtomically(dir / kNote, std::vector<uint8_t>(text.begin(), text.end()));
 }
 
+// A name of a file of the folder itself and nothing else: the note is a file that can come from anybody.
+bool PlainName(const std::string& s) {
+    return !s.empty() && s.size() <= 200 && s != "." && s != ".." && s.find_first_of("/\\:") == std::string::npos;
+}
+
+bool Unchanged(const OwnFile& f) {
+    std::error_code a, b;
+    return fs::file_size(f.path, a) == f.size && fs::last_write_time(f.path, b) == f.time && !a && !b;
+}
+
+// Out of the way, into music/replaced, under its own name or with a number. Empty when that failed.
+fs::path MoveAway(const fs::path& dir, const fs::path& file) {
+    std::error_code ec;
+    const fs::path folder = dir / kReplacedFolder;
+    fs::create_directories(folder, ec);
+    for (int n = 1; n < 1000; ++n) {
+        fs::path to = folder / file.stem();
+        if (n > 1) to += fmt::format(" ({})", n);
+        to += file.extension();
+        if (fs::exists(fs::symlink_status(to, ec))) continue;
+        ec.clear();
+        fs::rename(file, to, ec);
+        if (!ec) return to;
+        fs::remove(folder, ec);   // when it was made for nothing: one with something in it stays
+        return {};
+    }
+    return {};
+}
+
 // DT_TEST_SLOW_COPY=<ms>, a test switch: every megabyte takes that much longer.
 void TestDelay() {
     static const char* const test = std::getenv("DT_TEST_SLOW_COPY");
@@ -87,10 +122,36 @@ std::string Copy(const fs::path& from, const fs::path& to, const std::atomic<boo
     return {};
 }
 
+constexpr const char* kChangedMeanwhile = "another file for it has come into the music folder meanwhile, please look again";
+
 SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>& cancel, std::atomic<double>& fraction) {
     SongResult result;
     std::error_code ec;
     std::vector<ChosenSong> note = ReadChosen(dir);
+    // Only ever a plain file of the music folder itself (or a link there: that goes, not what it leads to).
+    const auto ours = [&dir](const fs::path& file) {
+        std::error_code one;
+        const fs::file_type type = fs::symlink_status(file, one).type();
+        return file.parent_path() == dir && (type == fs::file_type::regular || type == fs::file_type::symlink);
+    };
+    const auto there = [](const fs::path& file) {
+        std::error_code one;
+        return fs::exists(fs::symlink_status(file, one));
+    };
+    for (const OwnFile& old : r.old) {
+        if (there(old.path) && !Unchanged(old)) {
+            result.why = kChangedMeanwhile;
+            return result;
+        }
+    }
+    // One old file away: true when it is gone.
+    const auto take_away = [&](const OwnFile& old) {
+        if (!there(old.path)) return true;
+        if (!ours(old.path)) return false;
+        if (!old.chosen && !old.copy) return !MoveAway(dir, old.path).empty();
+        std::error_code one;
+        return fs::remove(old.path, one) && !one;
+    };
     fs::path target;
     if (!r.source.empty()) {
         const std::string ext = LowerAscii(PathText(r.source.extension()));
@@ -105,43 +166,53 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
             fs::path part = target;
             part += ".tmp";
             result.why = Copy(r.source, part, cancel, fraction);
-            if (result.why.empty() && !cancel.load()) {
-                fs::rename(part, target, ec);
-                if (ec) result.why = fmt::format("{} in the music folder cannot be replaced", PathText(target.filename()));
+            // (Looked at once, here: from the next line on the new song goes in.)
+            result.cancelled = result.why.empty() && cancel.load();
+            fs::path moved;
+            if (result.why.empty() && !result.cancelled && there(target)) {
+                const auto old = std::find_if(r.old.begin(), r.old.end(), [&](const OwnFile& f) { return SameFile(f.path, target); });
+                if (old == r.old.end() || !Unchanged(*old)) {
+                    result.why = kChangedMeanwhile;
+                } else if (!old->chosen && !old->copy) {   // (one of the others is simply replaced by the rename)
+                    moved = MoveAway(dir, old->path);
+                    if (moved.empty()) result.why = fmt::format("{} in the music folder cannot be moved away", old->file);
+                }
             }
-            if (!result.why.empty() || cancel.load()) {
+            if (result.why.empty() && !result.cancelled) {
+                fs::rename(part, target, ec);
+                if (ec) {
+                    result.why = fmt::format("{} in the music folder cannot be replaced", PathText(target.filename()));
+                    std::error_code back;
+                    if (!moved.empty()) fs::rename(moved, target, back);
+                }
+            }
+            if (!result.why.empty() || result.cancelled) {
                 fs::remove(part, ec);
-                result.cancelled = result.why.empty();
                 return result;
             }
         }
+        result.target = PathText(target.filename());
     }
-    for (const fs::path& old : r.remove) {
-        // Only ever a plain file of the music folder itself, and never the song that was just chosen.
-        if (old.parent_path() != dir || (!r.source.empty() && (SameFile(old, target) || SameFile(old, r.source)))) continue;
-        std::error_code one;
-        const fs::file_status what = fs::symlink_status(old, one);
-        if (what.type() == fs::file_type::not_found) continue;
-        if ((what.type() != fs::file_type::regular && what.type() != fs::file_type::symlink) || !fs::remove(old, one) || one) {
-            result.kept.push_back(PathText(old.filename()));
-        }
+    for (const OwnFile& old : r.old) {
+        // Not the new song itself; and an import's copy stays, as it gives way to the player's song anyway.
+        if (!r.source.empty() && (old.copy || SameFile(old.path, target) || SameFile(old.path, r.source))) continue;
+        if (!take_away(old)) result.kept.push_back(old.file);
     }
     if (r.source.empty() && !result.kept.empty()) {
-        result.why = fmt::format("{} in the music folder cannot be deleted", result.kept.front());
+        result.why = fmt::format("{} in the music folder cannot be taken away", result.kept.front());
     }
     // What the songs are called.
-    const std::string name = PathText(target.filename());
     std::erase_if(note, [&](const ChosenSong& s) {
         std::error_code one;
         try {
-            return (!name.empty() && s.file == name) || !fs::is_regular_file(dir / rex::to_path(s.file), one);
+            return (!result.target.empty() && s.file == result.target) || !fs::is_regular_file(dir / rex::to_path(s.file), one);
         } catch (const std::exception&) {
             return true;
         }
     });
     if (!target.empty()) {
         const uint64_t size = fs::file_size(target, ec);
-        if (!ec) note.push_back({name, size, OneLine(r.shown)});
+        if (!ec) note.push_back({result.target, size, OneLine(r.shown)});
     }
     WriteChosen(dir, note);
     result.ok = result.why.empty();
@@ -149,6 +220,18 @@ SongResult Do(const fs::path& dir, const SongRequest& r, const std::atomic<bool>
 }
 
 }  // namespace
+
+void ClearUnfinishedSongs(const fs::path& music_dir) {
+    std::error_code ec;
+    const auto clear = [&](const std::string& name) {
+        const fs::path file = music_dir / name;
+        if (fs::is_regular_file(fs::symlink_status(file, ec))) fs::remove(file, ec);
+    };
+    for (const Slot& slot : kSlots) {
+        for (const char* ext : {".adx", ".wav", ".flac", ".ogg", ".mp3"}) clear(std::string(slot.name) + ext + ".tmp");
+    }
+    clear(std::string(kNote) + ".tmp");
+}
 
 std::vector<ChosenSong> ReadChosen(const fs::path& music_dir) {
     std::vector<ChosenSong> songs;
@@ -168,6 +251,7 @@ std::vector<ChosenSong> ReadChosen(const fs::path& music_dir) {
             line.find_first_not_of("0123456789", digits) != space || space + 1 >= line.size()) {
             continue;
         }
+        if (!PlainName(line.substr(0, eq))) continue;
         songs.push_back({line.substr(0, eq), std::strtoull(line.c_str() + digits, nullptr, 10), line.substr(space + 1)});
         if (songs.size() >= 200) break;
     }
@@ -179,6 +263,12 @@ bool SongJob::Start(const fs::path& music_dir, SongRequest request) {
     request_ = std::move(request);
     state_ = std::make_shared<State>();
     const auto work = [state = state_, dir = music_dir, request = request_] {
+        // Behind everything the game does: it may be running a race meanwhile.
+#if defined(_WIN32)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__linux__)
+        setpriority(PRIO_PROCESS, 0, 10);   // 0 is this thread alone on Linux
+#endif
         SongResult result;
         try {
             result = Do(dir, request, state->cancel, state->fraction);

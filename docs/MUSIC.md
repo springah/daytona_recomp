@@ -26,9 +26,12 @@ demo, the online lobby). Then:
 The song is copied into the `music` folder under the name of its place, such as
 `beginner.mp3`; the one you chose is not touched. A song that cannot be read is refused
 with the reason, and nothing is changed. If a song of yours is there for that place
-already, the page asks before it goes: that deletes the file in the `music` folder.
-With two files for one place the page says which one plays, and can keep only that one.
-What the songs were called is kept in `music/chosen in the menu.txt`, for the page only.
+already, the page asks before it goes. A copy the page once made is deleted; a file you
+put there yourself is never deleted but moved to `music/replaced`, from which nothing is
+played. With two files for one place the page says which one plays, and can keep only
+that one. "Undo changes" and "Reset all settings" are about settings: they do not bring
+a song back. What the songs were called is kept in `music/chosen in the menu.txt`, for
+the page only.
 
 ## The music folder
 

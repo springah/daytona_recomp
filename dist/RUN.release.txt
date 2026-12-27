@@ -175,7 +175,7 @@ YOUR OWN MUSIC
   In the game: F4, Sound, "Music". Choose a course, or one of the places
   behind "More songs", then "Choose a song"; it plays from the next start.
   The song is copied; yours stays where it is, and before a song of yours in
-  the music folder is replaced or deleted the page asks.
+  the music folder makes room the page asks.
   Or by hand: put songs in the folder named music next to daytona.ini (next
   to daytona.exe; the game makes it at its first start), named after what
   they replace: beginner, advanced, expert,
