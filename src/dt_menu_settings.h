@@ -24,9 +24,9 @@ struct NativeIniSettings {
     // [Display] settings_text_size: "normal", "large" or "larger" (see "The overlay's font" in main.cpp).
     // Takes effect at once, like the HUD position.
     std::string text_size = "normal";
-    // Read when the game starts; only the new menu shows them.
-    std::string anisotropic = "app";    // [Graphics] anisotropic_filtering: "app", "off", "1" (none), "2" .. "16"
-    bool gamma_ramp = false;            // [Graphics] gamma_ramp
+    // Only the new menu shows these two.
+    std::string anisotropic = "app";    // [Graphics] anisotropic_filtering: "app", "off", "1" (none), "2" .. "16"; at start
+    bool gamma_ramp = false;            // [Graphics] gamma_ramp; at once
 };
 
 namespace dt_menu {

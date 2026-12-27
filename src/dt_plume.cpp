@@ -1120,8 +1120,8 @@ void SetAnisotropicFiltering(int level) {
 }
 
 // [Graphics] gamma_ramp: whether the copy into the window goes through the
-// console's display gamma ramp (PrepareGammaRamp). Off by default. Read at the
-// first present, so a change takes effect at the next start.
+// console's display gamma ramp (PrepareGammaRamp). Off by default. Read at
+// every picture, so a change shows at once.
 static std::atomic<bool> g_gamma_ramp_request{false};
 
 void SetGammaRamp(bool on) {
@@ -4440,16 +4440,25 @@ void PrepareOverlay() {
 void PrepareGammaRamp() {
     // [Graphics] gamma_ramp = on, or DT_PLUME_GAMMA=1 for one run; DT_PLUME_NO_GAMMA=1
     // turns it off whatever the others say.
-    static const bool off = [] {
+    static const int forced = [] {
         const auto set = [](const char* name) {
             const char* p = std::getenv(name);
             return p != nullptr && std::atoi(p) != 0;
         };
-        const bool on = !set("DT_PLUME_NO_GAMMA") && (set("DT_PLUME_GAMMA") || g_gamma_ramp_request.load());
-        REXLOG_WARN("plume: display gamma ramp {}", on ? "on" : "off ([Graphics] gamma_ramp)");
-        return !on;
+        return set("DT_PLUME_NO_GAMMA") ? 0 : set("DT_PLUME_GAMMA") ? 1 : -1;
     }();
-    if (off || !g_ramp_guest_valid || g_blit_ramp_pipeline == nullptr || g_device == nullptr ||
+    const bool on = forced >= 0 ? forced == 1 : g_gamma_ramp_request.load();
+    static int said = -1;
+    if (said != int(on)) {
+        said = int(on);
+        REXLOG_WARN("plume: display gamma ramp {}", on ? "on" : "off ([Graphics] gamma_ramp)");
+    }
+    if (!on) {
+        g_ramp_ready = false;       // the next copy into the window goes without it
+        g_ramp_uploaded_hash = 0;   // and it is looked at anew when it is switched on
+        return;
+    }
+    if (!g_ramp_guest_valid || g_blit_ramp_pipeline == nullptr || g_device == nullptr ||
         g_queue == nullptr || g_upload_cmd == nullptr || g_upload_fence == nullptr) {
         return;
     }

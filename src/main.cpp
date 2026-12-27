@@ -727,7 +727,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "anisotropic_filtering = app\n"
         << "# on = the picture as the console sends it to a TV (its display gamma ramp:\n"
         << "# darker middle tones, as the emulated renderer shows it); off = as the game\n"
-        << "# draws it. Read when the game starts.\n"
+        << "# draws it.\n"
         << "gamma_ramp = off\n"
         << "\n"
         << "[Controller]\n"

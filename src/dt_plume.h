@@ -187,8 +187,7 @@ uint32_t InternalResolutionScale();
 void SetAnisotropicFiltering(int level);
 // [Graphics] gamma_ramp: the console's display gamma ramp in the copy into the
 // window (darker middle tones, as the console sends the picture to a TV and as
-// the emulated renderer shows it). Off by default. Call before the first frame;
-// a later change takes effect at the next start.
+// the emulated renderer shows it). Off by default. A change shows at once.
 void SetGammaRamp(bool on);
 // The frame target as it is right now (0x0 before the first frame).
 void FrameTargetSize(uint32_t* width, uint32_t* height);

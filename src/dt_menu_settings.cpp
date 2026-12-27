@@ -194,11 +194,17 @@ std::vector<Spec> DebugSpecs(const SettingsHost& host) {
         s.unlisted_label = [](const std::string& v) { return v + "x"; };
         all.push_back({std::move(s), [picked] { return picked->anisotropic; }, nullptr});
     }
-    all.push_back({Toggle(Base("console_colours", "Console colours",
-                               "The darker middle tones the console sends to a TV.", "Graphics", "gamma_ramp"),
-                          host.fresh.gamma_ramp ? "true" : "false", When::NextStart),
-                   [picked] { return std::string(picked->gamma_ramp ? "true" : "false"); },
-                   [](const std::string& v) { return std::string(v == "true" ? "on" : "off"); }});
+    {
+        Setting s = Toggle(Base("console_colours", "Console colours",
+                                "The darker middle tones the console sends to a TV.", "Graphics", "gamma_ramp"),
+                           host.fresh.gamma_ramp ? "true" : "false");
+        s.apply = [picked](const std::string& v) {
+            picked->gamma_ramp = v == "true";
+            dt_plume::SetGammaRamp(picked->gamma_ramp);   // read at every picture
+        };
+        all.push_back({std::move(s), [picked] { return std::string(picked->gamma_ramp ? "true" : "false"); },
+                       [](const std::string& v) { return std::string(v == "true" ? "on" : "off"); }});
+    }
     {
         Setting s = Pick(Base("menu_text_size", "Menu text size", "The size of this menu's text.", "Display",
                               "settings_text_size"),
