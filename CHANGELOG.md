@@ -13,6 +13,11 @@ per-platform build and packaging notes.
   By the list of loaded DLLs no graphics driver was there at that moment before either.
 - **The line at the foot of the settings menu:** a message too long for it, as with a very long song name, has "..." in its
   middle and keeps its end, and at the larger text sizes the key hints no longer run into the version.
+- **The road, the walls and the kerbs are calmer in the distance.** The game brings smaller copies of its textures for
+  what is far away ("mip levels"), and the native renderer drew every texture at full size. It now uses them as the game
+  asks for them, as rally_recomp does. "Texture filtering" (Debug page) has more to work with. Seen in pictures by script
+  on Windows; no difference in speed there. `DT_PLUME_NO_MIPS=1` gives the picture as it was. **Not checked:** on a Steam
+  Deck.
 - For builders: `build.ps1` starts a build folder over when a configure that failed half-way left it without its options
   (`-O3 -DNDEBUG`). What was built there worked, but slowly, and with a message box at every failed assertion.
 

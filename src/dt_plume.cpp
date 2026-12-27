@@ -2058,13 +2058,16 @@ struct DecodedTexture {
     uint32_t min_filter = 1;   // dword_3 +21
     uint32_t clamp_x = 0;      // dword_0 +10, ClampMode
     uint32_t clamp_y = 0;      // dword_0 +13
-    // For the anisotropic filtering setting (EnsureSampler). This renderer
-    // uploads level 0 only; these say whether the GAME's texture has levels
-    // and how it asked for them to be filtered.
+    // The smaller copies (mip levels): where they are, which of them the
+    // sampler may use, and how it moves between them.
     uint32_t mip_filter = 0;     // dword_3 +23, TextureFilter: 0 point, 1 linear, 2 base map
     uint32_t aniso_filter = 0;   // dword_3 +25, AnisoFilter: 0 off, 1..5 = 1:1..16:1, 7 fetch const
     uint32_t mip_min_level = 0;  // dword_4 +2
     uint32_t mip_max_level = 0;  // dword_4 +6
+    int32_t lod_bias_32nds = 0;  // dword_4 +12, 10 bits, signed
+    uint32_t border_color = 0;   // dword_5 +0: 0 black with no alpha, 1 white (the clamp-to-border modes)
+    bool packed_mips = false;    // dword_5 +11: the smallest levels share one image
+    uint32_t mip_address = 0;    // dword_5 +12, >>12, physical; 0 = one level
     // TEX_FORMAT_COMP / GPUSIGN, dword_0 +2/+4/+6/+8, one TextureSign per DATA
     // component (before the swizzle). 0 unsigned, 1 signed, 2 unsigned-biased,
     // 3 GAMMA -- and kGamma means the hardware LINEARISES the byte on fetch. A
@@ -2144,6 +2147,10 @@ DecodedTexture DecodeTextureFetchBytes(const uint8_t* p) {
     out.aniso_filter = (d[3] >> 25) & 0x7;              // dword_3 +25
     out.mip_min_level = (d[4] >> 2) & 0xF;              // dword_4 +2
     out.mip_max_level = (d[4] >> 6) & 0xF;              // dword_4 +6
+    out.lod_bias_32nds = int32_t(((d[4] >> 12) & 0x3FF) ^ 0x200) - 0x200;   // dword_4 +12
+    out.border_color = d[5] & 0x3;                      // dword_5 +0
+    out.packed_mips = ((d[5] >> 11) & 0x1) != 0;        // dword_5 +11
+    out.mip_address = ((d[5] >> 12) & 0xFFFFF) << 12;   // dword_5 +12
     for (uint32_t i = 0; i < 4; ++i)                   // dword_0 +2/+4/+6/+8
         out.sign[i] = (d[0] >> (2 + i * 2)) & 0x3;      // TextureSign, 3 == kGamma
     out.num_format = d[3] & 0x1;                        // dword_3 +0
@@ -2240,6 +2247,100 @@ uint32_t TiledSourceBytes(uint32_t width_blocks, uint32_t height_blocks, uint32_
     return bound;
 }
 
+// ── Mip levels ───────────────────────────────────────────────────────────────
+// The rules are the console's, as the SDK's texture code has them
+// (src/graphics/pipeline/texture/util.cpp), and rally_recomp's renderer reads
+// them the same way: level 0 lies at the base address with the fetch constant's
+// pitch; levels 1 and up lie one after another at the mip address, each stored
+// at the power-of-two size of its level, rows and row counts rounded up to 32
+// blocks and the whole to 4096 bytes. With "packed mips" the levels whose
+// shorter side is 16 texels or less share one image (the tail), each at a fixed
+// place in it -- level 0 as well, in a texture that small.
+uint32_t Log2Floor(uint32_t v) {
+    uint32_t r = 0;
+    for (; v > 1; v >>= 1) ++r;
+    return r;
+}
+uint32_t Log2Ceil(uint32_t v) { return v <= 1 ? 0 : Log2Floor(v - 1) + 1; }
+uint32_t AlignUp(uint32_t v, uint32_t a) { return (v + a - 1) / a * a; }
+
+// DT_PLUME_NO_MIPS=1: level 0 alone, sampled as before 2026-12-27 (the A/B).
+bool MipsOff() {
+    static const bool off = [] {
+        const char* p = std::getenv("DT_PLUME_NO_MIPS");
+        return p != nullptr && std::atoi(p) != 0;
+    }();
+    return off;
+}
+
+// How many levels the fetch constant gives the texture.
+uint32_t MipLevelCount(const DecodedTexture& t) {
+    if (t.mip_address == 0 || MipsOff()) return 1;
+    return std::min(t.mip_max_level, Log2Floor(std::max(t.width, t.height))) + 1;
+}
+
+// Bytes of a block and texels along its edge; 0 bytes for a format ReadTexture
+// does not take.
+uint32_t BlockBytes(uint32_t format, uint32_t& edge) {
+    edge = (format == 18 || format == 19 || format == 20) ? 4u : 1u;
+    switch (format) {
+        case 6: return 4;
+        case 10: return 2;
+        case 18: return 8;
+        case 19:
+        case 20: return 16;
+        default: return 0;
+    }
+}
+
+// Level `level` of `t` as a texture of its own that ReadTexture can read: its
+// address, size and pitch in `out`, and where it starts inside the image it
+// shares, in blocks. False when the format is unknown.
+bool DescribeLevel(const DecodedTexture& t, uint32_t level, DecodedTexture& out, uint32_t& x_off,
+                   uint32_t& y_off) {
+    out = t;
+    x_off = y_off = 0;
+    uint32_t edge = 1;
+    const uint32_t block_bytes = BlockBytes(t.format, edge);
+    if (block_bytes == 0) return false;
+    const uint32_t log2_w = Log2Ceil(t.width), log2_h = Log2Ceil(t.height);
+    const uint32_t log2_size = std::min(log2_w, log2_h);
+    const uint32_t tail_first = !t.packed_mips ? UINT32_MAX : log2_size > 4 ? log2_size - 4 : 0;
+    if (level > 0) {
+        // Rows of a stored level, in texels: whole 32-block tiles, and whole 256
+        // bytes where the texture is not tiled.
+        const auto row_texels = [&](uint32_t lvl) {
+            const uint32_t blocks = AlignUp(AlignUp(std::max((1u << log2_w) >> lvl, 1u), edge) / edge, 32);
+            const uint32_t bytes = t.tiled ? blocks * block_bytes : AlignUp(blocks * block_bytes, 256);
+            return bytes / block_bytes * edge;
+        };
+        const uint32_t stored = std::min(level, tail_first);   // the level whose image holds this one
+        uint32_t offset = 0;
+        for (uint32_t j = 1; j < stored; ++j) {
+            const uint32_t rows = AlignUp(AlignUp(std::max((1u << log2_h) >> j, 1u), edge) / edge, 32);
+            offset += AlignUp(row_texels(j) / edge * block_bytes * rows, 4096);
+        }
+        out.base_address = t.mip_address + (stored == 0 ? 0 : offset);
+        out.pitch = row_texels(stored) / 32u;   // the fetch constant's unit
+        out.width = std::max(t.width >> level, 1u);
+        out.height = std::max(t.height >> level, 1u);
+    }
+    if (level >= tail_first) {
+        const uint32_t tail_mip = level - tail_first;
+        uint32_t x = 0, y = 0;
+        if (tail_mip < 3) {
+            (log2_w > log2_h ? y : x) = 16u >> tail_mip;
+        } else if (log2_w > log2_h) {
+            x = (1u << (log2_w - tail_first)) >> (tail_mip - 2);
+        } else {
+            y = (1u << (log2_h - tail_first)) >> (tail_mip - 2);
+        }
+        x_off = x / edge;
+        y_off = y / edge;
+    }
+    return true;
+}
+
 // One texture ready to upload: rows packed tightly, in a format plume takes.
 //
 // Rows are rows of BLOCKS, not of texels, so the compressed and uncompressed
@@ -2332,7 +2433,11 @@ void ApplyEndianSwap(uint8_t* p, size_t bytes, uint32_t endianness) {
 // at the same picture. Only the endian swap is undone.
 //
 // Anything else is reported and skipped rather than uploaded as garbage.
-bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& out) {
+//
+// `x_off`, `y_off`: blocks into the source where the texture starts (a mip
+// level inside the image it shares, see DescribeLevel).
+bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& out, uint32_t x_off = 0,
+                 uint32_t y_off = 0) {
     constexpr uint32_t kFormat_8_8_8_8 = 6;
     constexpr uint32_t kFormat_8_8 = 10;
     constexpr uint32_t kFormat_DXT1 = 18, kFormat_DXT2_3 = 19, kFormat_DXT4_5 = 20;
@@ -2346,7 +2451,7 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
 
         // `pitch` is in texels (stored >>5) even for a block format, and it can
         // exceed the width -- linear textures are padded to 256 bytes a row.
-        const uint32_t src_texels = std::max(t.pitch * 32u, t.width);
+        const uint32_t src_texels = std::max(t.pitch * 32u, t.width + x_off * 4u);
         const uint32_t src_blocks = (src_texels + 3u) / 4u;
         out.rows = (t.height + 3u) / 4u;
         const uint32_t dst_blocks = (t.width + 3u) / 4u;
@@ -2359,8 +2464,8 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
         // that this is the block interpretation and not a second algorithm.
         const uint32_t block_log2 = (block_bytes == 8u) ? 3u : 4u;
         const uint32_t needed =
-            t.tiled ? TiledSourceBytes(src_blocks, out.rows, src_blocks, block_log2)
-                    : (src_blocks * block_bytes * out.rows);
+            t.tiled ? TiledSourceBytes(src_blocks, y_off + out.rows, src_blocks, block_log2)
+                    : (src_blocks * block_bytes * (y_off + out.rows));
         out.source_bytes = needed;
         const uint8_t* src = ResolveTextureMemory(t, base, needed, &out.source_alias);
         if (src == nullptr) return false;
@@ -2369,12 +2474,12 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
         for (uint32_t by = 0; by < out.rows; ++by) {
             uint8_t* dst_row = out.data.data() + size_t(by) * out.row_bytes;
             if (!t.tiled) {
-                std::memcpy(dst_row, src + size_t(by) * src_blocks * block_bytes, out.row_bytes);
+                std::memcpy(dst_row, src + (size_t(by + y_off) * src_blocks + x_off) * block_bytes, out.row_bytes);
                 continue;
             }
             for (uint32_t bx = 0; bx < dst_blocks; ++bx) {
                 const uint32_t off = uint32_t(
-                    TiledOffset2D(int32_t(bx), int32_t(by), src_blocks, block_log2));
+                    TiledOffset2D(int32_t(bx + x_off), int32_t(by + y_off), src_blocks, block_log2));
                 if (off + block_bytes > needed) continue;
                 std::memcpy(dst_row + size_t(bx) * block_bytes, src + off, block_bytes);
             }
@@ -2404,15 +2509,15 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
         out.rows = t.height;
 
         const uint32_t pitch_texels = t.pitch * 32u;
-        const uint32_t src_pitch = std::max(pitch_texels, t.width);
+        const uint32_t src_pitch = std::max(pitch_texels, t.width + x_off);
         // 2 bytes a texel, so the tiled address is the log2(2) = 1 variant --
         // the same untiler the 4-byte path calls with 2 and the DXT path calls
         // with 3 or 4.
         constexpr uint32_t kTexelBytes = 2u;
         constexpr uint32_t kTexelLog2 = 1u;
         const uint32_t needed =
-            t.tiled ? TiledSourceBytes(src_pitch, t.height, src_pitch, kTexelLog2)
-                    : (src_pitch * t.height * kTexelBytes);
+            t.tiled ? TiledSourceBytes(src_pitch, y_off + t.height, src_pitch, kTexelLog2)
+                    : (src_pitch * (y_off + t.height) * kTexelBytes);
         out.source_bytes = needed;
         const uint8_t* src = ResolveTextureMemory(t, base, needed, &out.source_alias);
         if (src == nullptr) return false;
@@ -2421,8 +2526,8 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
         for (uint32_t y = 0; y < t.height; ++y) {
             for (uint32_t x = 0; x < t.width; ++x) {
                 const uint32_t src_off =
-                    t.tiled ? uint32_t(TiledOffset2D(int32_t(x), int32_t(y), src_pitch, kTexelLog2))
-                            : ((y * src_pitch + x) * kTexelBytes);
+                    t.tiled ? uint32_t(TiledOffset2D(int32_t(x + x_off), int32_t(y + y_off), src_pitch, kTexelLog2))
+                            : (((y + y_off) * src_pitch + x + x_off) * kTexelBytes);
                 if (src_off + kTexelBytes > needed) continue;
                 const uint8_t b0 = src[src_off], b1 = src[src_off + 1];
                 // Component X is the FIRST byte, Y the second, and the fetch
@@ -2471,9 +2576,9 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
     out.rows = t.height;
 
     const uint32_t pitch_texels = t.pitch * 32u;
-    const uint32_t src_pitch = std::max(pitch_texels, t.width);
-    const uint32_t needed = t.tiled ? TiledSourceBytes(src_pitch, t.height, src_pitch, 2u)
-                                    : (src_pitch * t.height * 4u);
+    const uint32_t src_pitch = std::max(pitch_texels, t.width + x_off);
+    const uint32_t needed = t.tiled ? TiledSourceBytes(src_pitch, y_off + t.height, src_pitch, 2u)
+                                    : (src_pitch * (y_off + t.height) * 4u);
     out.source_bytes = needed;
     const uint8_t* src = ResolveTextureMemory(t, base, needed, &out.source_alias);
     if (src == nullptr) return false;
@@ -2482,8 +2587,8 @@ bool ReadTexture(const DecodedTexture& t, const uint8_t* base, TextureUpload& ou
     for (uint32_t y = 0; y < t.height; ++y) {
         for (uint32_t x = 0; x < t.width; ++x) {
             const uint32_t src_off =
-                t.tiled ? uint32_t(TiledOffset2D(int32_t(x), int32_t(y), src_pitch, 2))
-                        : ((y * src_pitch + x) * 4u);
+                t.tiled ? uint32_t(TiledOffset2D(int32_t(x + x_off), int32_t(y + y_off), src_pitch, 2))
+                        : (((y + y_off) * src_pitch + x + x_off) * 4u);
             if (src_off + 4 > needed) continue;
             // Data component N is the Nth BYTE, and the fetch constant's
             // swizzle says which one reaches each shader lane -- the same rule
@@ -2964,6 +3069,9 @@ struct TexCache {
     plume::RenderFormat format = plume::RenderFormat::UNKNOWN;
     uint32_t source_bytes = 0;
     uint32_t source_alias = 0;
+    uint32_t levels = 1;
+    uint32_t mip_phys = 0;     // the levels from 1 on: where (as phys) and how many bytes
+    uint32_t mip_bytes = 0;
     uint64_t probe = 0;        // sampled hash of the source at upload time
     // g_frame_index + 1 of the last frame the probe ran for this entry, so that
     // 0 does not match frame 0. See ProbeDue.
@@ -3069,8 +3177,14 @@ uint32_t g_mirror_stale = 0;     // ... of those, from the generation after
 // the resolve stamp still invalidates, which is the A/B for "is this texture
 // stale or is it decoded wrong".
 uint32_t g_texture_reuploads = 0;
+// The levels are part of what is uploaded, so their address and count are in it:
+// the address' 20 bits in the 12 the base address leaves free and at 52, the
+// count at 60 (13 at most, for 8192 texels).
 uint64_t TextureCacheKey(const DecodedTexture& t) {
-    return uint64_t(t.base_address) | (uint64_t(t.format) << 32) | (uint64_t(t.swizzle) << 40);
+    const uint32_t levels = MipLevelCount(t) - 1u;
+    const uint32_t mip_page = levels != 0 ? t.mip_address >> 12 : 0u;
+    return uint64_t(t.base_address) | (mip_page & 0xFFFu) | (uint64_t(t.format) << 32) | (uint64_t(t.swizzle) << 40) |
+           (uint64_t(mip_page >> 12) << 52) | (uint64_t(levels) << 60);
 }
 
 // ── Eviction ─────────────────────────────────────────────────────────────────
@@ -3164,7 +3278,7 @@ bool g_control_texture_only = false;
 // sN_SamplerDescriptorIndex at c12 -- so this needs no pipeline change, only
 // distinct entries in the heap and the right index written per binding.
 std::vector<std::unique_ptr<plume::RenderSampler>> g_samplers;
-std::unordered_map<uint32_t, uint32_t> g_sampler_index;   // packed state -> heap slot
+std::unordered_map<uint64_t, uint32_t> g_sampler_index;   // packed state -> heap slot
 
 plume::RenderTextureAddressMode AddressModeFromClamp(uint32_t clamp) {
     switch (clamp) {
@@ -3198,9 +3312,8 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     // else that much for every linear-filtered texture the GAME made with mip
     // levels (and does not sample as base map only) -- the twin of rally_recomp's
     // setting, and the same test as the emulated renderer's anisotropic_override.
-    // This renderer uploads level 0 only, so here it is more taps along the
-    // slant on that level. Read when the first sampler is made: the samplers are
-    // kept for the run, so a change takes effect at the next start.
+    // Read when the first sampler is made: the samplers are kept for the run, so
+    // a change takes effect at the next start.
     static const int level = [] {
         const char* p = std::getenv("DT_PLUME_ANISO");
         const int v = p != nullptr ? std::atoi(p) : g_aniso_request.load();
@@ -3219,7 +3332,16 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     } else if (level > 1 && linear && game_mips) {
         aniso = uint32_t(std::min(level, 16));
     }
-    const uint32_t key = mag_point | (min_point << 1) | (t.clamp_x << 2) | (t.clamp_y << 5) | (aniso << 8);
+    // Which levels, and how it moves between them, matter only when the texture
+    // has more than one.
+    const uint32_t count = MipLevelCount(t);
+    const uint32_t mip_filter = count > 1 ? t.mip_filter : 2u;
+    const uint32_t min_level = count > 1 ? std::min(t.mip_min_level, count - 1) : 0u;
+    const int32_t bias = count > 1 ? t.lod_bias_32nds : 0;
+    const bool white_border = (t.clamp_x >= 6 || t.clamp_y >= 6) && t.border_color == 1;
+    const uint64_t key = uint64_t(mag_point) | (min_point << 1) | (t.clamp_x << 2) | (t.clamp_y << 5) |
+                         (uint64_t(aniso) << 8) | (uint64_t(mip_filter) << 16) | (uint64_t(min_level) << 18) |
+                         (uint64_t(uint32_t(bias) & 0x3FFu) << 22) | (uint64_t(white_border) << 32);
     auto it = g_sampler_index.find(key);
     if (it != g_sampler_index.end()) {
         if (found != nullptr) *found = true;
@@ -3230,9 +3352,14 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     plume::RenderSamplerDesc desc;
     desc.magFilter = mag_point ? plume::RenderFilter::NEAREST : plume::RenderFilter::LINEAR;
     desc.minFilter = min_point ? plume::RenderFilter::NEAREST : plume::RenderFilter::LINEAR;
-    // Nothing here uploads mips, so the mip mode only decides how a single
-    // level is sampled; NEAREST keeps it off the fence.
-    desc.mipmapMode = plume::RenderMipmapMode::NEAREST;
+    desc.mipmapMode = mip_filter == 1 ? plume::RenderMipmapMode::LINEAR : plume::RenderMipmapMode::NEAREST;
+    desc.minLOD = float(min_level);
+    if (count > 1 && mip_filter == 2) desc.maxLOD = float(min_level) + 0.25f;   // that level alone
+    desc.mipLODBias = float(bias) / 32.0f;
+    if (!MipsOff()) {
+        desc.borderColor = white_border ? plume::RenderBorderColor::OPAQUE_WHITE
+                                        : plume::RenderBorderColor::TRANSPARENT_BLACK;
+    }
     desc.addressU = AddressModeFromClamp(t.clamp_x);
     desc.addressV = AddressModeFromClamp(t.clamp_y);
     desc.addressW = desc.addressU;
@@ -3247,8 +3374,10 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
     g_sampler_set->setSampler(slot, sampler.get());
     g_samplers.push_back(std::move(sampler));
     g_sampler_index[key] = slot;
-    REXLOG_WARN("plume: sampler state mag {} min {} clampU {} clampV {} aniso {} -> heap slot {}",
+    REXLOG_WARN("plume: sampler state mag {} min {} mip {} from level {} bias {}/32 clampU {} clampV {} aniso {} "
+                "-> heap slot {}",
                 mag_point ? "POINT" : "linear", min_point ? "POINT" : "linear",
+                mip_filter == 0 ? "POINT" : mip_filter == 1 ? "linear" : "none", min_level, bias,
                 t.clamp_x, t.clamp_y, aniso, slot);
     // DT_PLUME_LOG_SAMPLERS=1: what the game's fetch constant asked for, for the
     // texture that first needed this sampler.
@@ -3274,23 +3403,35 @@ uint32_t EnsureSampler(const DecodedTexture& t, bool* found = nullptr) {
 // It cannot see a change confined to bytes it does not sample. That is why the
 // resolve destinations do not rely on it (see g_resolve_written): for those we
 // know exactly when they changed, because we changed them.
-uint64_t ProbeSource(const DecodedTexture& t, uint32_t alias, uint32_t source_bytes,
+//
+// `mip_bytes`: the levels from 1 on, asked with eight windows of their own (a
+// texture the game is still loading can have its level 0 before the others).
+uint64_t ProbeRange(uint64_t h, const uint8_t* p, uint32_t bytes, uint32_t windows);
+uint64_t ProbeSource(const DecodedTexture& t, uint32_t alias, uint32_t source_bytes, uint32_t mip_bytes,
                      const uint8_t* base) {
     ProfMs prof(g_ms_p_probe);
     ++g_probe_calls;
     if (source_bytes == 0) return 0;
     const uint8_t* p = dt_guest_mem::Resolve(base, alias | t.base_address, source_bytes);
     if (p == nullptr) return 0;
-    constexpr uint32_t kWindows = 32, kWindowBytes = 16;
+    uint64_t h = ProbeRange(1469598103934665603ull, p, source_bytes, 32);
+    if (mip_bytes != 0) {
+        const uint8_t* m = dt_guest_mem::Resolve(base, alias | t.mip_address, mip_bytes);
+        if (m != nullptr) h = ProbeRange(h, m, mip_bytes, 8);
+    }
+    return h;
+}
+
+uint64_t ProbeRange(uint64_t h, const uint8_t* p, uint32_t source_bytes, uint32_t windows) {
+    constexpr uint32_t kWindowBytes = 16;
     // A surface smaller than one window is hashed whole and once. Spelled out
     // because the arithmetic below is unsigned: source_bytes - kWindowBytes
     // would wrap, and the read would run off the end of the range Resolve
     // validated.
     const uint32_t window = std::min<uint32_t>(kWindowBytes, source_bytes);
     const uint32_t span = source_bytes - window;
-    uint64_t h = 1469598103934665603ull;                 // FNV-1a
-    for (uint32_t w = 0; w < kWindows; ++w) {
-        const uint64_t at = uint64_t(span) * w / (kWindows - 1);
+    for (uint32_t w = 0; w < windows; ++w) {             // FNV-1a
+        const uint64_t at = uint64_t(span) * w / (windows - 1);
         for (uint32_t i = 0; i < window; ++i) {
             h = (h ^ p[at + i]) * 1099511628211ull;
         }
@@ -3468,7 +3609,7 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
             why = "InvalidateGpuCache";
         } else if (g_texprobe && ProbeDue(c)) {
             c.probe_frame = g_frame_index + 1u;
-            if (ProbeSource(t, c.source_alias, c.source_bytes, base) != c.probe) {
+            if (ProbeSource(t, c.source_alias, c.source_bytes, c.mip_bytes, base) != c.probe) {
                 why = "contents changed";
             }
         }
@@ -3528,11 +3669,30 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
     }
 
     TextureUpload up;
+    std::vector<TextureUpload> smaller;   // levels 1 and up
+    uint32_t mip_end = 0;               // physical, past the last level's bytes
     bool read_ok;
     {
         ScopedMs untile_timer(g_ms_tex_untile);
-        read_ok = ReadTexture(t, base, up);
+        DecodedTexture l;
+        uint32_t x_off = 0, y_off = 0;
+        // (Level 0 of a texture small enough to lie in its own tail starts inside it.)
+        if (MipsOff() || !DescribeLevel(t, 0, l, x_off, y_off)) x_off = y_off = 0;
+        read_ok = ReadTexture(t, base, up, x_off, y_off);
+        // From 1 on while the level can be read and, in a block format, is whole
+        // blocks across and down. A surface the game resolves into has one.
+        const bool resolved = g_resolve_written.count(t.base_address & 0x1FFFFFFFu) != 0;
+        const uint32_t count = read_ok && !resolved ? MipLevelCount(t) : 1u;
+        for (uint32_t level = 1; level < count; ++level) {
+            if (!DescribeLevel(t, level, l, x_off, y_off)) break;
+            if (up.block == 4 && (l.width % 4 != 0 || l.height % 4 != 0)) break;
+            TextureUpload lu;
+            if (!ReadTexture(l, base, lu, x_off, y_off)) break;
+            mip_end = std::max(mip_end, l.base_address + lu.source_bytes);
+            smaller.push_back(std::move(lu));
+        }
     }
+    const uint32_t levels = 1u + uint32_t(smaller.size());
     if (!read_ok) {
         static std::set<uint32_t> reported;
         if (reported.insert(t.format).second) {
@@ -3564,32 +3724,44 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
     std::unique_ptr<plume::RenderTexture> fresh;
     if (reuse_slot != UINT32_MAX) {
         const TexCache& c = g_texture_index[key];
-        if (c.width == t.width && c.height == t.height && c.format == up.format) {
+        if (c.width == t.width && c.height == t.height && c.format == up.format && c.levels == levels) {
             target = g_textures[reuse_slot].get();
         }
     }
     if (target == nullptr) {
         fresh = g_device->createTexture(
-            plume::RenderTextureDesc::Texture2D(t.width, t.height, 1, up.format));
+            plume::RenderTextureDesc::Texture2D(t.width, t.height, levels, up.format));
         if (fresh == nullptr) return UINT32_MAX;
         target = fresh.get();
     }
     plume::RenderTexture* texture = target;
 
     // D3D12 wants each row of a buffer->texture copy 256-byte aligned, so the
-    // staging copy is repacked to that pitch rather than the texture's own.
-    const uint32_t padded = (up.row_bytes + 255u) & ~255u;
+    // staging copy is repacked to that pitch rather than the texture's own; and
+    // each level's place in the buffer 512-byte aligned. All levels go in one
+    // buffer and one submit: every submit here waits for its fence.
+    const auto level_up = [&](uint32_t level) -> const TextureUpload& { return level == 0 ? up : smaller[level - 1]; };
+    const auto padded_row = [&](uint32_t level) { return (level_up(level).row_bytes + 255u) & ~255u; };
+    std::vector<uint64_t> level_at(levels);
+    uint64_t staging_bytes = 0, level_bytes = 0;
+    for (uint32_t level = 0; level < levels; ++level) {
+        level_at[level] = staging_bytes;
+        staging_bytes += (uint64_t(padded_row(level)) * level_up(level).rows + 511u) & ~uint64_t(511);
+        level_bytes += level_up(level).data.size();
+    }
     std::unique_ptr<plume::RenderBuffer> staging;
     {
         ScopedMs staging_timer(g_ms_tex_staging);
-        staging = g_device->createBuffer(
-            plume::RenderBufferDesc::UploadBuffer(uint64_t(padded) * up.rows));
+        staging = g_device->createBuffer(plume::RenderBufferDesc::UploadBuffer(staging_bytes));
         if (staging == nullptr) return UINT32_MAX;
         auto* dst = static_cast<uint8_t*>(staging->map());
         if (dst == nullptr) return UINT32_MAX;
-        for (uint32_t y = 0; y < up.rows; ++y) {
-            std::memcpy(dst + size_t(y) * padded, up.data.data() + size_t(y) * up.row_bytes,
-                        up.row_bytes);
+        for (uint32_t level = 0; level < levels; ++level) {
+            const TextureUpload& lu = level_up(level);
+            for (uint32_t y = 0; y < lu.rows; ++y) {
+                std::memcpy(dst + level_at[level] + size_t(y) * padded_row(level),
+                            lu.data.data() + size_t(y) * lu.row_bytes, lu.row_bytes);
+            }
         }
         staging->unmap();
     }
@@ -3599,15 +3771,17 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
     // pitch has to be expressed back in texels, which for a block format means
     // padded/blockBytes blocks, each `block` texels wide.
     const uint32_t block_bytes = (up.block == 1) ? 4u : (up.row_bytes / ((t.width + 3u) / 4u));
-    const uint32_t footprint_texels = (padded / block_bytes) * up.block;
 
     g_upload_cmd->begin();
     const plume::RenderTextureBarrier to_dst(texture, plume::RenderTextureLayout::COPY_DEST);
     g_upload_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, &to_dst, 1);
-    g_upload_cmd->copyTextureRegion(
-        plume::RenderTextureCopyLocation::Subresource(texture),
-        plume::RenderTextureCopyLocation::PlacedFootprint(
-            staging.get(), up.format, t.width, t.height, 1, footprint_texels));
+    for (uint32_t level = 0; level < levels; ++level) {
+        g_upload_cmd->copyTextureRegion(
+            plume::RenderTextureCopyLocation::Subresource(texture, level),
+            plume::RenderTextureCopyLocation::PlacedFootprint(
+                staging.get(), up.format, std::max(t.width >> level, 1u), std::max(t.height >> level, 1u), 1,
+                (padded_row(level) / block_bytes) * up.block, level_at[level]));
+    }
     const plume::RenderTextureBarrier to_read(texture, plume::RenderTextureLayout::SHADER_READ);
     g_upload_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, &to_read, 1);
     g_upload_cmd->end();
@@ -3618,7 +3792,7 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
         g_queue->waitForCommandFence(g_upload_fence.get());
     }
     ++g_tex_uploads;
-    g_tex_bytes += up.data.size();
+    g_tex_bytes += level_bytes;
     // Every 25 uploads, so boot is visible as it happens rather than only from a
     // 300-frame report that does not print until after it. 25 and not 200
     // because the first attempt at this printed NOTHING across a whole boot --
@@ -3654,11 +3828,18 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
     c.format = up.format;
     c.source_bytes = up.source_bytes;
     c.source_alias = up.source_alias;
-    c.probe = ProbeSource(t, up.source_alias, up.source_bytes, base);
+    c.levels = levels;
+    c.mip_phys = t.mip_address & 0x1FFFFFFFu;
+    c.mip_bytes = levels > 1 ? mip_end - t.mip_address : 0u;
+    c.probe = ProbeSource(t, up.source_alias, up.source_bytes, c.mip_bytes, base);
     c.dirty = false;                                  // this upload IS the answer
     c.phys = t.base_address & 0x1FFFFFFFu;
     g_tex_phys_lo = std::min(g_tex_phys_lo, c.phys);
     g_tex_phys_hi = std::max(g_tex_phys_hi, c.phys + up.source_bytes);
+    if (c.mip_bytes != 0) {
+        g_tex_phys_lo = std::min(g_tex_phys_lo, c.mip_phys);
+        g_tex_phys_hi = std::max(g_tex_phys_hi, c.mip_phys + c.mip_bytes);
+    }
     if (auto rw = g_resolve_written.find(t.base_address & 0x1FFFFFFFu);
         rw != g_resolve_written.end()) {
         c.resolve_stamp = rw->second;
@@ -3680,10 +3861,10 @@ uint32_t EnsureTextureFor(const DecodedTexture& t, const uint8_t* base, bool& pl
         }
         if (logged <= kLoudLines) ++logged;
 #define DT_TEXTURE_LINE(LOG) \
-        LOG("plume: uploaded texture {}x{} guest format {} as plume format {} {} base " \
+        LOG("plume: uploaded texture {}x{} levels {} guest format {} as plume format {} {} base " \
             "{:08X} via {:08X} swizzle {} ({:03X}) endian {} sign {}{}{}{} numfmt {} " \
             "-- {} of {} bytes non-zero -> heap slot {}", \
-            t.width, t.height, t.format, static_cast<uint32_t>(up.format), \
+            t.width, t.height, levels, t.format, static_cast<uint32_t>(up.format), \
             t.tiled ? "tiled" : "linear", t.base_address, up.source_alias, \
             SwizzleName(t.swizzle), t.swizzle, t.endianness, t.sign[0], t.sign[1], \
             t.sign[2], t.sign[3], t.num_format, nonzero, up.data.size(), slot)
@@ -8990,7 +9171,10 @@ void OnGpuCacheInvalidate(uint32_t base_addr, uint32_t size) {
     if (hi <= g_tex_phys_lo || lo >= g_tex_phys_hi) return;
     for (auto& [key, c] : g_texture_index) {
         if (c.dirty || c.source_bytes == 0) continue;
-        if (hi <= c.phys || lo >= c.phys + c.source_bytes) continue;
+        if ((hi <= c.phys || lo >= c.phys + c.source_bytes) &&
+            (c.mip_bytes == 0 || hi <= c.mip_phys || lo >= c.mip_phys + c.mip_bytes)) {
+            continue;
+        }
         c.dirty = true;
         TexSelBump();   // the next bind of this entry re-uploads: nothing may skip it
         ++g_gpucache_dirtied;
