@@ -94,8 +94,9 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
     }
     {
         Setting s = Pick(Base("internal_resolution", "Internal resolution",
-                              "How sharply the game is drawn. Higher needs a faster graphics card.", "Graphics",
-                              "internal_resolution_scale"),
+                              "How sharply the game is drawn. Higher needs a faster graphics card. Window size draws it for "
+                              "the window's own pixels.",
+                              "Graphics", "internal_resolution_scale"),
                          {{"window", "Window size"}, {"1", "1x (720p)"}, {"2", "2x (1440p)"}, {"3", "3x (4K)"},
                           {"4", "4x"}, {"5", "5x"}, {"6", "6x"}},
                          host.fresh.scale == 0 ? std::string("window") : std::to_string(host.fresh.scale));
@@ -128,7 +129,9 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
     }
     {
         Setting s = Pick(Base("hud_position", "HUD position",
-                              "Where the race HUD sits on a picture wider than 16:9.", "Graphics", "hud_position"),
+                              "Where the race HUD sits on a picture wider than 16:9. At the edges lap and lap times go left, "
+                              "position, traffic radar and course map right.",
+                              "Graphics", "hud_position"),
                          {{"centre", "Centre"}, {"edges", "Edges of the screen"}}, host.fresh.hud);
         s.apply = [picked](const std::string& v) {
             picked->hud = v;
@@ -196,7 +199,8 @@ std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     }
     {
         Setting s = Toggle(Base("console_colours", "Console colours",
-                                "The darker middle tones the console sends to a TV.", "Graphics", "gamma_ramp"),
+                                "The darker middle tones the console sends to a TV. Off is brighter, as the game draws it.",
+                                "Graphics", "gamma_ramp"),
                            host.fresh.gamma_ramp ? "true" : "false");
         s.apply = [picked](const std::string& v) {
             picked->gamma_ramp = v == "true";

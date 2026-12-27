@@ -19,6 +19,7 @@ per-platform build and packaging notes.
   on Windows; no difference in speed there. `DT_PLUME_NO_MIPS=1` gives the picture as it was. **Not checked:** on a Steam
   Deck.
 - **"Console colours" (Debug page) changes the picture at once,** not at the next start. It stays off unless you turn it on.
+- The settings menu says more about "Internal resolution", "HUD position" and "Console colours".
 - For builders: `build.ps1` starts a build folder over when a configure that failed half-way left it without its options
   (`-O3 -DNDEBUG`). What was built there worked, but slowly, and with a message box at every failed assertion.
 
