@@ -53,6 +53,8 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
   cut off; Linux opens the new version's page
 - Your own music, chosen in the settings menu, and the music of your own
   Dreamcast or Saturn disc image; see [docs/MUSIC.md](docs/MUSIC.md)
+- Local network play, off by default: a race against another PC or Steam Deck on your home
+  network; nobody has played it by hand yet; see [docs/NETWORK.md](docs/NETWORK.md)
 - Anisotropic filtering, for sharper road and ground at a distance
 - The console's gamma ramp, with darker middle tones, off by default
 
