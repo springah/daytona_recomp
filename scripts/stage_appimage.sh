@@ -77,6 +77,8 @@ stamp="$(strings "$build/daytona" | grep -m1 -o 'Daytona USA v[0-9][0-9.]*' || t
 # An optimised build without assertions, as in stage_release.ps1: asked of the build folder, and an assertion's text looked for
 # in the binary, which may be older. The text is looked up in the source too: once it is worded differently there, not finding it
 # in the binary would say nothing. (The release recipe starts from an empty build folder; this is for every other way here.)
+type="$(sed -n 's/^CMAKE_BUILD_TYPE:[A-Z]*=//p' "$build/CMakeCache.txt" | tr -d '\r')"
+[ "$type" = Release ] || die "$build is a '$type' build, not Release"
 for o in CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE; do
   flags="$(sed -n "s/^$o:[A-Z]*=//p" "$build/CMakeCache.txt" | tr -d '\r')"
   level="$(printf '%s\n' $flags | grep '^-O' | tail -1 || true)"   # the last one counts

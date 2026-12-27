@@ -481,6 +481,8 @@ Step "Configuring ($preset)"
 # The same for a configure that failed half-way: it can leave the options of the
 # configuration itself empty (-O3 -DNDEBUG for Release). What is built then
 # works, but it is slow and stops with a message box at every failed assertion.
+# (Only empty ones: options somebody chose, -O0 for one, stay as they are. The
+# staging script refuses such a folder.)
 $cache = Join-Path $buildDir 'CMakeCache.txt'
 if (Test-Path $cache) {
     $cacheCxx = ''
