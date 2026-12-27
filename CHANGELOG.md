@@ -27,6 +27,13 @@ per-platform build and packaging notes.
 - **The line at the foot of the settings menu:** a message too long for it, as with a very long song name, has "..." in its
   middle and keeps its end, and at the larger text sizes the key hints no longer run into the version. **Not checked:** on
   a Steam Deck.
+- **"Antialiasing" on the Display page: smooth edges in the 3D picture.** Off (as before), 2x, 4x (as on the console) or
+  8x; it changes at once and is `[Graphics] antialiasing` in `daytona.ini`. It smooths outlines: cars, walls, poles, and
+  the course map. Trees, fences, the road's texture, the rest of the HUD and the menus stay as they are. More than the
+  graphics card can do becomes the next lower one, which only the log says. By script on Windows with an NVIDIA card, on
+  all three courses, and on a Steam Deck in Gaming Mode at 1280x800 and 90 pictures a second: 2x and 4x keep the pace but
+  for short dips (86 at the least, Off 87), 8x falls to 75 at times. **Not checked:** an AMD or Intel card in
+  a PC, replays, split screen, by hand.
 - **The road, the walls and the kerbs are calmer in the distance.** The game brings smaller copies of its textures for
   what is far away ("mip levels"), and the native renderer drew every texture at full size. It now uses them as the game
   asks for them, as rally_recomp does. "Texture filtering" (Debug page) has more to work with. Seen in pictures by script
