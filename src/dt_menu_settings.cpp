@@ -100,8 +100,6 @@ std::vector<Spec> DisplaySpecs(const SettingsHost& host) {
                          {{"window", "Window size"}, {"1", "1x (720p)"}, {"2", "2x (1440p)"}, {"3", "3x (4K)"},
                           {"4", "4x"}, {"5", "5x"}, {"6", "6x"}},
                          host.fresh.scale == 0 ? std::string("window") : std::to_string(host.fresh.scale));
-        s.keep_unlisted = true;   // 7 and 8
-        s.unlisted_label = [](const std::string& v) { return v + "x"; };
         s.apply = [picked](const std::string& v) {
             picked->scale = v == "window" ? 0 : std::atoi(v.c_str());
             // The emulated renderer's own setting for the same thing, where a build has it.

@@ -1144,10 +1144,11 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
             g_ini_at_start.scale = 0;
         } else if (auto value = ParseInt(it->second)) {
             const int32_t scale = ClampInt(*value, 1, 8);
-            dt_plume::SetInternalResolutionScale(uint32_t(scale));
+            const int32_t drawn = std::min(scale, 6);   // the most the native renderer draws
+            dt_plume::SetInternalResolutionScale(uint32_t(drawn));
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
                              std::to_string(scale), scale == 1);
-            g_ini_at_start.scale = scale;
+            g_ini_at_start.scale = drawn;
         } else if (!text.empty()) {
             NoteBadIniValue("graphics.internal_resolution_scale", text, "a whole number, or window");
         }
