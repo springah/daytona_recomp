@@ -15,6 +15,7 @@
 #include <rex/hook.h>
 #include <rex/chrono/clock.h>
 #include <rex/logging.h>
+#include <rex/process_exit.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xtypes.h>
 #include <rex/thread.h>
@@ -1371,11 +1372,11 @@ REX_HOOK_RAW(LaunchTitle) {
     // exit cleanly. (Ignoring it and continuing → heap corruption; see notes.)
     REXLOG_INFO("Daytona requested title launch/exit path='{}'; closing PC port", launch_path);
     // A steering wheel may go on pushing after a program that did not say stop. Half a second at the most. (The
-    // window's close button and "title exited" do this in the SDK.)
+    // window's close button and "title exited" do this in the SDK, and end in the same way.)
+    rex::BeginExitWatch(0);
+    rex::SetExitStep("the wheel's forces");
     dt_wheel::StopForcesForExit();
-    rex::FlushLogging();  // the log file is written on a background thread: drain it (2026-12-21)
-    std::fflush(nullptr);
-    std::_Exit(0);
+    rex::FlushAndEndProcess(0);   // not std::_Exit: on Windows that runs the drivers' exit code, which may hang
 }
 
 // ── Crypto hook ───────────────────────────────────────────────────────────────

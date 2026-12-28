@@ -30,6 +30,7 @@
 #include <rex/graphics/flags.h>
 #include <rex/logging/api.h>
 #include <rex/platform.h>
+#include <rex/process_exit.h>
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
 #include <rex/system/kernel_state.h>
@@ -3396,10 +3397,7 @@ public:
     [[noreturn]] static void UpdateByMessageBoxes() {
         recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder(),
                                   daytona::launcher::SetupArguments());
-        rex::FlushLogging();  // drain the background log file writer
-        std::fflush(stdout);
-        std::fflush(stderr);
-        std::_Exit(0);
+        rex::FlushAndEndProcess(0);   // a graphics driver may be in the process (stubs.cpp, LaunchTitle)
     }
 
     // Which repository and bundle the updater asks about (--update, and the set-up window's
