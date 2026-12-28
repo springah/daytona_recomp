@@ -6,6 +6,11 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- **The line of keys at the start has the text size of the settings menu,** as the menu's own notices have ("Achievement
+  unlocked", "Song chosen"), and follows "Menu text size".
+
 ## v1.3.2 — 2026-12-28
 
 - **Experimental, and off by default: local network play. Race another PC or Steam Deck on your home network** from the

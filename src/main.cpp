@@ -43,6 +43,7 @@
 #include <rex/ui/overlay/achievement_toast.h>
 #include <rex/ui/overlay/achievements_overlay.h>
 #include <rex/ui/overlay/settings_overlay.h>
+#include <ports_menu/ports_menu.h>
 #include <ports_menu_rexglue/ini_edit.h>
 #include <imgui.h>
 // For the overlay-scale workaround in the pre-draw hook: walking the ImGui
@@ -2197,6 +2198,25 @@ ImFont* PickSettingsFont(float display_height) {
     return g_overlay_fonts[index];
 }
 
+// The new settings menu's fonts, smallest first; empty without that menu. What the port itself writes over the game beside
+// that menu (the line of keys) asks the library for its font too, so that it always has the menu's size: no second rule here.
+std::vector<ImFont*> MenuFonts() {
+    std::vector<ImFont*> fonts;
+    if (g_menu_fonts[0] == nullptr) return fonts;
+    fonts.assign(std::begin(g_overlay_fonts), std::end(g_overlay_fonts));
+    fonts.insert(fonts.end(), std::begin(g_menu_fonts), std::end(g_menu_fonts));
+    std::erase(fonts, nullptr);
+    std::ranges::sort(fonts, {}, [](const ImFont* font) { return font->LegacySize; });
+    return fonts;
+}
+
+ImFont* PickNoticeFont(ImVec2 display) {
+    const std::vector<ImFont*> fonts = MenuFonts();
+    if (fonts.empty()) return PickSettingsFont(display.y);
+    constexpr pmenu::TextSize kSizes[] = {pmenu::TextSize::Normal, pmenu::TextSize::Large, pmenu::TextSize::Larger};
+    return pmenu::pick_font(fonts.data(), int(fonts.size()), display, kSizes[SettingsTextSteps()]);
+}
+
 // The overlay's drawer, for the input system's "the gamepads are taken"
 // question (OnPostSetup). The title asks from its own threads, so the pointer
 // is cleared before the drawer goes.
@@ -2294,7 +2314,7 @@ protected:
 
 // The line of keys shown over the first pictures of a run (ShowStartupHint):
 // the SDK's start-up toast (top centre, fades in and out, takes no input, owns
-// itself), in the settings' font.
+// itself), in the font of the settings menu's own notices.
 class DtStartupHint final : public rex::ui::ImGuiDialog {
 public:
     static void Show(rex::ui::ImGuiDrawer* drawer, std::string text) {
@@ -2317,7 +2337,7 @@ protected:
         } else if (elapsed > kSeconds - kFadeOut) {
             alpha = (kSeconds - elapsed) / kFadeOut;
         }
-        ImFont* font = PickSettingsFont(io.DisplaySize.y);
+        ImFont* font = PickNoticeFont(io.DisplaySize);
         if (font != nullptr) ImGui::PushFont(font, font->LegacySize);
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.022f),
@@ -2328,7 +2348,9 @@ protected:
             ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin("##dt_startup_hint", nullptr, kFlags)) {
+            ImGui::PushTextWrapPos(io.DisplaySize.x * 0.95f);   // (a long path of saves that cannot be read)
             ImGui::TextUnformatted(text_.c_str());
+            ImGui::PopTextWrapPos();
         }
         ImGui::End();
         ImGui::PopStyleVar();
@@ -5047,12 +5069,7 @@ protected:
             rex::Runtime* rt = runtime();
             return rt != nullptr ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
         };
-        for (ImFont* font : g_overlay_fonts) host.overlay.fonts.push_back(font);
-        for (ImFont* font : g_menu_fonts) {
-            if (font != nullptr) host.overlay.fonts.push_back(font);
-        }
-        std::erase(host.overlay.fonts, nullptr);
-        std::ranges::sort(host.overlay.fonts, {}, [](const ImFont* font) { return font->LegacySize; });   // as the menu wants them
+        host.overlay.fonts = MenuFonts();
         host.overlay.quit = [this](const char* source) { RequestQuit(source); };
         host.overlay.screen_up = [this](bool up) { NoteOverlayScreen(up); };
         host.achievements = [this]() -> rex::system::AchievementManager* {
