@@ -137,7 +137,7 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         }));
         return rows;
     });
-    menu.add_category("Local network play", [&menu, version = host.overlay.version] { return LanRows(menu, version); });
+    menu.add_category("Network play", [&menu, version = host.overlay.version] { return LanRows(menu, version); });
     const std::string& achievements = host.overlay.achievements_entry;
     menu.add_page(achievements, shared::MakeAchievementsPage(achievements, host.achievements));
     if (daytona::launcher::UpdatesByLauncher()) {

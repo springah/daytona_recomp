@@ -9,7 +9,7 @@ per-platform build and packaging notes.
 ## Unreleased
 
 - **Experimental, and off by default: local network play. Race another PC or Steam Deck on your home network** from the
-  game's own Multiplayer menu. F4, Local network play switches it on; [docs/NETWORK.md](docs/NETWORK.md) says how. Both
+  game's own Multiplayer menu. F4, Network play switches it on; [docs/NETWORK.md](docs/NETWORK.md) says how. Both
   need the same version, and such a race has no pause. By script: whole races of two between two copies on one PC and
   between a Windows PC and a Steam Deck on Wi-Fi. **Nobody has played it by hand yet: testers are wanted.** More than two
   players, weak Wi-Fi and a PC that cannot hold 60 were not tried. In some races a black marker can cover the other car
@@ -36,6 +36,9 @@ per-platform build and packaging notes.
   choices, such as "Window size", opens the list of them, where it used to take the next one. Left and right step as
   before. The right mouse button goes one step back, where it used to take the choice before, and a page inside a page has
   "< Back" in its head line.
+- **The settings menu's normal text is a little smaller:** 15 pixels high in a 720-line window (it was 18), 16 on a Steam
+  Deck (18), 23 at 1080 lines (27), 30 at 1440 (33) and 45 at 2160 (50). "Large" and "Larger" ("Menu text size", Debug
+  page) are what they were.
 - **The line at the foot of the settings menu:** a message too long for it, as with a very long song name, has "..." in its
   middle and keeps its end, and at the larger text sizes the key hints no longer run into the version. **Not checked:** on
   a Steam Deck.

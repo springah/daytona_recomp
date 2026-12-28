@@ -1,4 +1,4 @@
-// Daytona USA -- the settings menu's page "Local network play" (dt_menu_lan.h).
+// Daytona USA -- the settings menu's page "Network play" (dt_menu_lan.h).
 //
 // Off, there is only the switch. On, the name and the address in use; addresses and ports, which nobody
 // needs as long as the two find each other, are one step further.
@@ -69,7 +69,7 @@ std::unique_ptr<pmenu::Page> AddressPage(pmenu::Menu& menu) {
             menu.model().set(kPeer, address);
             menu.pop();
         });
-        use.help = "The other PC shows its address on its own page Local network play.";
+        use.help = "The other PC shows its address on its own page Network play.";
         rows.push_back(std::move(use));
         return rows;
     });

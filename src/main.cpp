@@ -824,7 +824,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true: the game's Multiplayer menu plays with another PC or Steam Deck on\n"
         << "# your home network (never over the internet). Both need the same version of\n"
         << "# this game. Windows may ask about its firewall when a race is made or\n"
-        << "# looked for: allow it. F4, Local network play sets these too.\n"
+        << "# looked for: allow it. F4, Network play sets these too.\n"
         << "lan = false\n"
         << "# The name the other players see, up to 15 letters. Empty = Player and the\n"
         << "# last number of this PC's address.\n"
@@ -2068,9 +2068,10 @@ private:
 // anything else that is not the settings dialog still use it.
 constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f};
 ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
-// Two sizes above the ladder, for the new settings menu's larger text in a 4K window; everything else picks from the
-// ladder. Only made when that menu is in use.
-constexpr float kMenuFontSizes[] = {62.0f, 76.0f};
+// More sizes for the new settings menu alone: its normal text (15 px in a 720-line window, 16 on a Steam Deck's 800, 23 at
+// 1080, 30 at 1440, 45 at 2160) and its larger text in a 4K window. Everything else picks from the ladder. Only made when
+// that menu is in use.
+constexpr float kMenuFontSizes[] = {16.0f, 23.0f, 30.0f, 45.0f, 62.0f, 76.0f};
 ImFont* g_menu_fonts[std::size(kMenuFontSizes)] = {};
 
 void AddOverlayFonts(ImFontAtlas* atlas) {
@@ -5050,6 +5051,8 @@ protected:
         for (ImFont* font : g_menu_fonts) {
             if (font != nullptr) host.overlay.fonts.push_back(font);
         }
+        std::erase(host.overlay.fonts, nullptr);
+        std::ranges::sort(host.overlay.fonts, {}, [](const ImFont* font) { return font->LegacySize; });   // as the menu wants them
         host.overlay.quit = [this](const char* source) { RequestQuit(source); };
         host.overlay.screen_up = [this](bool up) { NoteOverlayScreen(up); };
         host.achievements = [this]() -> rex::system::AchievementManager* {

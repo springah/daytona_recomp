@@ -99,11 +99,12 @@ CONTROLS
 SETTINGS
   Press Start+Select (Start+Back) together or both stick clicks together on a
   pad, or F4, for the settings; the same closes them. On the left is a list:
-  Display, Sound, Controls, Local network play, Achievements, Updates, Debug
-  and Quit; a few rows for each are on the right. D-pad or stick moves, A chooses, B goes back,
-  LB / RB change the page; the arrow keys, Enter and Esc or the mouse do as
-  well. The right mouse button goes back. A on a row with several choices
-  opens the list of them; left and right step through them.
+  Display, Sound, Controls, Network play, Achievements, Updates, Debug and
+  Quit; a few rows for each are on the right. D-pad or stick moves, A
+  chooses, B goes back, LB / RB change the page; the arrow keys, Enter and
+  Esc or the mouse do as well. The right mouse button goes back. A on a row
+  with several choices opens the list of them; left and right step through
+  them.
 
   A change acts at once, or at the next start where the row has a star. It is
   written to daytona.ini when the menu closes, and only what you changed;
@@ -230,11 +231,10 @@ YOUR OWN MUSIC
 
 LOCAL NETWORK PLAY (EXPERIMENTAL)
   A race against another PC or Steam Deck on your home network. It is off
-  until you switch it on: F4, "Local network play", "Play on the home
-  network", on both. Both need the same version of the game. Then
-  Multiplayer in the Main Menu: one makes the race (Create Match), the
-  other joins it (Quick Match). Such a race has no pause; to leave it, quit the
-  game.
+  until you switch it on: F4, "Network play", "Play on the home network", on
+  both. Both need the same version of the game. Then Multiplayer in the Main
+  Menu: one makes the race (Create Match), the other joins it (Quick Match).
+  Such a race has no pause; to leave it, quit the game.
 
   Nobody has played it by hand yet, only scripted runs of two players:
   reports are welcome. It is for your home network only, among people you

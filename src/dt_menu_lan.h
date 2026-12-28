@@ -1,4 +1,4 @@
-// Daytona USA -- the settings menu's page "Local network play" ([Network] in daytona.ini, dt_lan.h).
+// Daytona USA -- the settings menu's page "Network play" ([Network] in daytona.ini, dt_lan.h).
 #pragma once
 
 #include <ports_menu/ports_menu.h>

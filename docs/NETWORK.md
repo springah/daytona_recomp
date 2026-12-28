@@ -6,7 +6,7 @@ It is off until you switch it on.
 ## How to
 
 1. Both need **the same version** of Daytona USA and the same home network, by cable or Wi-Fi.
-2. On both: press F4, open **Local network play** and switch on "Play on the home network".
+2. On both: press F4, open **Network play** and switch on "Play on the home network".
 3. One of you: Multiplayer, Create Match, OK.
 4. The other: Multiplayer, Quick Match. The race is in the list; choose it.
 5. In the lobby press Start on both, or wait for the clock.
@@ -25,7 +25,7 @@ A Steam Deck does not ask anything.
 
 ## When they do not find each other
 
-- Look at "Now" on the page Local network play, on both. It shows the address in use, or what is
+- Look at "Now" on the page Network play, on both. It shows the address in use, or what is
   wrong.
 - A PC with both cable and Wi-Fi may use the wrong one: pick it under "Addresses and ports".
 - Some routers keep Wi-Fi devices apart. Then type the other's address under "Addresses and
