@@ -6,7 +6,7 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.3.2 — 2026-12-28
 
 - **Experimental, and off by default: local network play. Race another PC or Steam Deck on your home network** from the
   game's own Multiplayer menu. F4, Network play switches it on; [docs/NETWORK.md](docs/NETWORK.md) says how. Both
@@ -17,8 +17,9 @@ per-platform build and packaging notes.
   you trust. Do not use it on a public or shared network, and do not open ports in the router.
 - **Above 60 pictures a second the scenery moves evenly again after a late picture.** One picture that came late, which
   nearly every session has in its first second, left all the pictures between two game steps slightly out of place until
-  the rate was changed or the game ended. Measured by script at 90 and 120 on a PC and at 90 on a Steam Deck. Not judged
-  by eye, and not tried on a real 120 Hz screen.
+  the rate was changed or the game ended: the road and the scenery moved unevenly although the frame rate was right. It
+  was so since v1.2.0, the first version with rates above 60. Measured by script at 90 and 120 on a PC and at 90 on a
+  Steam Deck. Not judged by eye, and not tried on a real 120 Hz screen.
 - **Above 60: a screen's work at the end of a step is done once a step, not once a picture.** Only the multiplayer lobby
   is known to need it (its players blinked and its clock ran fast), but the change counts for every screen.
 - **Closing the game always ends it.** The program could go on without a window: for good, or for up to ten seconds on a
