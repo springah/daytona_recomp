@@ -99,8 +99,8 @@ CONTROLS
 SETTINGS
   Press Start+Select (Start+Back) together or both stick clicks together on a
   pad, or F4, for the settings; the same closes them. On the left is a list:
-  Display, Sound, Controls, Achievements, Updates, Debug and Quit; a few rows
-  for each are on the right. D-pad or stick moves, A chooses, B goes back,
+  Display, Sound, Controls, Local network play, Achievements, Updates, Debug
+  and Quit; a few rows for each are on the right. D-pad or stick moves, A chooses, B goes back,
   LB / RB change the page; the arrow keys, Enter and Esc or the mouse do as
   well. The right mouse button goes back. A on a row with several choices
   opens the list of them; left and right step through them.
@@ -165,6 +165,9 @@ SETTINGS
   lap, position, radar and map at the edges of a wide picture (centre, the
   default, keeps them in the middle); refresh_rate under [Display] is pictures
   per second (60, display, or a number) with the game's speed unchanged.
+  antialiasing under [Graphics] ("Antialiasing" in the F4 settings) smooths
+  the edges of the 3D picture: off (the default), 2, 4 (as on the console)
+  or 8. It takes effect at once; higher needs a faster graphics card.
   anisotropic_filtering under [Graphics] is how textures seen at a slant are
   filtered: app (what the game asks for, the default), off, or 2, 4, 8 or 16
   for a sharper road into the distance; read when the game starts.
@@ -224,6 +227,20 @@ YOUR OWN MUSIC
   course_songs.txt beside them says how to give them to the courses. An image without its audio tracks, or one that is
   cut short or damaged, is refused with the reason. Copy the image to the
   Deck first: a network share that stalls can hold the import up.
+
+LOCAL NETWORK PLAY (EXPERIMENTAL)
+  A race against another PC or Steam Deck on your home network. It is off
+  until you switch it on: F4, "Local network play", "Play on the home
+  network", on both. Both need the same version of the game. Then
+  Multiplayer in the Main Menu: one makes the race (Create Match), the
+  other joins it (Quick Match). Such a race has no pause; to leave it, quit the
+  game.
+
+  Nobody has played it by hand yet, only scripted runs of two players:
+  reports are welcome. It is for your home network only, among people you
+  trust: nothing is encrypted. Do not use it on a public or shared network,
+  and do not open ports in the router. More, also for when they do not find
+  each other: docs/NETWORK.md at github.com/springah/daytona_recomp
 
 SOUND
   The game asks the audio system for a small buffer (512 samples, about

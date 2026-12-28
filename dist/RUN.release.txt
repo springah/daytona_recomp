@@ -224,12 +224,26 @@ YOUR OWN MUSIC
   or damaged, is refused with the reason. Copy the image to the PC first: a
   network share that stalls can hold the import up.
 
+LOCAL NETWORK PLAY (EXPERIMENTAL)
+  A race against another PC or Steam Deck on your home network. It is off
+  until you switch it on: F4, "Local network play", "Play on the home
+  network", on both. Both need the same version of the game. Then
+  Multiplayer in the Main Menu: one makes the race (Create Match), the
+  other joins it (Quick Match). Such a race has no pause; to leave it, quit the
+  game. Windows may ask about its firewall once: choose Allow.
+
+  Nobody has played it by hand yet, only scripted runs of two players:
+  reports are welcome. It is for your home network only, among people you
+  trust: nothing is encrypted. Do not use it on a public or shared network,
+  and do not open ports in the router. More, also for when they do not find
+  each other: docs/NETWORK.md at github.com/springah/daytona_recomp
+
 SETTINGS AND LOGS
   Press F4, or Start+Back (Start+Select) together or both stick clicks
   together on a pad, for the settings; the same closes them. On the left is
-  a list: Display, Sound, Controls, Achievements, Updates, Debug and Quit; a
-  few rows for each are on the right. D-pad or stick moves, A chooses, B
-  goes back, LB / RB change the page; the arrow keys, Enter and Esc or the
+  a list: Display, Sound, Controls, Local network play, Achievements,
+  Updates, Debug and Quit; a few rows for each are on the right. D-pad or
+  stick moves, A chooses, B goes back, LB / RB change the page; the arrow keys, Enter and Esc or the
   mouse do as well. The right mouse button goes back. A on a row with
   several choices opens the list of them; left and right step through them.
 
@@ -294,6 +308,9 @@ SETTINGS AND LOGS
   means no tearing, where the screen can do that without waiting (on Windows
   it can). Leave game_resolution at 1280x720 - it is the video mode the
   game is told it has, not the window size and not how sharply it is drawn.
+  antialiasing under [Graphics] ("Antialiasing" in the F4 settings) smooths
+  the edges of the 3D picture: off (the default), 2, 4 (as on the console)
+  or 8. It takes effect at once; higher needs a faster graphics card.
   refresh_rate under [Display] is how many pictures a second are drawn:
   60 (as on the console, the default), display (as many as your monitor
   shows: 100 on a 100 Hz monitor, 120, 144 ...) or a number from 61 to 480.

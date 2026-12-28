@@ -8,11 +8,13 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-- **Local network play, off by default: race another PC or Steam Deck on your home network** from the game's own
-  Multiplayer menu. F4, Local network play switches it on; [docs/NETWORK.md](docs/NETWORK.md) says how. Both need the
-  same version. By script: whole races between two copies on one PC and between a Windows PC and a Steam Deck on Wi-Fi.
-  **Nobody has played it by hand yet**, and more than two players, weak Wi-Fi and a PC that cannot hold 60 were not
-  tried. Nothing is encrypted: it is for people you know, on your own network, never over the internet.
+- **Experimental, and off by default: local network play. Race another PC or Steam Deck on your home network** from the
+  game's own Multiplayer menu. F4, Local network play switches it on; [docs/NETWORK.md](docs/NETWORK.md) says how. Both
+  need the same version, and such a race has no pause. By script: whole races of two between two copies on one PC and
+  between a Windows PC and a Steam Deck on Wi-Fi. **Nobody has played it by hand yet: testers are wanted.** More than two
+  players, weak Wi-Fi and a PC that cannot hold 60 were not tried. In some races a black marker can cover the other car
+  for the whole race; the cause is not known yet. Nothing is encrypted: it is for your home network only, among people
+  you trust. Do not use it on a public or shared network, and do not open ports in the router.
 - **Above 60 pictures a second the scenery moves evenly again after a late picture.** One picture that came late, which
   nearly every session has in its first second, left all the pictures between two game steps slightly out of place until
   the rate was changed or the game ended. Measured by script at 90 and 120 on a PC and at 90 on a Steam Deck. Not judged
