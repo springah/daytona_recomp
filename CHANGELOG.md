@@ -31,14 +31,15 @@ per-platform build and packaging notes.
   8x; it changes at once and is `[Graphics] antialiasing` in `daytona.ini`. It smooths outlines: cars, walls, poles, and
   the course map. Trees, fences, the road's texture, the rest of the HUD and the menus stay as they are. More than the
   graphics card can do becomes the next lower one, which only the log says. By script on Windows with an NVIDIA card, on
-  all three courses, and on a Steam Deck in Gaming Mode at 1280x800 and 90 pictures a second: 2x and 4x keep the pace but
-  for short dips (86 at the least, Off 87), 8x falls to 75 at times. **Not checked:** an AMD or Intel card in
-  a PC, replays, split screen, by hand.
+  all three courses, and on a Steam Deck in Gaming Mode at 1280x800 and 90 pictures a second, with "Internal resolution"
+  at 1x: 2x and 4x keep the pace but for short dips (86 at the least, Off 87), 8x falls to 75 at times. At 2x internal
+  resolution a Deck does not hold 90 even with Off (86 on average), and 4x takes it to 77. **Not checked:** an AMD or
+  Intel card in a PC, replays, split screen, by hand.
 - **The road, the walls and the kerbs are calmer in the distance.** The game brings smaller copies of its textures for
   what is far away ("mip levels"), and the native renderer drew every texture at full size. It now uses them as the game
-  asks for them, as rally_recomp does. "Texture filtering" (Debug page) has more to work with. Seen in pictures by script
-  on Windows; no difference in speed there. `DT_PLUME_NO_MIPS=1` gives the picture as it was. **Not checked:** on a Steam
-  Deck.
+  asks for them, as rally_recomp does. "Texture filtering" (Debug page) has more to work with: at "Game" the lines of the
+  road get softer far away, at 16x they stay sharp. Seen in pictures by script on Windows, with no difference in speed,
+  and on a Steam Deck. `DT_PLUME_NO_MIPS=1` gives the picture as it was.
 - **"Console colours" (Debug page) changes the picture at once,** not at the next start. It stays off unless you turn it on.
 - The settings menu says more about "Internal resolution", "HUD position" and "Console colours".
 - `internal_resolution_scale = 7` or `8` in `daytona.ini` is shown as 6x in the settings menu, which is what is drawn.

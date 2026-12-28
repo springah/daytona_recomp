@@ -109,6 +109,8 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         std::vector<Row> rows = SettingRows({"fullscreen", "window_size", "monitor", "vsync", "frame_rate",
                                              "internal_resolution", "antialiasing", "aspect_ratio",
                                              "hud_position"});
+        // The emulated renderer does what the game asks for, whatever the setting.
+        if (!dt_plume::Enabled()) rows.erase(rows.begin() + 6);
         // The tick is not always what the screen can do: off under gamescope, on where there is no mailbox mode.
         const char* now = nullptr;
         switch (dt_plume::WhatVsyncGives()) {
