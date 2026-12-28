@@ -1,7 +1,8 @@
 # Local network play
 
 Race another PC or Steam Deck on your home network, from the game's own Multiplayer menu.
-It is off until you switch it on.
+It is **experimental** and off until you switch it on. It is made for two players so far.
+Testers are wanted.
 
 ## How to
 
@@ -31,6 +32,10 @@ A Steam Deck does not ask anything.
 - Some routers keep Wi-Fi devices apart. Then type the other's address under "Addresses and
   ports", on both.
 - A message about versions means just that: update the older one.
+
+## Known
+
+In some races a black marker can cover the other car for the whole race. The cause is not known yet.
 
 ## In daytona.ini
 

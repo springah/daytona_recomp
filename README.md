@@ -54,21 +54,20 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - Your own music, chosen in the settings menu, and the music of your own
   Dreamcast or Saturn disc image; see [docs/MUSIC.md](docs/MUSIC.md)
 - Experimental, off by default: local network play, a race against another PC or Steam
-  Deck on your home network; nobody has played it by hand yet, testers wanted; see [docs/NETWORK.md](docs/NETWORK.md)
+  Deck on your home network; testers wanted; see [docs/NETWORK.md](docs/NETWORK.md)
 - Antialiasing, for smoother edges in the 3D picture, off by default
 - Anisotropic filtering, for sharper road and ground at a distance
 - The console's gamma ramp, with darker middle tones, off by default
 
-What each item does, and what was and was not tested, is in
-[CHANGELOG.md](CHANGELOG.md).
+What each item does is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Settings
 
 Press **F4** in the game, or Start+Back (Start+Select on a Steam Deck) or both
-stick clicks on a pad. On the left are Display, Sound, Controls, Achievements,
-Updates, Debug and Quit. A change acts at once, or at the next start where the
-row has a star, and is saved when the menu closes; "Undo changes" puts back what
-you opened it with. The game runs on behind the menu and gets no input meanwhile
+stick clicks on a pad. On the left are Display, Sound, Controls, Network play,
+Achievements, Updates, Debug and Quit. A change acts at once, or at the next start
+where the row has a star, and is saved when the menu closes; "Undo changes" puts
+back what you opened it with. The game runs on behind the menu and gets no input meanwhile
 (but the lever of an H-pattern shifter keeps its place); a race goes to its own
 pause screen.
 
@@ -78,10 +77,7 @@ beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
 for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
 
-This menu is new in v1.3.0. So far it
-has only been tried by scripted runs: on Windows, on Linux in WSL on software
-Vulkan, and on a Steam Deck in Desktop Mode and in Gaming Mode. Not by hand,
-not with a real wheel. `settings_menu = old` under `[Display]` brings back
+This menu is new in v1.3.0. `settings_menu = old` under `[Display]` brings back
 the one of v1.2.16 for now.
 
 ## Build

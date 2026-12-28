@@ -230,13 +230,16 @@ LOCAL NETWORK PLAY (EXPERIMENTAL)
   both. Both need the same version of the game. Then Multiplayer in the Main
   Menu: one makes the race (Create Match), the other joins it (Quick Match).
   Such a race has no pause; to leave it, quit the game. Windows may ask about
-  its firewall once: choose Allow.
+  its firewall once: choose Allow. If Windows has your home network down as a
+  Public network, tick "Public networks" there too, or the other PC finds
+  nothing.
 
-  Nobody has played it by hand yet, only scripted runs of two players:
-  reports are welcome. It is for your home network only, among people you
-  trust: nothing is encrypted. Do not use it on a public or shared network,
-  and do not open ports in the router. More, also for when they do not find
-  each other: docs/NETWORK.md at github.com/springah/daytona_recomp
+  It is made for two players so far, and testers are wanted. In some races a
+  black marker can cover the other car; the cause is not known yet. It is for
+  your home network only, among people you trust: nothing is encrypted. Do
+  not use it on a public or shared network, and do not open ports in the
+  router. More, also for when they do not find each other: docs/NETWORK.md at
+  github.com/springah/daytona_recomp
 
 SETTINGS AND LOGS
   Press F4, or Start+Back (Start+Select) together or both stick clicks
@@ -274,9 +277,6 @@ SETTINGS AND LOGS
   after the start a line at the top of the picture names these keys;
   startup_hint = false under [Display] turns it off.
 
-  This menu is new. So far only scripted runs have tried it: on Windows, on
-  Linux in WSL on software Vulkan, and on a real Steam Deck in Desktop Mode
-  and in Gaming Mode. Not by hand, not with a real wheel.
   settings_menu = old under [Display] in daytona.ini brings back the
   settings screen of the versions up to 1.2.16 for now: there "Save to
   config" writes the file.

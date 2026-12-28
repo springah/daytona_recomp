@@ -30,9 +30,9 @@ per-platform build and packaging notes.
 - **Closing the game always ends it.** The program could go on without a window: for good, or for up to ten seconds on a
   busy PC. On Windows the last step of a close ran the graphics driver's own exit code and waited for it, and for driver
   threads that got no turn. Now it waits for neither, and a close that is not done after 6 seconds is ended with a line in
-  the log that says where it stood. This counts for every way out, "Exit Game" in the game's own menu too. A pad's rumble
-  is stopped as well now, as a wheel's forces were before. By script, with hangs made on purpose. The hang itself was seen
-  once, in rally_recomp; what caused it that day is not known.
+  the log that says where it stood. This counts for closing the window, for Quit and for "Exit Game"
+  in the game's own menu. A pad's rumble is stopped as well now, as a wheel's forces were before. By script, with hangs
+  made on purpose. The hang itself was seen once, in rally_recomp; what caused it that day is not known.
 - **On Windows nothing of Direct3D is loaded any more before the check for a too long path** (exit code 21, v1.3.1).
   Windows loaded `d3d12.dll` and `dxgi.dll` with the program, before any code of it; now they come in at their first use.
   By the list of loaded DLLs no graphics driver was there at that moment before either. On a PC without Direct3D 12 a
