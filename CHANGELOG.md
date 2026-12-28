@@ -24,6 +24,10 @@ per-platform build and packaging notes.
   By the list of loaded DLLs no graphics driver was there at that moment before either. On a PC without Direct3D 12 a
   message says so, exit code 22; Windows itself said it before. By script on Windows, with a path length and a missing DLL
   that were pretended. **Not checked:** a real path of that length, a PC without Direct3D 12.
+- **Settings menu: a list of the choices, and a way back for the mouse.** A, Enter or a click on a row with several
+  choices, such as "Window size", opens the list of them, where it used to take the next one. Left and right step as
+  before. The right mouse button goes one step back, where it used to take the choice before, and a page inside a page has
+  "< Back" in its head line.
 - **The line at the foot of the settings menu:** a message too long for it, as with a very long song name, has "..." in its
   middle and keeps its end, and at the larger text sizes the key hints no longer run into the version. **Not checked:** on
   a Steam Deck.

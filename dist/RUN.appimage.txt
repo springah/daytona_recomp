@@ -102,7 +102,8 @@ SETTINGS
   Display, Sound, Controls, Achievements, Updates, Debug and Quit; a few rows
   for each are on the right. D-pad or stick moves, A chooses, B goes back,
   LB / RB change the page; the arrow keys, Enter and Esc or the mouse do as
-  well.
+  well. The right mouse button goes back. A on a row with several choices
+  opens the list of them; left and right step through them.
 
   A change acts at once, or at the next start where the row has a star. It is
   written to daytona.ini when the menu closes, and only what you changed;
