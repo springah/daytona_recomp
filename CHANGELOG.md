@@ -24,7 +24,8 @@ per-platform build and packaging notes.
   its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
   yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
   original cut short, is refused, and the message names the way through. Unpacking again in the set-up window replaces the
-  files you changed; `--prepare` keeps the old folder beside the new one, and refuses a package that is damaged itself.
+  files you changed; `--prepare` always keeps the folder it replaces, as `game.before`, and refuses a package that is
+  damaged itself.
   Settings and saves stay. The songs and `default.xex` are not looked at.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
   1920x1080 with "Larger".

@@ -444,7 +444,7 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
                                   : "Could not write to " + Utf8(data_root) +
                                         ". Is it read-only, full, or on a drive that is not connected?");
     }
-    // What a run that was cut short left behind. Only a run holding the lock
+    // What a run that was cut short left behind (game.old: one of v1.3.2 or older). Only a run holding the lock
     // gets here, so no other one is still writing it. A run stopped while it
     // swapped the finished game.partial in for game/ is finished here.
     fs::remove_all(old);
@@ -455,7 +455,7 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
 
     Progress(0.0, "Checking your package");
     std::optional<Identity> unpacked = ReadMarker(game);
-    // A file in there has gone bad, or somebody changed it: unpacked again, and that folder is kept (below).
+    // A file in there has gone bad, or somebody changed it: unpacked again.
     const std::optional<dt_game_files::Damage> damage = dt_game_files::Look(game);
     std::string bad;
     if (damage) {
@@ -500,17 +500,17 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         fs::remove_all(partial, ignored);   // a failed unpack leaves nothing behind
         throw;
     }
-    // Two renames, so game/ is always either the old unpack or the new one in
-    // full, never half deleted with its marker still there.
-    if (damage) {   // it may hold files the player changed: never deleted
+    // Two renames, so game/ is always either what was there or the new unpack in
+    // full. What was there may hold files the player changed: never deleted.
+    if (fs::exists(game) && !fs::is_empty(game)) {
         const fs::path before = FreeName(data_root);
         fs::rename(game, before);
-        std::printf("%sThe folder it was in is kept as %s\n", bad.c_str(), Utf8(before).c_str());
+        std::printf("%sThe folder that was there is kept as %s. You can delete it (about 230 MB) once the game runs.\n",
+                    bad.c_str(), Utf8(before).c_str());
     } else if (fs::exists(game)) {
-        fs::rename(game, old);
+        fs::remove(game);
     }
     fs::rename(partial, game);
-    fs::remove_all(old);
     std::printf("Extracted %zu files to %s\n", extracted, Utf8(game).c_str());
     Progress(1.0, "Ready to play");
     return 0;
