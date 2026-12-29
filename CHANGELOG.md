@@ -10,6 +10,8 @@ per-platform build and packaging notes.
 
 - **The line of keys at the start has the text size of the settings menu,** as the menu's own notices have ("Achievement
   unlocked", "Song chosen"), and follows "Menu text size".
+- **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
+  has since v1.3.2.
 
 ## v1.3.2 — 2026-12-28
 
