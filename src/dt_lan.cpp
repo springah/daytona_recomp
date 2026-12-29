@@ -119,6 +119,25 @@ REX_HOOK_RAW(sub_8219CBF8) {
     __imp__sub_8219CBF8(ctx, base);
 }
 
+// The reliable layer (the library on UDP 1001) takes a packet of a connected machine apart here: r3 the
+// connection, r4 the packet, whose parts it lists from +52 on, 24 bytes each with the kind at +15, and
+// counts at +828. 0 drops the packet. A kind 3 begins a message sent in several parts. The library makes
+// room for the length that part names and copies the others in without a look at how much is left, so a
+// wrong one writes past the end. The game never sends one: it splits what is longer than 1220 bytes, and
+// its longest message, the list of eight players, has 891.
+REX_HOOK_RAW(sub_82470570) {
+    const uint32_t packet = ctx.r4.u32;
+    __imp__sub_82470570(ctx, base);
+    if (!lan::Enabled() || ctx.r3.u32 == 0) return;
+    const uint32_t parts = std::min(REX_LOAD_U16(packet + 828), uint16_t(32));
+    for (uint32_t i = 0; i < parts; ++i) {
+        if (REX_LOAD_U8(packet + 52 + 24 * i + 15) != 3) continue;
+        lan::Log("dropped a packet of the reliable layer: it begins a message in several parts");
+        ctx.r3.u64 = 0;
+        return;
+    }
+}
+
 REX_HOOK_RAW(sub_82207A30) {   // reads the car packets
     t_reading = base;
     __imp__sub_82207A30(ctx, base);
