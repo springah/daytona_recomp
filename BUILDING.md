@@ -65,7 +65,6 @@ one. `--daytona_setup` opens the window even with a game in place;
 `--daytona_setup_source=<path>` installs from that path with no clicks and then
 plays (`--daytona_setup_no_copy` to play it in place instead);
 `--update` opens it on its Updates page (`src/update/`, Windows).
-Tried on Windows only so far.
 
 The package this tree was prepared against: title/media `XA-2845`, media ID
 `3CA562D4`, 240058368 bytes, sha256
