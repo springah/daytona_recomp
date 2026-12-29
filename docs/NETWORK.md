@@ -33,10 +33,6 @@ A Steam Deck does not ask anything.
   ports", on both.
 - A message about versions means just that: update the older one.
 
-## Known
-
-In some races a black marker can cover the other car for the whole race. The cause is not known yet.
-
 ## In daytona.ini
 
 ```ini

@@ -110,6 +110,7 @@ struct Snapshot {
     std::vector<uint32_t> words;
     std::vector<MatrixRef> refs;
     std::vector<ObjectUse> uses;   // every object command with the matrix in force
+    std::vector<uint64_t> loads;   // what it loads (commands 4 to 6): command, address and count
     std::string end_reason;
     uint32_t commands = 0;
     uint32_t op_count[32] = {};
@@ -152,6 +153,7 @@ void Capture(Snapshot& s, const uint8_t* base) {
     s.valid = false;
     s.refs.clear();
     s.uses.clear();
+    s.loads.clear();
     uint32_t matrix_in_force = 0;
     s.commands = 0;
     s.end_reason.clear();
@@ -271,9 +273,21 @@ void Capture(Snapshot& s, const uint8_t* base) {
             s.end_reason = "argument count out of range";
             return;
         }
+        if (op >= 4 && op <= 6) {
+            s.loads.push_back(static_cast<uint64_t>(op) << 60 | static_cast<uint64_t>(arg(1)) << 28 | (arg(2) & 0xFFFFFFFu));
+        }
         idx += 1 + args;
     }
     s.end_reason = "too many commands";
+}
+
+// Does this step's list load something the last step's did not? What a list loads stays in the
+// interpreter's memory, and the game sends most of it only once, at its start: 48 blocks of 2048 words of
+// texture and polygon data, one block a step. (In a race one small block is loaded again every step.)
+bool LoadsSomethingNew(const Snapshot& prev, const Snapshot& cur) {
+    return std::any_of(cur.loads.begin(), cur.loads.end(), [&prev](uint64_t load) {
+        return std::find(prev.loads.begin(), prev.loads.end(), load) == prev.loads.end();
+    });
 }
 
 void WriteFloats(uint8_t* base, uint32_t word, uint32_t count, const float* values) {
@@ -1078,6 +1092,8 @@ REX_HOOK_RAW(sub_8219B320) {
             g_scroll_prev = g_scroll_cur;
             CaptureScroll(g_scroll_cur, base, log && (g_steps % 300) == 0);
             if (check) CheckAgainstMiddleStep(g_two_back, g_cur, g_patches);
+            // Another step is due, but this one's list has to be drawn first: the next writes over it.
+            if (owed >= hz && LoadsSomethingNew(g_prev, g_cur)) break;
         }
         // (Whole units only. A late picture adds the time it took, whatever that was, and the rest of a
         // unit then stays in `owed`: it counts for the speed, but in here it would shift every picture

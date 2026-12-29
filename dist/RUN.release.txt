@@ -232,11 +232,10 @@ LOCAL NETWORK PLAY (EXPERIMENTAL)
   Public network, tick "Public networks" there too, or the other PC finds
   nothing.
 
-  It is made for two players so far, and testers are wanted. In some races a
-  black marker can cover the other car; the cause is not known yet. It is for
-  your home network only, among people you trust: nothing is encrypted. Do
-  not use it on a public or shared network, and do not open ports in the
-  router. More, also for when they do not find each other: docs/NETWORK.md at
+  It is made for two players so far, and testers are wanted. It is for your
+  home network only, among people you trust: nothing is encrypted. Do not use
+  it on a public or shared network, and do not open ports in the router.
+  More, also for when they do not find each other: docs/NETWORK.md at
   github.com/springah/daytona_recomp
 
 SETTINGS AND LOGS
