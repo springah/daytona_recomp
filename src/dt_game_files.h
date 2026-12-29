@@ -28,6 +28,9 @@ struct Damage {
 // cut short one) is a line in the log. Never throws.
 std::optional<Damage> Look(const std::filesystem::path& root);
 
+// DT_ANY_GAME_FILES=1 in the environment: the player wants his game files as they are.
+bool AnyAllowed();
+
 // The same before a start: with damage, the message, and the program ends with kDamaged.
 void EndIfDamaged(const std::filesystem::path& root);
 

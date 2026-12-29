@@ -48,7 +48,7 @@ The game can also unpack the package itself, with no Python:
 without opening a window; `daytona --data_root=<folder>` then plays from there.
 This is RecompLauncher's setup step. Run again, it sees the game is already
 unpacked and stops, even without `--game`, unless one of the game's data files is
-damaged: then it unpacks the package again. A `game` folder it replaces is always
+damaged or its `default.xex` is not the game's: then it unpacks the package again. A `game` folder it replaces is always
 kept, as `<folder>/game.before` (`game.before.2`, ... when that is taken).
 
 A player needs none of this: started with no game to play, `daytona` opens a

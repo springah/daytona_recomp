@@ -214,6 +214,11 @@ bool KnownGame(const fs::path& root) {
 
 }  // namespace
 
+bool AnyAllowed() {
+    const char* const any = std::getenv("DT_ANY_GAME_FILES");
+    return any != nullptr && *any == '1';
+}
+
 std::optional<Damage> Look(const fs::path& root) {
     std::error_code ec;
     if (!fs::is_regular_file(root / "default.xex", ec)) return std::nullopt;
@@ -249,7 +254,7 @@ std::optional<Damage> Look(const fs::path& root) {
         REXLOG_WARN("game files: this default.xex is not the one they are known for, so they are left as they are");
         return std::nullopt;
     }
-    if (const char* any = std::getenv("DT_ANY_GAME_FILES"); any != nullptr && *any == '1') {
+    if (AnyAllowed()) {
         REXLOG_WARN("game files: let through all the same, by DT_ANY_GAME_FILES=1 ({} not as the original)", damage.count);
         return std::nullopt;
     }

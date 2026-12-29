@@ -480,6 +480,10 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     if (damage) {
         unpacked.reset();
         bad = "A file of the unpacked game " + damage->wrong + " (" + damage->file + "). ";
+    } else if (unpacked && !dt_game_files::AnyAllowed() &&
+               daytona::launcher::Sha1OfFile(game / "default.xex") != dt_game_files::kGameSha1) {
+        unpacked.reset();
+        bad = "A file of the unpacked game is damaged or was changed (default.xex). ";
     }
     std::error_code exists_ec;
     const bool have_package = !package.empty() && fs::exists(package, exists_ec);
@@ -488,7 +492,7 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         return 0;
     }
     if (package.empty()) {
-        if (damage) throw Failure(bad + "Pick your Daytona USA package (--game=<package>) to unpack it again.");
+        if (!bad.empty()) throw Failure(bad + "Pick your Daytona USA package (--game=<package>) to unpack it again.");
         throw Failure("The game is not unpacked yet. Pick your Daytona USA package "
                       "(--game=<package>).");
     }
