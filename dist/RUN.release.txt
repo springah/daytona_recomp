@@ -309,7 +309,9 @@ SETTINGS AND LOGS
   game is told it has, not the window size and not how sharply it is drawn.
   antialiasing under [Graphics] ("Antialiasing" in the F4 settings) smooths
   the edges of the 3D picture: off (the default), 2, 4 (as on the console)
-  or 8. It takes effect at once; higher needs a faster graphics card.
+  or 8. It takes effect at once; higher needs a faster graphics card. If the
+  graphics card cannot do that many, the next lower one is used and the
+  Display page says so.
   refresh_rate under [Display] is how many pictures a second are drawn:
   60 (as on the console, the default), display (as many as your monitor
   shows: 100 on a 100 Hz monitor, 120, 144 ...) or a number from 61 to 480.

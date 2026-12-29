@@ -165,7 +165,9 @@ SETTINGS
   per second (60, display, or a number) with the game's speed unchanged.
   antialiasing under [Graphics] ("Antialiasing" in the F4 settings) smooths
   the edges of the 3D picture: off (the default), 2, 4 (as on the console)
-  or 8. It takes effect at once; higher needs a faster graphics card.
+  or 8. It takes effect at once; higher needs a faster graphics card. If the
+  graphics card cannot do that many, the next lower one is used and the
+  Display page says so.
   anisotropic_filtering under [Graphics] is how textures seen at a slant are
   filtered: app (what the game asks for, the default), off, or 2, 4, 8 or 16
   for a sharper road into the distance; read when the game starts.

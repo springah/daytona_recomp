@@ -42,8 +42,8 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - High frame rates: 90, 100, 120 or 144 fps to match your display, with the game at its normal speed
 - Picture without tearing (`vsync`)
 - Settings inside the game, usable with a controller alone
-- Steering wheels with force feedback; reports are
-  wanted in [#8](https://github.com/springah/daytona_recomp/issues/8) (see also
+- Steering wheels with force feedback; reports are wanted in
+  [#8](https://github.com/springah/daytona_recomp/issues/8) (see also
   [#16](https://github.com/springah/daytona_recomp/issues/16), a Moza R5)
 - Keyboard controls, every key rebindable
 - A list of the game's achievements (F7)
