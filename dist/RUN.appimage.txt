@@ -266,7 +266,7 @@ IF IT DOES NOT START
   with code 23, and the newest log in daytona-data/logs names the file. Unpack
   your package again (ADD YOUR GAME). If daytona-data/daytona.ini has another
   folder after game_path = (under [Storage]), delete that entry first, not the
-  folder. The game folder that was there is kept as daytona-data/game.before;
+  folder. Game files that are replaced are kept as daytona-data/game.before;
   you can delete it (about 230 MB) once the game runs. Settings and saves
   stay. If you changed the named file yourself, start the game with
   DT_ANY_GAME_FILES=1 in the environment.
