@@ -27,6 +27,8 @@ per-platform build and packaging notes.
   by `--prepare`, keeps the game files that were there in a folder `game.before`; `--prepare` refuses a package that is
   damaged itself or holds another version of the game.
   Settings and saves stay. The songs and `default.xex` are not looked at.
+- **On Windows a wheel's endless force is sent to DirectInput as endless.** Until now it was sent as one of 71.6 minutes,
+  a length that a wheel's driver may cut short. No fault of this kind has been reported for this game.
 - **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any
   until now, though its text said otherwise.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
