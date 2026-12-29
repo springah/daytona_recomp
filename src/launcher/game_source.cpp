@@ -19,6 +19,7 @@
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 
+#include "dt_game_files.h"
 #include "dt_prepare.h"
 #include "launcher/sha1.h"
 #include "launcher/tar_extract.h"
@@ -471,6 +472,12 @@ class Runner {
     if (!Known(sha)) {
       Refuse(sha, item.label);
       return;
+    }
+    // The unpacking does not notice a package that is damaged inside. (--prepare has the same check and words.)
+    progress_.SetCurrent("Checking the game's files");
+    if (const auto broken = dt_game_files::Look(partial_)) {
+      throw dt_prepare::Failure("Your package is damaged: " + broken->file + " in it " + broken->wrong +
+                                ". Copy it off your console again. Nothing was changed.");
     }
     dt_prepare::WriteMarker(partial_, item.identity);
     Finish(files, item.identity.size);
