@@ -8,13 +8,13 @@ per-platform build and packaging notes.
 
 ## Unreleased
 
-- **Network play: a packet that could end the other's game is dropped,** and somebody who records a join and sends it
-  again no longer puts a false "Guest" into the lobby. It stays for your home network only, among people you trust:
-  nothing is encrypted, and somebody on the same network can still pretend to be a player or end a race.
+- **Network play: a packet that could end the other's game is dropped,** and a join that somebody records and sends again
+  puts no false "Guest" into the lobby before the host's game is started anew. It stays for your home network only, among
+  people you trust: nothing is encrypted, and somebody on the same network can still pretend to be a player or end a race.
 - **Above 60 pictures a second nothing of what the game loads at its start is lost any more.** In network races that
   was the black marker that could cover the other car for the whole race. When a picture came late in the first
   seconds, two game steps ran for one picture, and what the first of them loaded was never taken in. It was so since
-  v1.2.0, the first version with rates above 60; at 60, the default, it could not happen.
+  rates above 60 came in (v1.2.0 and its test versions); at 60, the default, it could not happen.
 - **The line of keys at the start has the text size of the settings menu,** as the menu's own notices have ("Achievement
   unlocked", "Song chosen"), and follows "Menu text size". On a Steam Deck it is a little smaller than before; "Large" or
   "Larger" under F4, Debug, "Menu text size" makes it bigger.

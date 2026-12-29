@@ -60,7 +60,8 @@ bool IsNewJoin(uint32_t from, const uint8_t* data, size_t size) {
 }
 
 // The SDK asks this for every packet before the game gets it. Port 1001 is the reliable layer, a
-// library that checks its own lengths; what it carries is checked in sub_8219CBF8 below.
+// library that does not check all of its lengths: see sub_82470570 below. What it carries is checked
+// in sub_8219CBF8.
 bool PacketIsWhole(uint16_t port, uint32_t from, const uint8_t* data, size_t size) {
     switch (port) {
         case 1000: return t_reading != nullptr && dt_lan_check::CarPacket(data, size) &&

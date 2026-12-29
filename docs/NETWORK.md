@@ -30,16 +30,18 @@ A Steam Deck does not ask anything.
   wrong.
 - A PC with both cable and Wi-Fi may use the wrong one: pick it under "Addresses and ports".
 - Some routers keep Wi-Fi devices apart. Then type the other's address under "Addresses and
-  ports", on both. That is for two: a PC with an address typed in plays with that one only.
+  ports", on both. A PC with an address typed in plays with that one only. For more than one, write them into
+  `lan_peer` in `daytona.ini`, with commas between.
 - A message about versions means just that: update the older one.
 
 ## When the connection is bad
 
 - Late or lost packets do not stop a race. Between two packets the other car drives on by itself, and goes to its right
   place with the next one. After a gap of a few seconds that is a jump, and cars that seemed apart may have touched.
-- After about five seconds without the other one the race ends for both, with the results.
+- After about five seconds without the other one the race ends for both.
 - A PC that cannot hold 60 pictures a second drives slower than the other one: the race clock is the same for both.
-  With "Frame rate" above 60 in the settings it leaves out pictures instead, and its car keeps its speed.
+  With `refresh_rate = 90` in `daytona.ini` (or "Frame rate", "Match the display", on a screen faster than 60) it leaves
+  out pictures instead, and its car keeps its speed down to about 30 pictures a second.
 
 ## In daytona.ini
 
@@ -48,7 +50,7 @@ A Steam Deck does not ask anything.
 lan = false              ; true switches it on
 lan_name =               ; up to 15 letters; empty = Player and a number
 lan_address = auto       ; or one of this PC's own addresses
-lan_peer =               ; the other's address; empty = they find each other
+lan_peer =               ; the other's address, several with commas; empty = they find each other
 lan_port_offset = 30000  ; UDP 31000 to 31002; the same on every PC
 ```
 
