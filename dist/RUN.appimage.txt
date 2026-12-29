@@ -263,6 +263,10 @@ IF IT DOES NOT START
   the end of daytona-data/deck-report.txt, or, where that cannot be written
   either, of ~/.local/share/daytona_recomp/deck-report.txt.
   Known: in Gaming Mode you only see that the game ends. The text is there.
+  If one of the game's own files is missing or damaged it ends at once too,
+  with code 23, and the newest log in daytona-data/logs names the file. Rename
+  daytona-data/game/default.xex and unpack your package again (ADD YOUR GAME).
+  Settings and saves stay.
   Started by RecompLauncher, the game leaves updates to the launcher and says
   so on the Updates page of the settings.
 

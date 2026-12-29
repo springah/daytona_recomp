@@ -200,6 +200,8 @@ set(DAYTONA_SOURCES
     src/dt_exe_path.cpp
     # A PC without Direct3D 12: a sentence and an exit code, not a crash.
     src/dt_delay_load.cpp
+    # A file of the game that is missing or damaged: said before the start, not a stuck screen or a crash.
+    src/dt_game_files.cpp
     # --prepare: unpacks the player's XBLA package (extract_game.py's reader).
     src/dt_prepare.cpp
     # The set-up window (the sibling ports' launcher): first-run install of the player's own game files, inside

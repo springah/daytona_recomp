@@ -13,6 +13,9 @@ per-platform build and packaging notes.
   "Larger" under F4, Debug, "Menu text size" makes it bigger.
 - **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
   has since v1.3.2.
+- **A game file that is missing or damaged is named before the start.** Until now the game stood still on its first screen
+  or crashed. The message says how to unpack the game again. Files you changed on purpose are let through, with a line in
+  the log.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
   1920x1080 with "Larger".
 - **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then

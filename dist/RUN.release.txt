@@ -409,6 +409,10 @@ IF THE GAME SAYS IT DID NOT START
     times. Such a path can crash the graphics driver and the whole PC, so the
     game does not start from it. Move it to a short one, such as
     Games\Daytona right on a drive.
+  - "a file of the game is missing" (or damaged, empty, cut short): the copy
+    of the game's own files is not whole. The message names the file. Unpack
+    your package again: rename default.xex in the folder it names, start
+    daytona.exe, and the set-up window opens. Settings and saves stay.
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer. Good

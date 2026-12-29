@@ -7,6 +7,7 @@
 #include "dt_commit.h"
 #include "dt_fps_blend.h"
 #include "dt_freeze.h"
+#include "dt_game_files.h"
 #include "dt_lan.h"
 #include "dt_menu.h"
 #include "dt_menu_music.h"
@@ -3584,6 +3585,7 @@ protected:
                         rex::path_to_utf8(install_dir));
         }
         if (have_game && !asked && auto_source.empty()) {
+            dt_game_files::EndIfDamaged(defaults.game_data_root);
             return defaults;
         }
 
@@ -3668,6 +3670,7 @@ protected:
                 // game loads, instead of showing the set-up window's last frame.
                 if (own_frames) dt_plume::PresentOverlayOnly();
                 StopSetupFrames();
+                dt_game_files::EndIfDamaged(paths.game_data_root);
                 resume(paths);
             });
         };
