@@ -30,8 +30,16 @@ A Steam Deck does not ask anything.
   wrong.
 - A PC with both cable and Wi-Fi may use the wrong one: pick it under "Addresses and ports".
 - Some routers keep Wi-Fi devices apart. Then type the other's address under "Addresses and
-  ports", on both.
+  ports", on both. That is for two: a PC with an address typed in plays with that one only.
 - A message about versions means just that: update the older one.
+
+## When the connection is bad
+
+- Late or lost packets do not stop a race. Between two packets the other car drives on by itself, and goes to its right
+  place with the next one. After a gap of a few seconds that is a jump, and cars that seemed apart may have touched.
+- After about five seconds without the other one the race ends for both, with the results.
+- A PC that cannot hold 60 pictures a second drives slower than the other one: the race clock is the same for both.
+  With "Frame rate" above 60 in the settings it leaves out pictures instead, and its car keeps its speed.
 
 ## In daytona.ini
 
