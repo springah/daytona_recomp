@@ -103,7 +103,7 @@ CONTROLS
   Gentle gives less); "Stick speed" is how fast the steering follows the
   stick. All three take effect at once.
 
-STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
+STEERING WHEEL (REPORTS WANTED)
   Plug the wheel in before starting the game. A wheel that is recognised as
   one becomes player 1's by itself (the keyboard and a gamepad keep their
   buttons and the menus, but in a race the game steers and reads the pedals
@@ -159,9 +159,7 @@ STEERING WHEEL (NEW; THREE OWNERS HAVE REPORTED, NOBODY HERE HAS ONE)
   "Separate", or set each pedal. Pedals on a USB cable of their own are
   found the same way.
 
-  It has been driven on a Thrustmaster T300RS and a Logitech G923 by their
-  owners, and a Moza R5 owner has reported too; never here, so tell me how
-  it goes. The most
+  Tell me how your wheel goes, whichever it is. The most
   useful report: switch on "Wheel log" on the Debug page of the F4
   settings, turn the wheel, press each pedal and
   button once, play the three forces of "Test the forces", drive into a
@@ -411,11 +409,9 @@ IF THE GAME SAYS IT DID NOT START
     Games\Daytona right on a drive.
 
 STATUS - THIS IS A BETA
-  Boot, menus, attract and races all draw through the native renderer and
-  have been checked screen by screen against the emulated one. Known, and you
-  do not need to report:
-  * Save Data and Records have had the least testing of any screens. If
-    either looks wrong, that IS worth telling me about, in detail. Your
+  Boot, menus, attract and races all draw through the native renderer. Good
+  to know:
+  * If Save Data or Records looks wrong, tell me about it, in detail. Your
     ranked times and the name you enter are kept in the game's own save and
     are there again at the next start (the Ranking tables of the attract
     mode show them).
@@ -426,13 +422,7 @@ STATUS - THIS IS A BETA
     unlocked marked. D-pad or stick scrolls; B goes back, and once more
     closes it. F7 opens and closes the same list anywhere.
     An unlock shows a notice at the bottom right and is kept in an
-    achievements folder beside your saves. Earning them in play has had
-    little testing: tell me if one does not arrive.
-  * Steam Deck: releases up to v1.2.16 were run on an OLED Deck through
-    Steam in Gaming Mode before they went out (a scripted race: pacing,
-    sound, processor time) and played by hand; tracks and modes beyond that
-    have had less testing on that hardware. The new settings menu has been
-    run there by script only.
+    achievements folder beside your saves. Tell me if one does not arrive.
   Worth reporting, with as much detail as you can: anything that freezes or
   stops updating while the window stays open; anything that looks wrong on
   screen (missing geometry, wrong colours, flicker, HUD over the wrong thing);

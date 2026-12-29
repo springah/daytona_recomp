@@ -221,7 +221,7 @@ std::vector<Spec> DebugSpecs(const SettingsHost& host) {
                        [](const std::string& v) { return std::string(v == "true" ? "on" : "off"); }});
     }
     {
-        Setting s = Pick(Base("menu_text_size", "Menu text size", "The size of this menu's text.", "Display",
+        Setting s = Pick(Base("menu_text_size", "Menu text size", "The size of the text in this menu, its notices and the key hints at the start.", "Display",
                               "settings_text_size"),
                          {{"normal", "Normal"}, {"large", "Large"}, {"larger", "Larger"}}, host.fresh.text_size);
         s.apply = [picked](const std::string& v) { picked->text_size = v; };   // read at every picture
