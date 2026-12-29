@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -49,13 +50,22 @@ dt_lan_check::Race RaceNow(const uint8_t* base) {
     return race;
 }
 
+// A join sent again by somebody who recorded it (dt_lan_check::Joins).
+bool IsNewJoin(uint32_t from, const uint8_t* data, size_t size) {
+    static std::mutex mutex;   // (a waiting receive ends on a thread of the SDK's)
+    static dt_lan_check::Joins joins;
+    const std::lock_guard<std::mutex> lock(mutex);
+    return joins.Take(data, size, from,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
 // The SDK asks this for every packet before the game gets it. Port 1001 is the reliable layer, a
 // library that checks its own lengths; what it carries is checked in sub_8219CBF8 below.
 bool PacketIsWhole(uint16_t port, uint32_t from, const uint8_t* data, size_t size) {
     switch (port) {
         case 1000: return t_reading != nullptr && dt_lan_check::CarPacket(data, size) &&
                           dt_lan_check::MayMove(RaceNow(t_reading), data[2], from);
-        case 1001: return true;
+        case 1001: return IsNewJoin(from, data, size);
         case 1002: return dt_lan_check::SearchPacket(data, size);
         default: return false;
     }

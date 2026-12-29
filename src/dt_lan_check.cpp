@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 namespace dt_lan_check {
 
@@ -127,6 +128,24 @@ bool MayMove(const Race& race, uint32_t player, uint32_t from) {
 bool InTime(const uint8_t* state, uint32_t clock) {
     const uint32_t stamp = state[8] | uint32_t(state[9]) << 8 | uint32_t(state[10]) << 16 | uint32_t(state[11]) << 24;
     return uint64_t(stamp) < uint64_t(clock) + 2000000;   // (the sign of a difference lets 36 minutes ahead pass)
+}
+
+bool Joins::Take(const uint8_t* data, size_t size, uint32_t from, double now) {
+    // The library's packets: a length of 2 bytes, then the kind. 1 asks to join, with its number at +11
+    // of at least 24 bytes (sub_8246D498); 3, from the same machine, ends the joining (sub_82473158).
+    if (size < 3) return true;
+    if (data[2] == 3) {
+        for (Join& join : joins_) join.done = join.done || (join.known && join.from == from);
+        return true;
+    }
+    if (data[2] != 1 || size < 24) return true;
+    const uint32_t id = uint32_t(data[11]) << 24 | uint32_t(data[12]) << 16 | uint32_t(data[13]) << 8 | data[14];
+    for (const Join& join : joins_) {
+        if (join.known && join.id == id) return join.from == from && !join.done && now - join.first < kJoinLasts;
+    }
+    joins_[next_] = {id, from, now, true, false};
+    next_ = (next_ + 1) % std::size(joins_);
+    return true;
 }
 
 bool SearchPacket(const uint8_t* data, size_t size) {

@@ -186,6 +186,28 @@ int main() {
         b[0] = 9;
         Is(!Ask(SearchPacket, b), "another game's question");
     }
+    {
+        dt_lan_check::Joins joins;
+        const auto packet = [](uint8_t kind, uint8_t id) {
+            Bytes b(kind == 1 ? 160 : 11);
+            b[1] = uint8_t(b.size() - 2), b[2] = kind;
+            if (kind == 1) b[14] = id;
+            return b;
+        };
+        const auto take = [&](const Bytes& b, uint32_t from, double now) {
+            auto exact = std::make_unique<uint8_t[]>(b.size());
+            std::memcpy(exact.get(), b.data(), b.size());
+            return joins.Take(exact.get(), b.size(), from, now);
+        };
+        Is(take(packet(1, 1), 3, 0.0) && take(packet(1, 1), 3, 2.0), "a join, and the same again while it waits");
+        Is(!take(packet(1, 1), 4, 2.5), "the same join from another machine");
+        Is(take(packet(3, 0), 3, 3.0) && !take(packet(1, 1), 3, 4.0), "a join again when it was done");
+        Is(take(packet(1, 2), 3, 5.0), "the same machine with a new join");
+        Is(!take(packet(1, 2), 3, 36.0), "a join again after a long time");
+        for (uint8_t id = 10; id < 100; ++id) Is(take(packet(1, id), 5, 40.0), "many joins");
+        for (size_t size = 1; size < 24; ++size) Is(take(Bytes(size, 1), 3, 50.0), "too short for a join");
+        Is(take(Bytes(6, 0xC0), 3, 50.0), "another packet of the library");
+    }
     // Five million wrong ones: whole packets with bytes changed, and cut anywhere.
     std::mt19937 random(1);
     const std::vector<std::pair<Check, Bytes>> whole{{CarPacket, Car(2, State(true, 14))}, {Message, Players(3, "Host", 5)},

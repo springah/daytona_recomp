@@ -53,4 +53,24 @@ bool MayMove(const Race& race, uint32_t player, uint32_t from);
 // one from far ahead would hold that car still for the rest of the race.
 bool InTime(const uint8_t* state, uint32_t clock);
 
+// The joins that came to UDP 1001, so that a recorded one sent again is not taken for a new player.
+// The library asks to join with a number it makes anew for each try, and repeats the packet until it is
+// answered, ten times in a second. So the same number may come again only from the same machine, only
+// until that join is done, and for no longer than kJoinLasts seconds.
+class Joins {
+public:
+    static constexpr double kJoinLasts = 5.0;
+    // Every packet of UDP 1001, in order; `now` in seconds. False: a join that was here before.
+    bool Take(const uint8_t* data, size_t size, uint32_t from, double now);
+
+private:
+    struct Join {
+        uint32_t id = 0, from = 0;
+        double first = 0.0;
+        bool known = false, done = false;
+    };
+    Join joins_[64];   // the oldest makes room
+    size_t next_ = 0;
+};
+
 }  // namespace dt_lan_check
