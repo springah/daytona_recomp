@@ -14,6 +14,8 @@ per-platform build and packaging notes.
   has since v1.3.2.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
   1920x1080 with "Larger".
+- **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then
+  names what is in use; until now only the log did.
 
 ## v1.3.2 — 2026-12-28
 

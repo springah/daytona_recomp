@@ -110,7 +110,14 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
                                              "internal_resolution", "antialiasing", "aspect_ratio",
                                              "hud_position"});
         // The emulated renderer does what the game asks for, whatever the setting.
-        if (!dt_plume::Enabled()) rows.erase(rows.begin() + 6);
+        if (!dt_plume::Enabled()) {
+            rows.erase(rows.begin() + 6);
+        } else if (const uint32_t samples = dt_plume::AntialiasingSteppedDownTo(); samples != 0) {
+            // The graphics card could not do what the row above it asks for.
+            rows.insert(rows.begin() + 7, Row::text("Antialiasing now", [samples] {
+                return samples == 1 ? std::string("Off: not possible here") : std::to_string(samples) + "x: no more is possible here";
+            }));
+        }
         // The tick is not always what the screen can do: off under gamescope, on where there is no mailbox mode.
         const char* now = nullptr;
         switch (dt_plume::WhatVsyncGives()) {

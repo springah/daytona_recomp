@@ -1124,6 +1124,14 @@ void SetAntialiasing(uint32_t samples) {
     g_aa_request.store(samples);
 }
 
+// What was asked for last and what came of it: asked * 16 + in use (NoteSamplesInUse).
+static std::atomic<uint32_t> g_aa_outcome{0};
+
+uint32_t AntialiasingSteppedDownTo() {
+    const uint32_t outcome = g_aa_outcome.load(), asked = outcome / 16, in_use = outcome % 16;
+    return asked == g_aa_request.load() && in_use < asked ? in_use : 0;
+}
+
 // [Graphics] anisotropic_filtering for the native renderer: -1 what the game
 // asks for, 0 none, else 2 to 16 (see EnsureSampler). Read when the first
 // sampler is made, so a change takes effect at the next start.
@@ -5567,6 +5575,11 @@ void DropMultisampledTargets() {
     g_ms_w = g_ms_h = 0;
 }
 
+// For the settings menu, whenever g_ms_asked or g_ms_samples has its final value.
+void NoteSamplesInUse() {
+    g_aa_outcome.store(g_ms_asked * 16 + g_ms_samples);
+}
+
 uint32_t AskedSamples() {
     const auto parse = [](const char* text) { return uint32_t(std::clamp(std::atoi(text), 1, 8)); };   // "off" is 1
     uint32_t asked = g_aa_request.load();
@@ -5602,6 +5615,7 @@ void EnsureMultisampledTargets() {
     g_ms_w = g_frame_w;
     g_ms_h = g_frame_h;
     if (asked == 1) {
+        NoteSamplesInUse();
         REXLOG_WARN("plume: antialiasing off");
         return;
     }
@@ -5633,6 +5647,7 @@ void EnsureMultisampledTargets() {
                 // Every pipeline the 3D pass is known to use, now: no draw waits for one.
                 BuildPipelinesLocked("antialiasing");
                 if (g_ms_samples == samples) {
+                    NoteSamplesInUse();
                     REXLOG_WARN("plume: antialiasing {}x -- the 3D picture is drawn at {}x{} with {} samples a "
                                 "pixel (about {} MB)", samples, g_frame_w, g_frame_h, samples,
                                 (uint64_t(g_frame_w) * g_frame_h * 8u * samples) >> 20);
@@ -5645,6 +5660,7 @@ void EnsureMultisampledTargets() {
         REXLOG_WARN("plume: antialiasing {}x at {}x{} is not possible ({}); {}", samples, g_frame_w, g_frame_h, why,
                     samples > 2 ? "trying the next lower one" : "the picture is drawn without it");
     }
+    NoteSamplesInUse();
 }
 
 // The frame target follows the window or the setting while the game runs.
@@ -8360,6 +8376,7 @@ void BuildMultisampledPipeline(Combo& c) {
         REXLOG_WARN("plume: the {}x pipeline of combo {} FAILED -- antialiasing is switched off", g_ms_samples,
                     uint32_t(&c - g_combos));
         g_ms_samples = 1;
+        NoteSamplesInUse();
     }
 }
 
