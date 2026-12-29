@@ -12,6 +12,8 @@ per-platform build and packaging notes.
   unlocked", "Song chosen"), and follows "Menu text size".
 - **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
   has since v1.3.2.
+- **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
+  1920x1080 with "Larger".
 
 ## v1.3.2 — 2026-12-28
 
