@@ -1,5 +1,7 @@
 #include "dt_prepare.h"
 
+#include "dt_game_files.h"
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -445,7 +447,10 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     fs::remove_all(partial);
 
     Progress(0.0, "Checking your package");
-    const std::optional<Identity> unpacked = ReadMarker(game);
+    std::optional<Identity> unpacked = ReadMarker(game);
+    // Unpacked in full once, but a file has gone bad since: unpacked again.
+    const std::optional<dt_game_files::Damage> damage = unpacked ? dt_game_files::Look(game) : std::nullopt;
+    if (damage) unpacked.reset();
     std::error_code exists_ec;
     const bool have_package = !package.empty() && fs::exists(package, exists_ec);
     if (unpacked && !have_package) {
@@ -453,6 +458,10 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         return 0;
     }
     if (package.empty()) {
+        if (damage) {
+            throw Failure("A file of the unpacked game " + damage->wrong + " (" + damage->file + "). Pick your Daytona "
+                          "USA package (--game=<package>) to unpack it again.");
+        }
         throw Failure("The game is not unpacked yet. Pick your Daytona USA package "
                       "(--game=<package>).");
     }

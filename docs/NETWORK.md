@@ -40,8 +40,8 @@ A Steam Deck does not ask anything.
   place with the next one. After a gap of a few seconds that is a jump, and cars that seemed apart may have touched.
 - After about five seconds without the other one the race ends for both.
 - A PC that cannot hold 60 pictures a second drives slower than the other one: the race clock is the same for both.
-  With `refresh_rate = 90` in `daytona.ini` (or "Frame rate", "Match the display", on a screen faster than 60) it leaves
-  out pictures instead, and its car keeps its speed down to about 30 pictures a second.
+  With `refresh_rate = 90` under `[Display]` in `daytona.ini` (or "Frame rate", "Match the display", on a screen faster
+  than 60) it leaves out pictures instead, and its car keeps its speed down to about 30 pictures a second.
 
 ## In daytona.ini
 

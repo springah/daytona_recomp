@@ -7,6 +7,8 @@
 //   the right size, another content           damaged
 //   shorter, but it begins as the original    cut short: damaged
 //   any other size                            not known: one line in the log, and the game starts
+// It can be wrong about a changed file that came out at the original's size, or shorter with the same beginning.
+// So the message names the way through, DT_ANY_GAME_FILES=1.
 // Nothing is refused beside another default.xex, nor for a file that the game may never ask for (kMaybe).
 // The songs are not looked at: players replace those.
 #include "dt_game_files.h"
@@ -16,9 +18,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -213,38 +217,58 @@ bool KnownGame(const fs::path& root) {
 
 }  // namespace
 
-void EndIfDamaged(const fs::path& root) {
+std::optional<Damage> Look(const fs::path& root) {
     std::error_code ec;
-    if (!fs::is_regular_file(root / "default.xex", ec)) return;   // the start says that by itself
+    if (!fs::is_regular_file(root / "default.xex", ec)) return std::nullopt;
     const auto begun = std::chrono::steady_clock::now();
-    std::map<std::string, fs::path> files;
-    if (!List(root, files)) return;
-    std::vector<char> data;
-    std::string first;
-    int more = -1;
-    for (const Known& known : kFiles) {
-        const char* const wrong = WhatIsWrong(known, files, data);
-        if (wrong == nullptr) continue;
-        if (std::any_of(std::begin(kMaybe), std::end(kMaybe), [&](const char* name) { return std::strcmp(name, known.name) == 0; })) {
-            REXLOG_WARN("game files: {} {}; the game may not need it", known.name, wrong);
-            continue;
+    Damage damage;
+    // (A name that is not valid UTF-16, which Windows allows, makes path_to_utf8 throw.)
+    try {
+        std::map<std::string, fs::path> files;
+        if (!List(root, files)) return std::nullopt;
+        std::vector<char> data;
+        for (const Known& known : kFiles) {
+            const char* const wrong = WhatIsWrong(known, files, data);
+            if (wrong == nullptr) continue;
+            if (std::any_of(std::begin(kMaybe), std::end(kMaybe),
+                            [&](const char* name) { return std::strcmp(name, known.name) == 0; })) {
+                REXLOG_WARN("game files: {} {}; the game may not need it", known.name, wrong);
+                continue;
+            }
+            REXLOG_ERROR("game files: {} {}", known.name, wrong);
+            if (damage.count++ == 0) {
+                damage.file = known.name;
+                damage.wrong = wrong;
+            }
         }
-        REXLOG_ERROR("game files: {} {}", known.name, wrong);
-        if (++more == 0) first = std::string(known.name) + " " + wrong;
+    } catch (const std::exception& error) {
+        REXLOG_WARN("game files: not looked at to the end ({})", error.what());
+        return std::nullopt;
     }
-    REXLOG_WARN("game files: looked at in {} ms",
-                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begun).count());
-    if (more < 0) return;
+    const auto took = std::chrono::steady_clock::now() - begun;
+    REXLOG_WARN("game files: looked at in {} ms", std::chrono::duration_cast<std::chrono::milliseconds>(took).count());
+    if (damage.count == 0) return std::nullopt;
     if (!KnownGame(root)) {
-        REXLOG_WARN("game files: this default.xex is not the one they are known for, so the game starts all the same");
-        return;
+        REXLOG_WARN("game files: this default.xex is not the one they are known for, so they are left as they are");
+        return std::nullopt;
     }
-    if (const char* any = std::getenv("DT_ANY_GAME_FILES"); any != nullptr && *any == '1') return;
-    std::string text = "Daytona USA did not start: a file of the game " + first.substr(first.find(' ') + 1) + ".\n\n" +
-                       first.substr(0, first.find(' ')) + "\nin " + rex::path_to_utf8(root) + "\n";
-    if (more > 0) text += "(and " + std::to_string(more) + " more: the log names them)\n";
+    if (const char* any = std::getenv("DT_ANY_GAME_FILES"); any != nullptr && *any == '1') {
+        REXLOG_WARN("game files: let through all the same, by DT_ANY_GAME_FILES=1 ({} not as the original)", damage.count);
+        return std::nullopt;
+    }
+    return damage;
+}
+
+void EndIfDamaged(const fs::path& root) {
+    const std::optional<Damage> damage = Look(root);
+    if (!damage) return;
+    std::string text = "Daytona USA did not start: a file of the game " + damage->wrong + ".\n\n" + damage->file + "\nin " +
+                       rex::path_to_utf8(root) + "\n";
+    if (damage->count > 1) text += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
     text += "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up window "
-            "then opens and takes your game package. Your settings and saves stay.";
+            "then opens and takes your game package. The folder media is replaced, with any file you changed in it. "
+            "Your settings and saves stay.\n\nIf you changed this file yourself, or want to start all the same: start the "
+            "game with DT_ANY_GAME_FILES=1 in the environment.";
     rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, text);
     rex::FlushAndEndProcess(kDamaged);
 }

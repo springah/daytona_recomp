@@ -209,6 +209,13 @@ that is more than it has.
 names it in a message and ends with exit code 22. `DT_TEST_NO_DLL=d3d12.dll`
 pretends it.
 
+**A damaged copy of the game** (`src/dt_game_files.cpp`): the game's data files
+under `media/x360` are compared with a table of sizes and checksums before each
+start. One that is missing, empty, cut short or damaged is named in a message, and
+the start ends with exit code 23; `--prepare` unpacks such a copy again.
+`DT_ANY_GAME_FILES=1` starts it all the same. `scripts/gen_game_file_table.py
+<unpacked game>` prints the table.
+
 The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
 reference for the native one.
 
