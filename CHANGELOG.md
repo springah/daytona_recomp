@@ -8,33 +8,46 @@ per-platform build and packaging notes.
 
 ## v1.3.3 — 2026-12-30
 
-- **Network play: a packet that could end the other's game is dropped,** and a join that somebody records and sends again
-  puts no false "Guest" into the lobby before the host's game is started anew. It stays for your home network only, among
-  people you trust: nothing is encrypted, and somebody on the same network can still pretend to be a player or end a race.
+**New**
+
+- **A data file of the game that is missing or damaged is named before the start.** Until now the game stood still on
+  its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
+  yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
+  original cut short, is refused, and the message names the way through. Settings and saves stay. The songs are not
+  looked at, nor is `default.xex` at a start.
+- **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then
+  names what is in use; until now only the log did.
+
+**Fixed**
+
 - **Above 60 pictures a second nothing of what the game loads at its start is lost any more.** In network races that
   was the black marker that could cover the other car for the whole race. When a picture came late in the first
   seconds, two game steps ran for one picture, and what the first of them loaded was never taken in. It was so since
   rates above 60 came in (v1.2.0 and its test versions); at 60, the default, it could not happen.
+- **Network play: a packet that could end the other's game is dropped,** and a join that somebody records and sends again
+  puts no false "Guest" into the lobby before the host's game is started anew. It stays for your home network only, among
+  people you trust: nothing is encrypted, and somebody on the same network can still pretend to be a player or end a race.
+- **On Windows a wheel's endless force is sent to DirectInput as endless.** Until now it was sent as one of 71.6 minutes,
+  a length that a wheel's driver may cut short.
+- **A package that is damaged inside is refused,** in the set-up window and by `--prepare`, with the name of the file, and
+  what is there stays as it is. It was unpacked and called ready to play.
+- **`--prepare` knows the game's `default.xex`:** it refuses a package with another one, and unpacks again when the one
+  that is unpacked is not the game's. `DT_ANY_GAME_FILES=1` leaves it as it is.
+- **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any
+  until now, though its text said otherwise.
+- **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
+  has since v1.3.2. A start that fails after "Play" in the set-up window ends with code 1.
+- **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
+  1920x1080 with "Larger".
+
+**Changed**
+
+- **Unpacking again, in the set-up window or by `--prepare`, keeps the game files that it replaces,** in a folder
+  `game.before` beside the new ones (about 230 MB; you can delete it once the game runs). They used to be deleted. When a
+  file cannot be moved everything goes back to its place, and the message gives the reason.
 - **The line of keys at the start has the text size of the settings menu,** as the menu's own notices have ("Achievement
   unlocked", "Song chosen"), and follows "Menu text size". On a Steam Deck it is a little smaller than before; "Large" or
   "Larger" under F4, Debug, "Menu text size" makes it bigger. The set-up window has that size too, normal at a first start.
-- **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
-  has since v1.3.2.
-- **A data file of the game that is missing or damaged is named before the start.** Until now the game stood still on
-  its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
-  yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
-  original cut short, is refused, and the message names the way through. Unpacking again, in the set-up window or
-  by `--prepare`, keeps the game files that were there in a folder `game.before`; `--prepare` refuses a package that is
-  damaged itself or holds another version of the game.
-  Settings and saves stay. The songs and `default.xex` are not looked at.
-- **On Windows a wheel's endless force is sent to DirectInput as endless.** Until now it was sent as one of 71.6 minutes,
-  a length that a wheel's driver may cut short. No fault of this kind has been reported for this game.
-- **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any
-  until now, though its text said otherwise.
-- **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
-  1920x1080 with "Larger".
-- **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then
-  names what is in use; until now only the log did.
 
 ## v1.3.2 — 2026-12-28
 
