@@ -411,9 +411,10 @@ IF THE GAME SAYS IT DID NOT START
   - "a file of the game is missing" (or damaged, empty, cut short): the copy
     of the game's own files is not whole. The message names the file. Unpack
     your package again: rename default.xex in the folder it names, start
-    daytona.exe, and the set-up window opens. The folder media in there is
-    replaced, with any file you changed in it; settings and saves stay. If
-    you changed the named file yourself, start the game with
+    daytona.exe, and the set-up window opens. The game files that were there
+    are kept in the folder game.before beside assets; you can delete it
+    (about 230 MB) once the game runs. Settings and saves stay. If you
+    changed the named file yourself, start the game with
     DT_ANY_GAME_FILES=1 in the environment.
 
 STATUS - THIS IS A BETA

@@ -540,7 +540,8 @@ class Runner {
     Finish(files.size(), total);
   }
 
-  // The finished .partial folder becomes the game folder. One that is already there keeps what is not ours.
+  // The finished .partial folder becomes the game folder. One that is already there keeps what is not ours. What is
+  // replaced may hold files the player changed: it goes into a folder game.before beside it, never deleted.
   void Finish(size_t files, uint64_t bytes) {
     CheckCancel();
     progress_.SetCurrent("Finishing");
@@ -549,12 +550,7 @@ class Runner {
     if (!fs::exists(opt_.assets_dir, ec)) {
       fs::rename(partial_, opt_.assets_dir);
     } else {
-      for (const auto& entry : fs::directory_iterator(partial_)) {
-        const fs::path target = opt_.assets_dir / entry.path().filename();
-        fs::remove_all(target);
-        fs::rename(entry.path(), target);
-      }
-      fs::remove(partial_, ec);
+      Exchange();
     }
     progress_.SetFraction(1.0f);
     result_.status = InstallResult::Status::kOk;
@@ -564,6 +560,45 @@ class Runner {
     result_.headline = "Daytona USA is installed in " + Utf8(opt_.assets_dir) + " (" + std::to_string(files) +
                        " files, " + FormatBytes(bytes) + ").";
     progress_.Say(result_.headline);
+  }
+
+  void Exchange() {
+    // default.xex is the first to go and the last to come: cut off in between, the next start finds no game and opens
+    // the set-up window again.
+    std::vector<fs::path> names;
+    for (const auto& entry : fs::directory_iterator(partial_)) {
+      names.push_back(entry.path().filename());
+    }
+    std::stable_partition(names.begin(), names.end(), [](const fs::path& name) { return name == "default.xex"; });
+    const fs::path before = dt_prepare::FreeName(opt_.assets_dir.parent_path());
+    std::vector<std::pair<fs::path, fs::path>> moved;  // from, to
+    const auto move = [&moved](const fs::path& from, const fs::path& to) {
+      fs::rename(from, to);
+      moved.emplace_back(from, to);
+    };
+    try {
+      for (const fs::path& name : names) {
+        if (fs::exists(fs::symlink_status(opt_.assets_dir / name))) {
+          fs::create_directory(before);
+          move(opt_.assets_dir / name, before / name);
+        }
+      }
+      const bool kept = !moved.empty();
+      for (auto name = names.rbegin(); name != names.rend(); ++name) {
+        move(partial_ / *name, opt_.assets_dir / *name);
+      }
+      if (kept) {
+        Note(Level::kInfo, dt_prepare::KeptText(before));
+      }
+    } catch (const fs::filesystem_error&) {
+      // All back as it was.
+      std::error_code ec;
+      for (auto it = moved.rbegin(); it != moved.rend(); ++it) {
+        fs::rename(it->second, it->first, ec);
+      }
+      fs::remove(before, ec);  // (only when it is empty)
+      throw;
+    }
   }
 
   void Cancelled() {

@@ -263,7 +263,7 @@ void EndIfDamaged(const fs::path& root) {
                        rex::path_to_utf8(root) + "\n";
     if (damage->count > 1) text += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
     text += "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up window "
-            "then opens and takes your game package. The folder media is replaced, with any file you changed in it. "
+            "then opens and takes your game package. The files that were there are kept in a folder named game.before. "
             "Your settings and saves stay.\n\nIf you changed this file yourself, or want to start all the same: start the "
             "game with DT_ANY_GAME_FILES=1 in the environment.";
     REXLOG_WARN("game files: the game does not start. Unpack it again, or start it with DT_ANY_GAME_FILES=1 in the "

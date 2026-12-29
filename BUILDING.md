@@ -55,7 +55,8 @@ A player needs none of this: started with no game to play, `daytona` opens a
 set-up window (`src/launcher/`, the same design as the sibling ports) that takes
 the package, a zip / 7z / rar file holding it, or an unpacked folder, and
 installs it into `assets/` beside the executable (`<folder>/game` with
-`--data_root`), or plays an unpacked folder where it is and remembers it as
+`--data_root`; game files it replaces there are kept in a folder `game.before`
+beside it), or plays an unpacked folder where it is and remembers it as
 `[Storage] game_path` in `daytona.ini`. Files dropped into a `gamedata/` folder
 beside the executable are listed on their own. It only accepts the game this
 port is made for: its `default.xex` is known by the SHA-1 in

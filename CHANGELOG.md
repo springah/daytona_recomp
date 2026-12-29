@@ -23,8 +23,8 @@ per-platform build and packaging notes.
 - **A data file of the game that is missing or damaged is named before the start.** Until now the game stood still on
   its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
   yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
-  original cut short, is refused, and the message names the way through. Unpacking again in the set-up window replaces the
-  files you changed; `--prepare` always keeps the folder it replaces, as `game.before`, and refuses a package that is
+  original cut short, is refused, and the message names the way through. Unpacking again, in the set-up window or
+  by `--prepare`, keeps the game files that were there in a folder `game.before`; `--prepare` refuses a package that is
   damaged itself.
   Settings and saves stay. The songs and `default.xex` are not looked at.
 - **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any

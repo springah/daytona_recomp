@@ -60,6 +60,11 @@ size_t UnpackPackage(const std::filesystem::path& package, const std::filesystem
 // `--prepare` with the same package finds it done.
 void WriteMarker(const std::filesystem::path& game, const Identity& identity);
 
+// Where game files that are replaced are kept, by --prepare and the set-up window: a name in `folder` that
+// nothing has yet (game.before, game.before.2, ...), and the words that tell the player.
+std::filesystem::path FreeName(const std::filesystem::path& folder);
+std::string KeptText(const std::filesystem::path& before);
+
 // daytona --prepare. Prints `progress <0-1> <text>` lines on stdout as it goes
 // and the reason on stderr when it fails. `package` may be empty when the game
 // is already unpacked: a rerun after an update finds it and exits at once,

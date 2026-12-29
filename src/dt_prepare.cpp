@@ -228,6 +228,17 @@ void ExtractFile(const fs::path& package, const Entry& entry, const fs::path& de
 
 }  // namespace
 
+fs::path FreeName(const fs::path& folder) {
+    fs::path name = folder / "game.before";
+    for (int i = 2; fs::exists(fs::symlink_status(name)); ++i) name = folder / ("game.before." + std::to_string(i));
+    return name;
+}
+
+std::string KeptText(const fs::path& before) {
+    return "The game files that were there are kept in " + Utf8(before) +
+           ". You can delete that folder (about 230 MB) once the game runs.";
+}
+
 bool LooksLikePackage(const std::filesystem::path& file) {
     std::array<char, 4> magic{};
     std::ifstream f(file, std::ios::binary);
@@ -423,13 +434,6 @@ void UseParentConsole() {
     throw Failure(why);
 }
 
-// A name in `folder` that nothing has yet: game.before, game.before.2, ...
-fs::path FreeName(const fs::path& folder) {
-    fs::path name = folder / "game.before";
-    for (int i = 2; fs::exists(fs::symlink_status(name)); ++i) name = folder / ("game.before." + std::to_string(i));
-    return name;
-}
-
 int Unpack(const fs::path& package, const fs::path& data_root) {
     const fs::path game = data_root / "game";
     const fs::path partial = data_root / "game.partial";
@@ -505,8 +509,7 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     if (fs::exists(game) && !fs::is_empty(game)) {
         const fs::path before = FreeName(data_root);
         fs::rename(game, before);
-        std::printf("%sThe folder that was there is kept as %s. You can delete it (about 230 MB) once the game runs.\n",
-                    bad.c_str(), Utf8(before).c_str());
+        std::printf("%s%s\n", bad.c_str(), KeptText(before).c_str());
     } else if (fs::exists(game)) {
         fs::remove(game);
     }
