@@ -65,6 +65,9 @@ void WriteMarker(const std::filesystem::path& game, const Identity& identity);
 std::filesystem::path FreeName(const std::filesystem::path& folder);
 std::string KeptText(const std::filesystem::path& before);
 
+// Moves a file or folder on its own drive. Throws Failure, with what to do about it, when it cannot.
+void Rename(const std::filesystem::path& from, const std::filesystem::path& to);
+
 // daytona --prepare. Prints `progress <0-1> <text>` lines on stdout as it goes
 // and the reason on stderr when it fails. `package` may be empty when the game
 // is already unpacked: a rerun after an update finds it and exits at once,

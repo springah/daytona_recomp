@@ -548,7 +548,7 @@ class Runner {
     progress_.SetFraction(0.98f);
     std::error_code ec;
     if (!fs::exists(opt_.assets_dir, ec)) {
-      fs::rename(partial_, opt_.assets_dir);
+      dt_prepare::Rename(partial_, opt_.assets_dir);
     } else {
       Exchange();
     }
@@ -573,7 +573,7 @@ class Runner {
     const fs::path before = dt_prepare::FreeName(opt_.assets_dir.parent_path());
     std::vector<std::pair<fs::path, fs::path>> moved;  // from, to
     const auto move = [&moved](const fs::path& from, const fs::path& to) {
-      fs::rename(from, to);
+      dt_prepare::Rename(from, to);
       moved.emplace_back(from, to);
     };
     try {
@@ -590,7 +590,7 @@ class Runner {
       if (kept) {
         Note(Level::kInfo, dt_prepare::KeptText(before));
       }
-    } catch (const fs::filesystem_error&) {
+    } catch (...) {
       // All back as it was.
       std::error_code ec;
       for (auto it = moved.rbegin(); it != moved.rend(); ++it) {

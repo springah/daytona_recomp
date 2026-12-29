@@ -1,6 +1,7 @@
 #include "dt_prepare.h"
 
 #include "dt_game_files.h"
+#include "launcher/game_source.h"
 
 #include <algorithm>
 #include <array>
@@ -237,6 +238,15 @@ fs::path FreeName(const fs::path& folder) {
 std::string KeptText(const fs::path& before) {
     return "The game files that were there are kept in " + Utf8(before) +
            ". You can delete that folder (about 230 MB) once the game runs.";
+}
+
+void Rename(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    if (ec) {
+        throw Failure("could not move " + Utf8(from) + " to " + Utf8(to) + " (" + ec.message() +
+                      "). Close every program that has a file of the game open, then try again.");
+    }
 }
 
 bool LooksLikePackage(const std::filesystem::path& file) {
@@ -494,6 +504,11 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         extracted = UnpackPackage(package, partial, &Progress);
         Progress(0.98, "Finishing");
         // The unpacking itself does not notice a package that is damaged inside. What is in game/ stays then.
+        if (daytona::launcher::Sha1OfFile(partial / "default.xex") != dt_game_files::kGameSha1) {
+            WrongPackage("Your package is damaged, or another version of the game: default.xex in it is not the one "
+                         "this program is made for. If it is the right version, copy it off your console again. "
+                         "Nothing was changed.");
+        }
         if (const auto broken = dt_game_files::Look(partial)) {
             WrongPackage("Your package is damaged: " + broken->file + " in it " + broken->wrong + ". Copy it off your "
                          "console again. Nothing was changed.");
@@ -508,12 +523,12 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     // full. What was there may hold files the player changed: never deleted.
     if (fs::exists(game) && !fs::is_empty(game)) {
         const fs::path before = FreeName(data_root);
-        fs::rename(game, before);
+        Rename(game, before);
         std::printf("%s%s\n", bad.c_str(), KeptText(before).c_str());
     } else if (fs::exists(game)) {
         fs::remove(game);
     }
-    fs::rename(partial, game);
+    Rename(partial, game);
     std::printf("Extracted %zu files to %s\n", extracted, Utf8(game).c_str());
     Progress(1.0, "Ready to play");
     return 0;

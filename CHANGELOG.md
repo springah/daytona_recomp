@@ -25,7 +25,7 @@ per-platform build and packaging notes.
   yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
   original cut short, is refused, and the message names the way through. Unpacking again, in the set-up window or
   by `--prepare`, keeps the game files that were there in a folder `game.before`; `--prepare` refuses a package that is
-  damaged itself.
+  damaged itself or holds another version of the game.
   Settings and saves stay. The songs and `default.xex` are not looked at.
 - **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any
   until now, though its text said otherwise.
