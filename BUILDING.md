@@ -47,7 +47,9 @@ The game can also unpack the package itself, with no Python:
 `<folder>/game` (the same files the script writes) and prints `progress` lines
 without opening a window; `daytona --data_root=<folder>` then plays from there.
 This is RecompLauncher's setup step. Run again, it sees the game is already
-unpacked and stops, even without `--game`.
+unpacked and stops, even without `--game`, unless one of the game's data files is
+damaged: then it unpacks the package again and keeps the old folder as
+`<folder>/game.before`.
 
 A player needs none of this: started with no game to play, `daytona` opens a
 set-up window (`src/launcher/`, the same design as the sibling ports) that takes
@@ -212,7 +214,8 @@ pretends it.
 **A damaged copy of the game** (`src/dt_game_files.cpp`): the game's data files
 under `media/x360` are compared with a table of sizes and checksums before each
 start. One that is missing, empty, cut short or damaged is named in a message, and
-the start ends with exit code 23; `--prepare` unpacks such a copy again.
+the start ends with exit code 23; `--prepare` unpacks such a copy again, and
+refuses a package that is damaged inside.
 `DT_ANY_GAME_FILES=1` starts it all the same. `scripts/gen_game_file_table.py
 <unpacked game>` prints the table.
 

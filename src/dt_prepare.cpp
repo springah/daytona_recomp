@@ -423,6 +423,13 @@ void UseParentConsole() {
     throw Failure(why);
 }
 
+// A name in `folder` that nothing has yet: game.before, game.before.2, ...
+fs::path FreeName(const fs::path& folder) {
+    fs::path name = folder / "game.before";
+    for (int i = 2; fs::exists(fs::symlink_status(name)); ++i) name = folder / ("game.before." + std::to_string(i));
+    return name;
+}
+
 int Unpack(const fs::path& package, const fs::path& data_root) {
     const fs::path game = data_root / "game";
     const fs::path partial = data_root / "game.partial";
@@ -448,9 +455,13 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
 
     Progress(0.0, "Checking your package");
     std::optional<Identity> unpacked = ReadMarker(game);
-    // Unpacked in full once, but a file has gone bad since: unpacked again.
-    const std::optional<dt_game_files::Damage> damage = unpacked ? dt_game_files::Look(game) : std::nullopt;
-    if (damage) unpacked.reset();
+    // A file in there has gone bad, or somebody changed it: unpacked again, and that folder is kept (below).
+    const std::optional<dt_game_files::Damage> damage = dt_game_files::Look(game);
+    std::string bad;
+    if (damage) {
+        unpacked.reset();
+        bad = "A file of the unpacked game " + damage->wrong + " (" + damage->file + "). ";
+    }
     std::error_code exists_ec;
     const bool have_package = !package.empty() && fs::exists(package, exists_ec);
     if (unpacked && !have_package) {
@@ -458,14 +469,11 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         return 0;
     }
     if (package.empty()) {
-        if (damage) {
-            throw Failure("A file of the unpacked game " + damage->wrong + " (" + damage->file + "). Pick your Daytona "
-                          "USA package (--game=<package>) to unpack it again.");
-        }
+        if (damage) throw Failure(bad + "Pick your Daytona USA package (--game=<package>) to unpack it again.");
         throw Failure("The game is not unpacked yet. Pick your Daytona USA package "
                       "(--game=<package>).");
     }
-    if (!have_package) WrongPackage("Your package was not found: " + Utf8(package));
+    if (!have_package) WrongPackage(bad + "Your package was not found: " + Utf8(package));
     Identity identity;
     try {
         identity = ReadIdentity(package);
@@ -481,6 +489,11 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     try {
         extracted = UnpackPackage(package, partial, &Progress);
         Progress(0.98, "Finishing");
+        // The unpacking itself does not notice a package that is damaged inside. What is in game/ stays then.
+        if (const auto broken = dt_game_files::Look(partial)) {
+            WrongPackage("Your package is damaged: " + broken->file + " in it " + broken->wrong + ". Copy it off your "
+                         "console again. Nothing was changed.");
+        }
         WriteMarker(partial, identity);
     } catch (...) {
         std::error_code ignored;
@@ -489,7 +502,13 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     }
     // Two renames, so game/ is always either the old unpack or the new one in
     // full, never half deleted with its marker still there.
-    if (fs::exists(game)) fs::rename(game, old);
+    if (damage) {   // it may hold files the player changed: never deleted
+        const fs::path before = FreeName(data_root);
+        fs::rename(game, before);
+        std::printf("%sThe folder it was in is kept as %s\n", bad.c_str(), Utf8(before).c_str());
+    } else if (fs::exists(game)) {
+        fs::rename(game, old);
+    }
     fs::rename(partial, game);
     fs::remove_all(old);
     std::printf("Extracted %zu files to %s\n", extracted, Utf8(game).c_str());

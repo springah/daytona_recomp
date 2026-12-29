@@ -264,10 +264,11 @@ IF IT DOES NOT START
   Known: in Gaming Mode you only see that the game ends. The text is there.
   If one of the game's own files is missing or damaged it ends at once too,
   with code 23, and the newest log in daytona-data/logs names the file. Unpack
-  your package again (ADD YOUR GAME). The files in daytona-data/game are
-  replaced, with any you changed; settings and saves stay. If you changed the
-  named file yourself, start the game with DT_ANY_GAME_FILES=1 in the
-  environment.
+  your package again (ADD YOUR GAME); if game_path under [Storage] in
+  daytona-data/daytona.ini names another folder, empty it first. The old files
+  are kept in daytona-data/game.before; settings and saves stay. If you
+  changed the named file yourself, start the game with DT_ANY_GAME_FILES=1 in
+  the environment.
   Started by RecompLauncher, the game leaves updates to the launcher and says
   so on the Updates page of the settings.
 

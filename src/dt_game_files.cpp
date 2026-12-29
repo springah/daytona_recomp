@@ -269,6 +269,8 @@ void EndIfDamaged(const fs::path& root) {
             "then opens and takes your game package. The folder media is replaced, with any file you changed in it. "
             "Your settings and saves stay.\n\nIf you changed this file yourself, or want to start all the same: start the "
             "game with DT_ANY_GAME_FILES=1 in the environment.";
+    REXLOG_WARN("game files: the game does not start. Unpack it again, or start it with DT_ANY_GAME_FILES=1 in the "
+                "environment, if you changed the file yourself");
     rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, text);
     rex::FlushAndEndProcess(kDamaged);
 }

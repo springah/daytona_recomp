@@ -22,8 +22,10 @@ per-platform build and packaging notes.
   has since v1.3.2.
 - **One of the game's data files that is missing or damaged is named before the start.** Until now the game stood still on
   its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
-  yourself mostly has, is let through with a line in the log; one of the original's size is refused, and the message names
-  the way through. The songs and `default.xex` are not looked at.
+  yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
+  original cut short, is refused, and the message names the way through. Unpacking again in the set-up window replaces the
+  files you changed; `--prepare` keeps the old folder beside the new one, and refuses a package that is damaged itself.
+  Settings and saves stay. The songs and `default.xex` are not looked at.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
   1920x1080 with "Larger".
 - **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then

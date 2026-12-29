@@ -62,7 +62,9 @@ void WriteMarker(const std::filesystem::path& game, const Identity& identity);
 
 // daytona --prepare. Prints `progress <0-1> <text>` lines on stdout as it goes
 // and the reason on stderr when it fails. `package` may be empty when the game
-// is already unpacked: a rerun after an update finds it and exits at once.
+// is already unpacked: a rerun after an update finds it and exits at once,
+// unless one of its data files is damaged (dt_game_files.h). Then it is unpacked
+// again, and the folder that was there is kept as <data_root>/game.before.
 // Returns the process exit code (0 when game/ is ready to play).
 int Run(const std::filesystem::path& package, const std::filesystem::path& data_root);
 
