@@ -597,13 +597,17 @@ class Runner {
       if (kept) {
         Note(Level::kInfo, dt_prepare::KeptText(before));
       }
-    } catch (...) {
+    } catch (const std::exception& why) {
       // All back as it was.
       std::error_code ec;
       for (auto it = moved.rbegin(); it != moved.rend(); ++it) {
         fs::rename(it->second, it->first, ec);
       }
       fs::remove(before, ec);  // (only when it is empty)
+      if (fs::exists(before, ec)) {
+        throw dt_prepare::Failure(std::string(why.what()) + " Part of the old game could not be moved back either: it "
+                                  "is in " + Utf8(before) + ". Nothing of it was deleted.");
+      }
       throw;
     }
   }
