@@ -65,7 +65,8 @@ void WriteMarker(const std::filesystem::path& game, const Identity& identity);
 std::filesystem::path FreeName(const std::filesystem::path& folder);
 std::string KeptText(const std::filesystem::path& before);
 
-// Moves a file or folder on its own drive. Throws Failure, with what to do about it, when it cannot.
+// Moves a file or folder on its own drive. Throws Failure when it cannot: the system's reason,
+// and what to do when an open file can be the cause.
 void Rename(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // daytona --prepare. Prints `progress <0-1> <text>` lines on stdout as it goes

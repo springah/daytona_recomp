@@ -243,10 +243,15 @@ std::string KeptText(const fs::path& before) {
 void Rename(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::rename(from, to, ec);
-    if (ec) {
-        throw Failure("could not move " + Utf8(from) + " to " + Utf8(to) + " (" + ec.message() +
-                      "). Close every program that has a file of the game open, then try again.");
+    if (!ec) return;
+    std::string text = "could not move " + Utf8(from) + " to " + Utf8(to) + " (" + ec.message() + ").";
+#if defined(_WIN32)
+    // Only Windows holds a file or folder in its place because a program has it open, and it says so with these.
+    if (ec.value() == ERROR_ACCESS_DENIED || ec.value() == ERROR_SHARING_VIOLATION || ec.value() == ERROR_LOCK_VIOLATION) {
+        text += " Close every program that has a file of the game open, then try again.";
     }
+#endif
+    throw Failure(text);
 }
 
 bool LooksLikePackage(const std::filesystem::path& file) {
