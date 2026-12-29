@@ -246,8 +246,13 @@ void Rename(const fs::path& from, const fs::path& to) {
     if (!ec) return;
     std::string text = "could not move " + Utf8(from) + " to " + Utf8(to) + " (" + ec.message() + ").";
 #if defined(_WIN32)
-    // Only Windows holds a file or folder in its place because a program has it open, and it says so with these.
-    if (ec.value() == ERROR_ACCESS_DENIED || ec.value() == ERROR_SHARING_VIOLATION || ec.value() == ERROR_LOCK_VIOLATION) {
+    // Only Windows holds a file or folder in its place because a program has it open, and it says so with these. But
+    // "access is denied" is also what it says of a folder that would go to another drive (assets can be a link to one).
+    const bool can_be_open = ec.value() == ERROR_ACCESS_DENIED || ec.value() == ERROR_SHARING_VIOLATION ||
+                             ec.value() == ERROR_LOCK_VIOLATION;
+    std::error_code ignored;
+    if (can_be_open && fs::canonical(from.parent_path(), ignored).root_name() ==
+                           fs::canonical(to.parent_path(), ignored).root_name()) {
         text += " Close every program that has a file of the game open, then try again.";
     }
 #endif
