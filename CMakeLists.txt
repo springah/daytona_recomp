@@ -119,7 +119,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.2: local network play (experimental, off by default), antialiasing, the
 # game's own mip levels, even movement above 60 after a late picture, and lists
 # of choices in the settings menu.
-project(daytona VERSION 1.3.2 LANGUAGES C CXX)
+# 1.3.3: a damaged or missing game file is named before the start, a failed
+# start ends at once, nothing the game loads is lost above 60 (the black marker
+# in network races), and the menu says what antialiasing is in use.
+project(daytona VERSION 1.3.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -7,8 +7,8 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.3.2 (SDK v0.9.3.1 + 80 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.3.2 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; on a Steam Deck start it in Desktop Mode, or add it to Steam as a non-Steam game to start it in Game Mode) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.3.3 (SDK v0.9.3.1 + 82 changes, D3D12, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.3.3 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; on a Steam Deck start it in Desktop Mode, or add it to Steam as a non-Steam game to start it in Game Mode) |
 | macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 80 changes, at `36e940c` (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 82 changes, at `5109f90` (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, the app's own
@@ -45,7 +45,7 @@ keys, a stick ramp and scripted keys for tests. The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture)
 and play on the home network (`net_lan`, off unless the app turns it on);
-v1.3.2 was built at the current pin (`36e940c`); v1.3.1 at `9db2a64`, 20 changes before it; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
+v1.3.3 was built at the current pin (`5109f90`); v1.3.2 at `36e940c`, two changes before it; v1.3.1 at `9db2a64`, 20 changes before that; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

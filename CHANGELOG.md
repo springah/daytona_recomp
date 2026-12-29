@@ -6,7 +6,7 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.3.3 — 2026-12-30
 
 - **Network play: a packet that could end the other's game is dropped,** and a join that somebody records and sends again
   puts no false "Guest" into the lobby before the host's game is started anew. It stays for your home network only, among
@@ -20,7 +20,7 @@ per-platform build and packaging notes.
   "Larger" under F4, Debug, "Menu text size" makes it bigger.
 - **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
   has since v1.3.2.
-- **One of the game's data files that is missing or damaged is named before the start.** Until now the game stood still on
+- **A data file of the game that is missing or damaged is named before the start.** Until now the game stood still on
   its first screen or crashed. The message says how to unpack the game again. A file of another size, as one you changed
   yourself mostly has, is let through with a line in the log. One of the original's size, or one that looks like the
   original cut short, is refused, and the message names the way through. Unpacking again in the set-up window replaces the
