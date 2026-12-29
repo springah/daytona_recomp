@@ -446,13 +446,21 @@ target_include_directories(daytona PRIVATE "${DAYTONA_COMMIT_DIR}")
 set_source_files_properties("${REXGLUE_SHARE_DIR}/rex_app.cpp" PROPERTIES
     COMPILE_DEFINITIONS "ShowSimpleMessageBox=ShowOrLogMessageBox")
 
-# The executable the recompiled code was made from, by its SHA-1: the set-up window installs only that one (any other
-# default.xex would run the wrong code and crash somewhere later). A hash, never the file; a tree configured without
-# assets/default.xex gets no check.
+# The executable the recompiled code was made from, by its SHA-1: the program accepts only that one from the player (any
+# other default.xex would run the wrong code and crash somewhere later). The hash is in the source, so a tree without
+# assets/default.xex (the Linux release's) has the check too. Where the file is there, it must be that one.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/dt_game_files.h" DAYTONA_XEX_SHA1 REGEX "^inline constexpr char kGameSha1")
+string(REGEX REPLACE ".*\"([0-9a-f]+)\".*" "\\1" DAYTONA_XEX_SHA1 "${DAYTONA_XEX_SHA1}")
+if(NOT DAYTONA_XEX_SHA1 MATCHES "^[0-9a-f]+$")
+    message(FATAL_ERROR "daytona: no kGameSha1 found in src/dt_game_files.h")
+endif()
+message(STATUS "daytona: the program accepts default.xex ${DAYTONA_XEX_SHA1}")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
-    file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex" DAYTONA_XEX_SHA1)
-    target_compile_definitions(daytona PRIVATE DAYTONA_XEX_SHA1="${DAYTONA_XEX_SHA1}")
-    message(STATUS "daytona: the set-up window accepts default.xex ${DAYTONA_XEX_SHA1}")
+    file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex" DAYTONA_ASSETS_SHA1)
+    if(NOT DAYTONA_ASSETS_SHA1 STREQUAL DAYTONA_XEX_SHA1)
+        message(FATAL_ERROR "daytona: assets/default.xex is another version of the game, or damaged (SHA-1 "
+            "${DAYTONA_ASSETS_SHA1}). This port is made for ${DAYTONA_XEX_SHA1} only.")
+    endif()
 endif()
 
 # plume. Linked but inert unless DT_PLUME is set in the environment -- see

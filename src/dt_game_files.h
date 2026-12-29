@@ -9,6 +9,11 @@
 
 namespace dt_game_files {
 
+// The only default.xex this program runs, by its SHA-1: the recompiled code was made from it, and the table of
+// data files belongs to it. Written here and not read from the build's assets/, so that no build comes out without
+// the check; CMakeLists.txt compares the two.
+inline constexpr char kGameSha1[] = "dc1542a916016138980df77bf6ae84aca94f2d58";
+
 // The program's exit code then. recomplauncher.json has words for it (exit_codes).
 inline constexpr int kDamaged = 23;
 

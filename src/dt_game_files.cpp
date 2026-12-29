@@ -1,7 +1,7 @@
 // Are the game's data files whole? See dt_game_files.h.
 //
-// This program runs one default.xex only (CMakeLists.txt, assets/default.xex), and the package that one
-// comes from has one set of data files: the table below. They are packed, so a file somebody changed on
+// This program runs one default.xex only (kGameSha1), and the package that one comes
+// from has one set of data files: the table below. They are packed, so a file somebody changed on
 // purpose has another size than the original. That is what tells damage from a change:
 //   missing                                   damaged
 //   the right size, another content           damaged
@@ -49,9 +49,6 @@ struct Known {
     uint64_t head;   // checksum of the first 64 bytes
     uint64_t all;
 };
-
-// The default.xex they belong to, by its SHA-1. (Not DAYTONA_XEX_SHA1: the Linux release is built from a tree without it.)
-constexpr char kGame[] = "dc1542a916016138980df77bf6ae84aca94f2d58";
 
 // Made by scripts/gen_game_file_table.py.
 constexpr Known kFiles[] = {
@@ -212,7 +209,7 @@ const char* WhatIsWrong(const Known& known, const std::map<std::string, fs::path
 }
 
 bool KnownGame(const fs::path& root) {
-    return daytona::launcher::Sha1OfFile(root / "default.xex") == kGame;
+    return daytona::launcher::Sha1OfFile(root / "default.xex") == kGameSha1;
 }
 
 }  // namespace

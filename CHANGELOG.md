@@ -27,6 +27,8 @@ per-platform build and packaging notes.
   files you changed; `--prepare` always keeps the folder it replaces, as `game.before`, and refuses a package that is
   damaged itself.
   Settings and saves stay. The songs and `default.xex` are not looked at.
+- **The Linux version's set-up window refuses another version of the game,** as the one on Windows does. It took any
+  until now, though its text said otherwise.
 - **The description of an achievement is shown whole at the larger text sizes.** Its second line was cut off, for one at
   1920x1080 with "Larger".
 - **The menu says when the graphics card cannot do the antialiasing that is chosen.** A row "Antialiasing now" under it then

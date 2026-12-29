@@ -58,10 +58,11 @@ installs it into `assets/` beside the executable (`<folder>/game` with
 `--data_root`), or plays an unpacked folder where it is and remembers it as
 `[Storage] game_path` in `daytona.ini`. Files dropped into a `gamedata/` folder
 beside the executable are listed on their own. It only accepts the game this
-build was recompiled from: CMake bakes the SHA-1 of `assets/default.xex` into
-the executable at configure time. `--daytona_setup` opens the window even with
-a game in place; `--daytona_setup_source=<path>` installs from that path with no
-clicks and then plays (`--daytona_setup_no_copy` to play it in place instead);
+port is made for: its `default.xex` is known by the SHA-1 in
+`src/dt_game_files.h`, and CMake stops when `assets/default.xex` is another
+one. `--daytona_setup` opens the window even with a game in place;
+`--daytona_setup_source=<path>` installs from that path with no clicks and then
+plays (`--daytona_setup_no_copy` to play it in place instead);
 `--update` opens it on its Updates page (`src/update/`, Windows).
 Tried on Windows only so far.
 

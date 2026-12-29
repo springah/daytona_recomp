@@ -3618,10 +3618,7 @@ protected:
         env.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
         env.native_window = window() ? window()->GetNativeWindowHandle() : nullptr;
         env.gamedata = launcher::ScanGamedata(base_dir);
-#ifdef DAYTONA_XEX_SHA1
-        // The executable this build's code was made from (CMakeLists.txt hashes assets/default.xex).
-        env.images.push_back({"Daytona USA (Xbox Live Arcade)", DAYTONA_XEX_SHA1});
-#endif
+        env.images.push_back({"Daytona USA (Xbox Live Arcade)", dt_game_files::kGameSha1});
         env.auto_source = rex::to_path(auto_source);
         env.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
         env.update = UpdaterConfig();
