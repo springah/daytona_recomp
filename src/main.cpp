@@ -2093,29 +2093,18 @@ void AddOverlayFonts(ImFontAtlas* atlas) {
     for (size_t i = 0; i < std::size(kMenuFontSizes); ++i) g_menu_fonts[i] = add(kMenuFontSizes[i]);
 }
 
-// 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33; 17 at 720
-// -> 15; 19 on a Steam Deck's 800 -> 18. The largest size that does not exceed
-// the wish, and the smallest one when even that is too big. nullptr before the
-// atlas is built, which keeps the SDK's stretched base font. (The set-up window
-// uses this rule as it is; the settings dialog adds to it, see PickSettingsFont.)
-ImFont* PickOverlayFont(float display_height) {
-    const float want = display_height / 42.0f;
-    ImFont* best = nullptr;
-    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) {
-        if (g_overlay_fonts[i] && (!best || kOverlayFontSizes[i] <= want)) {
-            best = g_overlay_fonts[i];
-        }
-    }
-    return best;
-}
-
 // ── The settings' text size ──────────────────────────────────────────────────
-// The rule above sizes the text for the WINDOW, which is right as long as the
+// The rule: 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33;
+// 17 at 720 -> 15; 19 on a Steam Deck's 800 -> 18. The largest size that does
+// not exceed the wish, and the smallest one when even that is too big. nullptr
+// before the atlas is built, which keeps the SDK's stretched base font.
+//
+// It sizes the text for the WINDOW, which is right as long as the
 // window is shown as large as it is. On a Steam Deck in Gaming Mode it is not:
 // gamescope shows a 1920x1080 window on the 1280x800 screen at two thirds of its
 // size, the 22 px text came out under 15 px on a 7 inch screen, and the settings
 // are driven from there with the pad. So the settings dialog and the "Quit game"
-// window pick their font here instead (the set-up window keeps PickOverlayFont):
+// window pick their font here (the set-up window: PickNoticeFont):
 //
 //   1. the wish is multiplied by how much the window is shrunk on its display
 //      (window size over display size, when that is above 1; Linux only, where
@@ -2200,7 +2189,8 @@ ImFont* PickSettingsFont(float display_height) {
 }
 
 // The new settings menu's fonts, smallest first; empty without that menu. What the port itself writes over the game beside
-// that menu (the line of keys) asks the library for its font too, so that it always has the menu's size: no second rule here.
+// that menu (the line of keys, the set-up window) asks the library for its font too, so that it always has the menu's size:
+// no second rule here.
 std::vector<ImFont*> MenuFonts() {
     std::vector<ImFont*> fonts;
     if (g_menu_fonts[0] == nullptr) return fonts;
@@ -3625,7 +3615,7 @@ protected:
         env.open_update = update_asked;
         if (by_launcher) env.no_updates = launcher::kUpdatesByLauncher;
         env.old_saves = dt_data_folder::OldSaves();
-        env.pick_font = &PickOverlayFont;
+        env.pick_font = &PickNoticeFont;
         env.reason = !auto_source.empty() || asked ? launcher::LauncherDialog::Reason::kAsked
                      : game_missing                ? launcher::LauncherDialog::Reason::kGameMissing
                                                    : launcher::LauncherDialog::Reason::kNoGame;

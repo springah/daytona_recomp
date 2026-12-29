@@ -26,6 +26,7 @@
 #include <vector>
 
 struct ImFont;
+struct ImVec2;
 
 #include "launcher/file_picker.h"
 #include "launcher/game_source.h"
@@ -78,7 +79,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     std::string no_updates;             // not empty: said instead of the "Check for updates" button
     std::string old_saves;              // not empty: a sentence about saves this start does not use
     bool open_update = false;           // --update: open on the Updates page and check at once
-    ImFont* (*pick_font)(float display_height) = nullptr;  // the overlay font for a window this tall; may be null
+    ImFont* (*pick_font)(ImVec2 display) = nullptr;  // the font for a window of this size; may be null
     std::function<void(const std::filesystem::path& game_root)>
         on_play;  // UI thread; the dialog closes itself right after
     std::function<void(const std::filesystem::path& game_path)> on_remember_game;  // daytona.ini game_path ("" clears)

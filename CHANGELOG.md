@@ -17,7 +17,7 @@ per-platform build and packaging notes.
   rates above 60 came in (v1.2.0 and its test versions); at 60, the default, it could not happen.
 - **The line of keys at the start has the text size of the settings menu,** as the menu's own notices have ("Achievement
   unlocked", "Song chosen"), and follows "Menu text size". On a Steam Deck it is a little smaller than before; "Large" or
-  "Larger" under F4, Debug, "Menu text size" makes it bigger.
+  "Larger" under F4, Debug, "Menu text size" makes it bigger. The set-up window has that size too, normal at a first start.
 - **A start that fails, and the game's disc read error, end the program for good too,** and quickly, as closing the window
   has since v1.3.2.
 - **A data file of the game that is missing or damaged is named before the start.** Until now the game stood still on

@@ -232,7 +232,7 @@ void LauncherDialog::OnDraw(ImGuiIO& io) {
     }
   }
 
-  ImFont* font = env_.pick_font ? env_.pick_font(io.DisplaySize.y) : nullptr;
+  ImFont* font = env_.pick_font ? env_.pick_font(io.DisplaySize) : nullptr;
   const float font_px = font ? font->LegacySize : 20.0f;
   if (font) {
     ImGui::PushFont(font, font->LegacySize);
