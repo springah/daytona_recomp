@@ -439,7 +439,21 @@ class Runner {
     }
   }
 
+  // The same look the game takes at every start, so that no folder is taken here that it will not start from. In a
+  // folder the player may have changed a file himself, so he is told the way through too.
+  void RefuseIfDamaged(const fs::path& folder) {
+    progress_.SetCurrent("Checking the game's files");
+    if (const auto broken = dt_game_files::Look(folder)) {
+      Note(Level::kInfo, "If you changed this file yourself: the program takes it only when it is started with "
+                         "DT_ANY_GAME_FILES=1 in the environment. That goes for every start of the game, not only for "
+                         "adding the folder.");
+      throw dt_prepare::Failure("This game folder is damaged: " + broken->file + " in it " + broken->wrong +
+                                ". Unpack your game package again, or add the package itself. Nothing was changed.");
+    }
+  }
+
   void PlayInPlace(const Item& item) {
+    RefuseIfDamaged(item.path);
     result_.status = InstallResult::Status::kOk;
     result_.play_root = item.path;
     result_.remember = SamePlace(item.path, opt_.assets_dir) ? InstallResult::Remember::kClear
@@ -485,6 +499,7 @@ class Runner {
 
   void InstallFolder(const Item& item) {
     if (SamePlace(item.path, opt_.assets_dir)) {
+      RefuseIfDamaged(item.path);
       result_.status = InstallResult::Status::kOk;
       result_.play_root = opt_.assets_dir;
       result_.remember = InstallResult::Remember::kClear;
@@ -544,14 +559,7 @@ class Runner {
         throw dt_prepare::Failure("could not write " + Utf8(to) + " (is the disk full?)");
       }
     }
-    // As for a package. In a folder the player may have changed a file himself, so he is told the way through too.
-    progress_.SetCurrent("Checking the game's files");
-    if (const auto broken = dt_game_files::Look(partial_)) {
-      Note(Level::kInfo, "If you changed this file yourself: start the program with DT_ANY_GAME_FILES=1 in the "
-                         "environment, and add the folder again.");
-      throw dt_prepare::Failure("This game folder is damaged: " + broken->file + " in it " + broken->wrong +
-                                ". Unpack your game package again, or add the package itself. Nothing was changed.");
-    }
+    RefuseIfDamaged(partial_);
     Finish(files.size(), total);
   }
 
