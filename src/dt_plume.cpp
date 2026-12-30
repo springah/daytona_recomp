@@ -4513,7 +4513,7 @@ void PrepareGammaRamp() {
     uint64_t hash = 1469598103934665603ull;
     for (uint8_t b : g_ramp_guest) hash = (hash ^ b) * 1099511628211ull;
     if (hash == g_ramp_uploaded_hash && g_ramp_texture != nullptr) return;
-    g_ramp_uploaded_hash = hash;
+    g_ramp_uploaded_hash = 0;   // set when it is done with: an upload that fails is tried again at the next picture
     g_ramp_ready = false;
 
     float texels[256][4];
@@ -4530,7 +4530,10 @@ void PrepareGammaRamp() {
         texels[i][3] = 1.0f;
     }
     // A ramp of zeros is a device that has not been given one yet.
-    if (!changes_something || texels[255][0] + texels[255][1] + texels[255][2] < 0.5f) return;
+    if (!changes_something || texels[255][0] + texels[255][1] + texels[255][2] < 0.5f) {
+        g_ramp_uploaded_hash = hash;
+        return;
+    }
 
     const plume::RenderFormat format = plume::RenderFormat::R32G32B32A32_FLOAT;
     if (g_ramp_texture == nullptr) {
@@ -4570,6 +4573,7 @@ void PrepareGammaRamp() {
     REXLOG_WARN("plume: display gamma ramp: 64 shows as {:.0f}, 128 as {:.0f}, 192 as {:.0f} "
                 "(DT_PLUME_NO_GAMMA=1 leaves it out)",
                 texels[64][0] * 255.0f, texels[128][0] * 255.0f, texels[192][0] * 255.0f);
+    g_ramp_uploaded_hash = hash;
     g_ramp_ready = true;
 }
 
