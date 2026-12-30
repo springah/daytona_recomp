@@ -6,6 +6,51 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.3.4 — unreleased
+
+**New**
+
+- **On a Steam Deck and other Linux systems a missing or damaged game file is said on the screen.** The program just ended
+  before, and in Gaming Mode nothing told why. The set-up window opens instead, names the file and says what to do. From
+  there you can add your game again; "Quit", or B on a pad, ends the program with code 23 as before. Pressing "Play" in that
+  window for a damaged game brings the same page. Without a window, as for a launcher or a script that sets
+  `RECOMP_NO_BOXES`, nothing changes.
+- **The game's own disc read error has a message on Windows, and ends the program with exit code 24.** It used to end
+  without a word. When the PC refused to open or read a file in the last seconds, the message names it. On Linux there is no
+  message; the log names the file when it is known, and the code is the same. Do not expect to see it often: with a file that
+  may not be read this game mostly goes on, or waits, and reports no error at all.
+
+**Fixed**
+
+- **The set-up window refuses a damaged game folder,** as v1.3.3 did for a package: when it copies the folder, when you
+  choose "Play from where it is", and when you add the folder that is installed already. It names the file, and what is there
+  stays as it is. Until now the window said that the game was ready, and the next start ended with code 23.
+- **A folder that cannot be read whole is not installed any more.** A file whose reading broke off came out short, and a
+  subfolder without permission was left out without a word. The window now says what could not be read.
+- **Replacing a save is safer.** The old save is moved aside first and deleted once the folder for the new one is there. If
+  that folder cannot be made, or the program ends before it is, the old save comes back. When another program keeps a file of
+  it from being deleted, no other file of the old save is deleted either. Two things are as before: a program or PC that
+  stops while the new save is being written can lose both, and where the old save cannot be moved but can be deleted, it is
+  deleted first.
+- **A pad's rumble has the time to stop when the program ends.** The stop has been sent since v1.3.2, but some pads,
+  PlayStation and Switch ones among them, get it a moment later, when the program could be gone. The end now waits for it,
+  0.12 seconds, and only when a pad rumbled in the last second.
+- **On Linux a file that is opened for reading and writing can be read as well.** No fault in this game is known to come
+  from it.
+- **When the graphics card refuses memory for a picture,** the settings menu leaves out what needed it, and the game's
+  brightness curve is sent again with a later picture. The game could crash there, or go on without the curve until the game
+  changed it.
+
+**Changed**
+
+- **Windows message boxes are titled "Daytona USA".** The ones for a start that fails and for a damaged game file said
+  "ReXGlue", the name of the SDK.
+- **The texts say that `DT_ANY_GAME_FILES=1` is needed at every start** of a game with a file you changed yourself, not only
+  when the game is added.
+- For launchers: `recomplauncher.json` has words for exit code 24.
+- For those who build it: another file with a newer date put in the place of `assets/default.xex` is noticed by the next
+  build, which stops; and the game code has to be generated again for this version's SDK.
+
 ## v1.3.3 — 2026-12-30
 
 **New**
