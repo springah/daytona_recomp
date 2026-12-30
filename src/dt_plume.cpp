@@ -4654,6 +4654,7 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
         plume::RenderCommandList* cmd = g_imgui_cmd;
         if (cmd == nullptr) return;
         batch_indexed_ = false;
+        batch_ready_ = false;   // without its buffers nothing of this batch is drawn
 
         const uint32_t vsize = uint32_t(batch.vertex_count) * sizeof(rex::ui::ImmediateVertex);
         auto vbuf = g_device->createBuffer(
@@ -4684,11 +4685,12 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
             g_frame_buffers.push_back(std::move(ibuf));
             batch_indexed_ = true;
         }
+        batch_ready_ = true;
     }
 
     void Draw(const rex::ui::ImmediateDraw& draw) override {
         plume::RenderCommandList* cmd = g_imgui_cmd;
-        if (cmd == nullptr) return;
+        if (cmd == nullptr || !batch_ready_) return;
         if (draw.primitive_type != rex::ui::ImmediatePrimitiveType::kTriangles) {
             // ImGui core emits triangles only; say it once if that changes.
             static bool warned = false;
@@ -4746,6 +4748,7 @@ class PlumeImmediateDrawer : public rex::ui::ImmediateDrawer {
 
     std::unique_ptr<PlumeImGuiTexture> white_;
     bool batch_indexed_ = false;
+    bool batch_ready_ = false;
 };
 
 // Resize the swapchain if the window changed shape. Returns false if there is
