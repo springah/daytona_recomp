@@ -544,6 +544,14 @@ class Runner {
         throw dt_prepare::Failure("could not write " + Utf8(to) + " (is the disk full?)");
       }
     }
+    // As for a package. In a folder the player may have changed a file himself, so he is told the way through too.
+    progress_.SetCurrent("Checking the game's files");
+    if (const auto broken = dt_game_files::Look(partial_)) {
+      Note(Level::kInfo, "If you changed this file yourself: start the program with DT_ANY_GAME_FILES=1 in the "
+                         "environment, and add the folder again.");
+      throw dt_prepare::Failure("This game folder is damaged: " + broken->file + " in it " + broken->wrong +
+                                ". Unpack your game package again, or add the package itself. Nothing was changed.");
+    }
     Finish(files.size(), total);
   }
 
