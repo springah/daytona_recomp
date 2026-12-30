@@ -512,9 +512,11 @@ class Runner {
                                "open, or the drive may be failing. Nothing was changed.");
   }
 
-  // Folders the system itself keeps, closed, at the top of a drive: no part of a game that was unpacked there.
+  // Folders the system itself keeps, closed, at the top of a drive: no part of a game that was unpacked there. In any
+  // case of letters: Windows itself writes one of them "$RECYCLE.BIN" on one drive and "$Recycle.Bin" on another.
   static bool IsSystemFolder(const fs::path& name) {
-    return name == "System Volume Information" || name == "$RECYCLE.BIN" || name == "lost+found";
+    const std::string text = Utf8(name);
+    return IEquals(text, "System Volume Information") || IEquals(text, "$RECYCLE.BIN") || IEquals(text, "lost+found");
   }
 
   void InstallFolder(const Item& item) {
