@@ -3650,7 +3650,7 @@ protected:
         if (damage_on_page) {
             env.why_not = [this](const std::filesystem::path& game) {
                 auto why = dt_game_files::WhyNot(game);
-                if (why) damage_shown_ = true;
+                damage_shown_ = why.has_value();
                 return why.value_or(std::string());
             };
         }
@@ -3685,6 +3685,7 @@ protected:
                 if (own_frames) dt_plume::PresentOverlayOnly();
                 StopSetupFrames();
                 dt_game_files::EndIfDamaged(paths.game_data_root);
+                damage_shown_ = false;   // a game that starts is closed like any other
                 resume(paths);
             });
         };
