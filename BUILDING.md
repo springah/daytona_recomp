@@ -40,7 +40,8 @@ codegen input). `game/`, `extracted/`, and `assets/` are gitignored. On Windows,
 dragging the package onto `extract_game.bat` does the same, except that it
 unpacks everything into `assets/` beside the executable, which is the layout a
 release bundle runs from (the same script, flattened next to `daytona.exe`,
-defaults to that layout).
+defaults to that layout). The script does not compare `default.xex` with the one
+this port is made for: CMake does before a build, and the game at every start.
 
 The game can also unpack the package itself, with no Python:
 `daytona --prepare --game=<package> --data_root=<folder>` unpacks it into

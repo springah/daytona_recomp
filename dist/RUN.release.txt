@@ -418,7 +418,10 @@ IF THE GAME SAYS IT DID NOT START
     yourself, start the game with DT_ANY_GAME_FILES=1 in the environment, at
     every start.
   - "the game's program file is damaged or is not the game this program
-    runs": the same for default.xex, and the same helps.
+    runs": the same for default.xex. If the set-up window then says that your
+    game files are another version, this program is not made for them, and
+    unpacking them again does not help. To start all the same, give
+    default.xex its name back and use DT_ANY_GAME_FILES=1 as above.
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer. Good
