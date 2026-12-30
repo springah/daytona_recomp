@@ -456,6 +456,8 @@ if(NOT DAYTONA_XEX_SHA1 MATCHES "^[0-9a-f]+$")
 endif()
 message(STATUS "daytona: the program accepts default.xex ${DAYTONA_XEX_SHA1}")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
+    # Exchanged later, the next build configures again and so compares again.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
     file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex" DAYTONA_ASSETS_SHA1)
     if(NOT DAYTONA_ASSETS_SHA1 STREQUAL DAYTONA_XEX_SHA1)
         message(FATAL_ERROR "daytona: assets/default.xex is another version of the game, or damaged (SHA-1 "
