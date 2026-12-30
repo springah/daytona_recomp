@@ -1080,14 +1080,14 @@ FetchedAttribute DecodeVfetch(uint32_t w0, uint32_t w1, uint32_t w2) {
 
 }  // namespace
 
-// ON by default on this branch. This is the native-renderer build of Daytona --
+// ON by default. This is the native-renderer build of Daytona --
 // the renderer is the point of it, and it was still opt-in long after it became
 // the thing that draws every screen correctly. A shipped build that renders
 // through Xenos emulation unless the player happens to set an environment
 // variable is not the product; it is the fallback wearing the product's name.
 //
-// The stock rexglue build lives on `main`, in the daytona_stock worktree, which
-// is what "run this without the native renderer" now means.
+// The stock rexglue port, without the native renderer, is the v1.0.x line of
+// tags. `main` is this build.
 //
 // DT_PLUME=0 still reverts, in place, for A/B against the old path.
 // Set by main.cpp's OnPreSetup when the run's configuration cannot host the

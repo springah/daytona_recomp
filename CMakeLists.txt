@@ -7,8 +7,8 @@
 cmake_minimum_required(VERSION 3.25)
 # 1.1.x: the native renderer replaced the Xenos GPU plugin as the default,
 # which is a different product from the 1.0.x line (tags v1.0.0-v1.0.2, the
-# stock SDK-renderer port; `main` now tracks this branch). The version has
-# to say which one you are holding.
+# stock SDK-renderer port; `main` is the native renderer's since 1.1). The
+# version has to say which one you are holding.
 #
 # 1.1.1 = beta 1.1: boot no longer serializes behind the swap guard (publish-
 # before-park), the swapchain retries from the Swap hook (the Deck headless
@@ -456,7 +456,8 @@ if(NOT DAYTONA_XEX_SHA1 MATCHES "^[0-9a-f]+$")
 endif()
 message(STATUS "daytona: the program accepts default.xex ${DAYTONA_XEX_SHA1}")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
-    # Exchanged later, the next build configures again and so compares again.
+    # Exchanged later, the next build configures again and so compares again. This goes by the file's date: a copy that
+    # keeps an older date is not noticed.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex")
     file(SHA1 "${CMAKE_CURRENT_SOURCE_DIR}/assets/default.xex" DAYTONA_ASSETS_SHA1)
     if(NOT DAYTONA_ASSETS_SHA1 STREQUAL DAYTONA_XEX_SHA1)
