@@ -140,7 +140,7 @@ cmake --build out/build/win-amd64-release --target daytona
 ```
 
 The in-game settings menu is the [ports_menu](https://github.com/springah/ports_menu)
-library, a submodule at `thirdparty/ports_menu` (now `0ea82da`). A clone made with
+library, a submodule at `thirdparty/ports_menu` (now `13246ea`). A clone made with
 `--recurse-submodules` has it; for an older one, `git submodule update --init
 --recursive` brings it. To build against a copy elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
@@ -221,6 +221,11 @@ same code. `--prepare` unpacks such a copy again, and
 refuses a package that is damaged inside.
 `DT_ANY_GAME_FILES=1` starts it all the same. `scripts/gen_game_file_table.py
 <unpacked game>` prints the table.
+
+**A disc error of the game's own** (in the SDK, `src/system/disc_error.cpp`): the
+game says that it cannot read or write a file. On Windows a message says so, on
+Linux the error output; the log names the file when it is known, and the program
+ends with exit code 24.
 
 The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
 reference for the native one.

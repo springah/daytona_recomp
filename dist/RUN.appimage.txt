@@ -272,6 +272,8 @@ IF IT DOES NOT START
   you can delete it (about 230 MB) once the game runs. Settings and saves
   stay. If you changed the named file yourself, start the game with
   DT_ANY_GAME_FILES=1 in the environment, at every start.
+  If it ends later on by itself with exit code 24, the game could not read or
+  write one of its files; the newest log names the file when it is known.
   Started by RecompLauncher, the game leaves updates to the launcher and says
   so on the Updates page of the settings.
 
