@@ -109,7 +109,7 @@ std::string HashFile(const fs::path& path, const std::atomic<bool>* cancel) {
     hashed += got;
   }
   // A read that fails looks like the end of the file to the stream; the size tells.
-  if (in.bad() || hashed < size) {
+  if (in.bad() || hashed != size) {
     return {};
   }
   const auto digest = sha.Finish();
@@ -336,7 +336,9 @@ class Runner {
     item.label = label;
     item.xex_sha1 = HashFile(dir / "default.xex", &progress_.cancel);
     item.temporary = temporary;
-    progress_.Say("found a game folder: " + label + (Known(item.xex_sha1) ? "" : " (another version)"));
+    progress_.Say("found a game folder: " + label + (Known(item.xex_sha1)     ? ""
+                                                     : item.xex_sha1.empty() ? " (its default.xex cannot be read)"
+                                                                             : " (another version)"));
     items_.push_back(std::move(item));
   }
 
@@ -422,6 +424,9 @@ class Runner {
       }
     }
     if (chosen == nullptr) {
+      if (items_.front().xex_sha1.empty()) {
+        throw Unreadable("default.xex");  // which version it is cannot be told
+      }
       Refuse(items_.front().xex_sha1, items_.front().label);
       return;
     }
@@ -448,7 +453,8 @@ class Runner {
 
   // The same look the game takes at every start, so that no folder is taken here that it will not start from. In a
   // folder the player may have changed a file himself, so he is told the way through too. A start goes on when it cannot
-  // look; here such a folder is refused, as it is when it is copied. (Our own copy in `partial_` was read whole already.)
+  // look; here such a folder is refused, as it is when it is copied. (Not our own copy in `partial_`: the player's folder
+  // was read whole for it, and a new file may be held for a moment by a program that looks at every one.)
   void RefuseIfDamaged(const fs::path& folder) {
     progress_.SetCurrent("Checking the game's files");
     fs::path unread;
@@ -510,8 +516,8 @@ class Runner {
     Finish(files, item.identity.size);
   }
 
-  // The copy or the look came to a file or a subfolder of the player's folder that the system does not give out whole. That says
-  // nothing about the game in it. `what` is empty for the folder itself.
+  // The copy or the look came to a file or a subfolder of the player's folder that the system does not give out whole.
+  // That says nothing about the game in it. `what` is empty for the folder itself.
   static dt_prepare::Failure Unreadable(const fs::path& what) {
     return dt_prepare::Failure((what.empty() ? std::string("The folder you added")
                                              : what.generic_string() + " in the folder you added") +

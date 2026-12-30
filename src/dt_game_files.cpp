@@ -288,7 +288,8 @@ std::optional<Damage> Look(const fs::path& root, fs::path* unread) {
 std::optional<Refusal> WhyNot(const fs::path& root) {
     // The program file first: the data files are known for that one only.
     std::optional<Damage> damage = LookAtProgram(root);
-    const char* const which = damage ? "the game's program file " : "a file of the game ";
+    const bool program = damage.has_value();
+    const char* const which = program ? "the game's program file " : "a file of the game ";
     if (!damage) damage = Look(root);
     if (!damage) return std::nullopt;
     std::string what = std::string("Daytona USA did not start: ") + which + damage->wrong + ".\n\n" + damage->file + "\nin " +
@@ -296,13 +297,20 @@ std::optional<Refusal> WhyNot(const fs::path& root) {
     if (damage->count > 1) what += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
     const std::string all_the_same = "\n\nIf you changed this file yourself, or want to start all the same: start the "
                                      "game with DT_ANY_GAME_FILES=1 in the environment, at every start.";
+    // Another default.xex may also come out of the player's own package: then unpacking it again is no help.
+    std::string box_other, page_other;
+    if (program) {
+        const std::string other = "then says that your game files are another version, this program is not made for them";
+        box_other = "\n\nIf the set-up window " + other + ". To start all the same, give default.xex its name back first.";
+        page_other = "\n\nIf this window " + other + ".";
+    }
     Refusal refusal;
     refusal.box = what + "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up "
                   "window then opens and takes your game package. The files that were there are kept (in a folder named "
-                  "game.before, if they were replaced). Your settings and saves stay." + all_the_same;
+                  "game.before, if they were replaced). Your settings and saves stay." + box_other + all_the_same;
     refusal.page = what + "\nAdd your game files again with the button below, and install them: your game package, or the "
                    "folder it was unpacked to. The files that are there now are kept (in a folder named game.before, if they "
-                   "are replaced). Your settings and saves stay." + all_the_same;
+                   "are replaced). Your settings and saves stay." + page_other + all_the_same;
     REXLOG_WARN("game files: the game does not start. Unpack it again, or start it with DT_ANY_GAME_FILES=1 in the "
                 "environment, if you changed the file yourself");
     return refusal;
