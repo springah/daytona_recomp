@@ -35,7 +35,8 @@
     "20": "It could not write to its data folder. Is that folder read-only, full, or on a drive that is not connected? Put that right, or move the game to another place, then press Play again.",
     "21": "The name of the folder the game is in is too long: with all folders above it, it takes 260 bytes or more, which can crash the graphics driver. Move the game to a library folder with a short name, then press Play again.",
     "22": "This PC has no Direct3D 12, or a part of it is missing. The game needs Windows 10 or 11 and a graphics card with Direct3D 12. Run Windows Update, install the card's driver, then press Play again.",
-    "23": "One of the game's own files is missing or damaged; the log names it. Set the game up again with your package. The folder that was there is kept beside the new one as game.before; you can delete it (about 230 MB) once the game runs. Your settings and saves stay."
+    "23": "One of the game's own files is missing or damaged; the log names it. Set the game up again with your package. The folder that was there is kept beside the new one as game.before; you can delete it (about 230 MB) once the game runs. Your settings and saves stay.",
+    "24": "The game could not read or write one of its files while it ran; the log has the details. Is the drive it is on full, failing or not connected? Check that, then press Play again. If it happens again, set the game up again with your package. Your settings and saves stay."
   },
   "folders": {
     "game": [{ "path": "{data}/game" }],
