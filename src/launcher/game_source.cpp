@@ -497,6 +497,13 @@ class Runner {
     Finish(files, item.identity.size);
   }
 
+  // The copy came to a file of the player's folder that the system does not give out whole (a bad disk, a card or a
+  // network drive that went away). That says nothing about the game in it.
+  static dt_prepare::Failure Unreadable(const std::string& what) {
+    return dt_prepare::Failure(what + " in the folder you added could not be read. Check the drive that folder is on, or "
+                               "copy the folder to another drive and add it from there. Nothing was changed.");
+  }
+
   void InstallFolder(const Item& item) {
     if (SamePlace(item.path, opt_.assets_dir)) {
       RefuseIfDamaged(item.path);
@@ -525,8 +532,14 @@ class Runner {
       Entry entry;
       entry.rel = it->path().lexically_relative(item.path);
       entry.size = uint64_t(it->file_size(e2));
+      if (e2) {
+        throw Unreadable(entry.rel.generic_string());
+      }
       total += entry.size;
       files.push_back(std::move(entry));
+    }
+    if (ec) {
+      throw Unreadable("A subfolder");
     }
     NeedSpace(total);
     progress_.Say("copying " + item.label + " (" + std::to_string(files.size()) + " files, " + FormatBytes(total) +
@@ -541,9 +554,13 @@ class Runner {
       fs::create_directories(to.parent_path());
       std::ifstream in(item.path / entry.rel, std::ios::binary);
       std::ofstream out(to, std::ios::binary | std::ios::trunc);
-      if (!in || !out) {
+      if (!in) {
+        throw Unreadable(entry.rel.generic_string());
+      }
+      if (!out) {
         throw dt_prepare::Failure("could not copy " + entry.rel.generic_string());
       }
+      uint64_t copied = 0;
       for (;;) {
         CheckCancel();
         in.read(buf.data(), std::streamsize(buf.size()));
@@ -552,8 +569,13 @@ class Runner {
           break;
         }
         out.write(buf.data(), got);
+        copied += uint64_t(got);
         done += uint64_t(got);
         progress_.SetFraction(total ? float(0.97 * double(done) / double(total)) : -1.0f);
+      }
+      // A read that fails looks like the end of the file to the stream; the size tells.
+      if (out && (in.bad() || copied < entry.size)) {
+        throw Unreadable(entry.rel.generic_string());
       }
       if (!out.flush()) {
         throw dt_prepare::Failure("could not write " + Utf8(to) + " (is the disk full?)");
