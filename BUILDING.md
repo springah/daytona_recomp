@@ -215,7 +215,9 @@ pretends it.
 **A damaged copy of the game** (`src/dt_game_files.cpp`): the game's data files
 under `media/x360` are compared with a table of sizes and checksums before each
 start. One that is missing, empty, cut short or damaged is named in a message, and
-the start ends with exit code 23; `--prepare` unpacks such a copy again, and
+the start ends with exit code 23. On Linux the set-up window opens instead and names it
+on a page of its own; the game can be added again from there, and quitting gives the
+same code. `--prepare` unpacks such a copy again, and
 refuses a package that is damaged inside.
 `DT_ANY_GAME_FILES=1` starts it all the same. `scripts/gen_game_file_table.py
 <unpacked game>` prints the table.
@@ -300,7 +302,9 @@ as on a full disk: all of the text has to be in `daytona.ini.saved` then.
 comes up then: not for a launch that fails, an unfinished update, or `--update` where
 there is no set-up window. The text goes to the log or to stderr (`message box (not
 shown): ...`) and the program goes on as after OK; a question is answered with No, with
-`RECOMP_NO_BOXES=yes` and a stand-in for GitHub with Yes. `DT_UPDATE_BOXES=1` with it takes `--update` by the
+`RECOMP_NO_BOXES=yes` and a stand-in for GitHub with Yes. On Linux it also keeps the set-up
+window's page for a damaged game away: without it such a run waits there for somebody to
+press a button, with it the start ends with code 23 at once. `DT_UPDATE_BOXES=1` with it takes `--update` by the
 message-box way.
 
 `PMENU_TEST_SLOW_DRAW=<ms>` makes every picture take that much longer, as a slow

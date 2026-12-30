@@ -3538,8 +3538,10 @@ protected:
     //   c) --daytona_setup_source=<path> (scripted: installs from that path with no clicks, then
     //      plays),
     //   d) the folder daytona.ini's game_path names is gone,
-    //   e) --update: it opens on its Updates page and checks for a newer release at once.
-    // Anything else goes straight into the game, as before. (The siblings also open it for new
+    //   e) --update: it opens on its Updates page and checks for a newer release at once,
+    //   f) on Linux, one of the game's own files is missing or damaged: it opens on a page that says
+    //      so. (Elsewhere, and with RECOMP_NO_BOXES, that start ends with code 23.)
+    // Anything else goes straight into the game. (The siblings also open it for new
     // files in gamedata\ beside an installed game, which is how they take DLC; this game has none.)
     std::optional<rex::PathConfig> OnFinalizePaths(
         const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) override {

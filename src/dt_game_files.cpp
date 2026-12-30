@@ -268,7 +268,7 @@ std::optional<Refusal> WhyNot(const fs::path& root) {
                        rex::path_to_utf8(root) + "\n";
     if (damage->count > 1) what += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
     const std::string all_the_same = "\n\nIf you changed this file yourself, or want to start all the same: start the "
-                                     "game with DT_ANY_GAME_FILES=1 in the environment.";
+                                     "game with DT_ANY_GAME_FILES=1 in the environment, at every start.";
     Refusal refusal;
     refusal.box = what + "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up "
                   "window then opens and takes your game package. The files that were there are kept (in a folder named "

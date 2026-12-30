@@ -6,7 +6,8 @@
  * SDK's overlay stack) shown from ReXApp::OnFinalizePaths before the game's executable is loaded. Three pages: Setup
  * (what will be read, add files / folders / a typed path / a dropped file), Working (worker thread, progress bar,
  * current item, Cancel) and Done (summary, Play, Quit), plus an Updates page (src/update/self_update.h: nothing is
- * asked of the network until the player opens it). No settings page, no shader step.
+ * asked of the network until the player opens it) and, on Linux, one that says that the game in place is damaged.
+ * No settings page, no shader step.
  *
  * UI thread throughout: the drawer that draws it is driven from the UI thread while it is up (main.cpp), so a
  * dropped file and a button press never race.

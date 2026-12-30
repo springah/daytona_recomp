@@ -415,7 +415,8 @@ IF THE GAME SAYS IT DID NOT START
     are kept in the folder game.before beside assets; you can delete it
     (about 230 MB) once the game runs. A folder you played from where it is
     stays as it is. Settings and saves stay. If you changed the named file
-    yourself, start the game with DT_ANY_GAME_FILES=1 in the environment.
+    yourself, start the game with DT_ANY_GAME_FILES=1 in the environment, at
+    every start.
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer. Good
