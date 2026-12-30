@@ -261,28 +261,33 @@ std::optional<Damage> Look(const fs::path& root) {
     return damage;
 }
 
-std::optional<std::string> WhyNot(const fs::path& root) {
+std::optional<Refusal> WhyNot(const fs::path& root) {
     const std::optional<Damage> damage = Look(root);
     if (!damage) return std::nullopt;
-    std::string text = "Daytona USA did not start: a file of the game " + damage->wrong + ".\n\n" + damage->file + "\nin " +
+    std::string what = "Daytona USA did not start: a file of the game " + damage->wrong + ".\n\n" + damage->file + "\nin " +
                        rex::path_to_utf8(root) + "\n";
-    if (damage->count > 1) text += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
-    text += "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up window "
-            "then opens and takes your game package. The files that were there are kept (in a folder named game.before, if "
-            "they were replaced). Your settings and saves stay.\n\nIf you changed this file yourself, or want to start all the same: start the "
-            "game with DT_ANY_GAME_FILES=1 in the environment.";
+    if (damage->count > 1) what += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
+    const std::string all_the_same = "\n\nIf you changed this file yourself, or want to start all the same: start the "
+                                     "game with DT_ANY_GAME_FILES=1 in the environment.";
+    Refusal refusal;
+    refusal.box = what + "\nUnpack the game again: rename the file default.xex in that folder and start the game. Its set-up "
+                  "window then opens and takes your game package. The files that were there are kept (in a folder named "
+                  "game.before, if they were replaced). Your settings and saves stay." + all_the_same;
+    refusal.page = what + "\nAdd your game files again with the button below, and install them: your game package, or the "
+                   "folder it was unpacked to. The files that are there now are kept (in a folder named game.before, if they "
+                   "are replaced). Your settings and saves stay." + all_the_same;
     REXLOG_WARN("game files: the game does not start. Unpack it again, or start it with DT_ANY_GAME_FILES=1 in the "
                 "environment, if you changed the file yourself");
-    return text;
+    return refusal;
 }
 
-void EndWith(const std::string& why) {
-    rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, why);
+void EndWith(const Refusal& why) {
+    rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, why.box);
     rex::FlushAndEndProcess(kDamaged);
 }
 
 void EndIfDamaged(const fs::path& root) {
-    if (const std::optional<std::string> why = WhyNot(root)) EndWith(*why);
+    if (const std::optional<Refusal> why = WhyNot(root)) EndWith(*why);
 }
 
 }  // namespace dt_game_files

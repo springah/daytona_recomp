@@ -832,7 +832,7 @@ void LauncherDialog::DrawDone() {
   }
 }
 
-// What a message box says on Windows (dt_game_files.cpp), where there is no message box.
+// The game in place is damaged (dt_game_files.cpp has the words), where there is no message box to say so.
 void LauncherDialog::DrawDamaged() {
   WrappedText(env_.damaged);
   ImGui::Spacing();

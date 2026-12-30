@@ -3576,18 +3576,17 @@ protected:
         }
         // A damaged game: a message box and the end. On Linux the SDK's message box is only a text on the
         // error output, which nobody sees in Gaming Mode, so there the set-up window opens and shows the
-        // same words (not in a run nobody watches: BoxesOff).
+        // same, with its own words for what to do (not in a run nobody watches: BoxesOff).
 #if defined(__linux__)
         const bool damage_on_page = !recomp::update::BoxesOff();
 #else
         const bool damage_on_page = false;
 #endif
-        std::string damaged;
+        std::optional<dt_game_files::Refusal> damaged;
         if (have_game && !asked && auto_source.empty()) {
-            const auto why = dt_game_files::WhyNot(defaults.game_data_root);
-            if (!why) return defaults;
-            if (!damage_on_page) dt_game_files::EndWith(*why);
-            damaged = *why;
+            damaged = dt_game_files::WhyNot(defaults.game_data_root);
+            if (!damaged) return defaults;
+            if (!damage_on_page) dt_game_files::EndWith(*damaged);
         }
 
         // Who draws it. With the emulated renderer the SDK has a drawer and a presenter that
@@ -3603,7 +3602,7 @@ protected:
         // (DT_UPDATE_BOXES=1: a test of the message-box route, as if there were no set-up window. RECOMP_NO_BOXES with it.)
         if (update_asked && recomp::update::BoxesOff() && std::getenv("DT_UPDATE_BOXES") != nullptr) UpdateByMessageBoxes();
         if (drawer == nullptr) {
-            if (!damaged.empty()) dt_game_files::EndWith(damaged);
+            if (damaged) dt_game_files::EndWith(*damaged);
             if (update_asked) UpdateByMessageBoxes();
             REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; the missing game data is "
                         "reported the old way");
@@ -3628,7 +3627,7 @@ protected:
         if (by_launcher) env.no_updates = launcher::kUpdatesByLauncher;
         env.old_saves = dt_data_folder::OldSaves();
         env.pick_font = &PickNoticeFont;
-        env.reason = !auto_source.empty() || asked || !damaged.empty() ? launcher::LauncherDialog::Reason::kAsked
+        env.reason = !auto_source.empty() || asked || damaged ? launcher::LauncherDialog::Reason::kAsked
                      : game_missing ? launcher::LauncherDialog::Reason::kGameMissing
                                     : launcher::LauncherDialog::Reason::kNoGame;
         REXLOG_WARN("Launcher: set-up window opens ({}; game data root {}; gamedata has {} file(s); "
@@ -3637,21 +3636,21 @@ protected:
                     : game_missing       ? "the folder in daytona.ini game_path is gone"
                     : update_asked       ? "--update"
                     : asked              ? "asked for"
-                    : !damaged.empty()   ? "the game is damaged"
+                    : damaged            ? "the game is damaged"
                                          : "no default.xex",
                     rex::path_to_utf8(defaults.game_data_root), env.gamedata.files.size(),
                     own_frames ? "the native renderer" : "the SDK's presenter");
         env.on_quit = [this] { RequestQuit("set-up window"); };
-        if (!damaged.empty()) {
-            rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, damaged);   // (the error output)
+        if (damaged) {
+            rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, damaged->box);   // (the error output)
             damage_shown_ = true;
-            env.damaged = std::move(damaged);
+            env.damaged = damaged->page;
         }
         if (damage_on_page) {
             env.why_not = [this](const std::filesystem::path& game) {
                 auto why = dt_game_files::WhyNot(game);
                 damage_shown_ = why.has_value();
-                return why.value_or(std::string());
+                return why ? why->page : std::string();
             };
         }
         // (Called after every set-up that worked.)
