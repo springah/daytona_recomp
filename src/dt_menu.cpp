@@ -210,7 +210,6 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
 
 std::unique_ptr<GameMenu> MakeGameMenu(Host host) {
     shared::SetScriptVariable("DT_MENU_SCRIPT");
-    host.overlay.in_use_note = "; [Display] settings_menu = old brings the old one back";
     host.overlay.text_size = [picked = host.settings.picked] { return picked->text_size; };
     // The menu asks for the input in every Frame, under its lock: the end of an import or a copy is looked for there.
     shared::OverlayHost overlay = host.overlay;

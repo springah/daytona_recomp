@@ -49,6 +49,9 @@ per-platform build and packaging notes.
 
 **Changed**
 
+- **The old settings screen is gone.** `settings_menu = old` under `[Display]` brought back the one of v1.2.16 for a while.
+  The line does nothing any more and may stay in your `daytona.ini`: F4 opens the menu, and one line in the log says so. All
+  your other settings stay as they are.
 - **A game with another `default.xex` than the one this port is made for does not start any more,** also one you changed
   yourself. Until now it was let through when the game was unpacked by hand, with `extract_game.py`, by `--prepare` before
   v1.3.3, or in the Linux set-up window before v1.3.3. If yours is refused and ran before, start it with

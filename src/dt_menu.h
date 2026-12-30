@@ -1,7 +1,7 @@
 // Daytona USA -- the new in-game settings menu: what of it is this game's own.
 //
-// In use when daytona.ini's [Display] settings_menu is `new` (the default) and the native renderer draws the overlay;
-// `old` keeps the SDK's settings dialog of the releases before it. Only one of the two exists in a run.
+// In use whenever the native renderer draws the overlay. With --gpu_plugin=xenos the SDK owns the overlay and shows its
+// own settings dialog.
 //
 // The menu itself is the ports_menu library, and everything any game on this SDK needs around it is that library's second
 // part, ports_menu_rexglue: its life on the overlay (OverlayMenu, whose header says who calls what when), the input, the

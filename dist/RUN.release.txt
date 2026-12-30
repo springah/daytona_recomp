@@ -258,8 +258,7 @@ SETTINGS AND LOGS
   start says how many there are.
 
   Quit is at the bottom of the list and asks first; on a pad, Start+Back
-  held for 3 seconds asks the same from anywhere (with settings_menu = old it
-  quits without asking).
+  held for 3 seconds asks the same from anywhere.
 
   The game runs on behind the menu, and nothing you press reaches it until
   the menu is closed (only the lever of an H-pattern shifter keeps its
@@ -273,10 +272,6 @@ SETTINGS AND LOGS
   way next time. F7 opens the menu on the achievements. For ten seconds
   after the start a line at the top of the picture names these keys;
   startup_hint = false under [Display] turns it off.
-
-  settings_menu = old under [Display] in daytona.ini brings back the
-  settings screen of the versions up to 1.2.16 for now: there "Save to
-  config" writes the file.
 
   If a file daytona.ini.saved appears beside daytona.ini, a save failed half
   way (a full disk, for one): it holds all the settings of that moment.

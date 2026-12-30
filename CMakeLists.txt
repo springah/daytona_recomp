@@ -236,7 +236,7 @@ set(DAYTONA_SOURCES
     src/dt_fps_blend.cpp
     # [Display] menu_pauses_game: the game held still while F4 or F7 is up.
     src/dt_freeze.cpp
-    # [Display] settings_menu = new: what of the in-game settings menu is this game's own (the ports_menu library, below).
+    # What of the in-game settings menu is this game's own (the ports_menu library, below).
     src/dt_menu.cpp
     src/dt_menu_keys.cpp
     src/dt_menu_music.cpp

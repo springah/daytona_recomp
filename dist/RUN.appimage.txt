@@ -115,11 +115,11 @@ SETTINGS
   the game cannot read is named in the log.
 
   Quit is at the bottom of the list and asks first; on a pad, Start+Select
-  held for 3 seconds asks the same from anywhere (with settings_menu = old it
-  quits without asking). Achievements lists the game's
-  achievements with the ones you have unlocked; the Main Menu's Achievements
-  entry and F7 open it too. A line at the top names the keys for ten seconds
-  after the start (startup_hint = false under [Display] turns it off).
+  held for 3 seconds asks the same from anywhere. Achievements lists the
+  game's achievements with the ones you have unlocked; the Main Menu's
+  Achievements entry and F7 open it too. A line at the top names the keys
+  for ten seconds after the start (startup_hint = false under [Display]
+  turns it off).
 
   The game runs on behind the menu, and nothing you press reaches it until
   the menu is closed (only the lever of an H-pattern shifter keeps its
@@ -140,10 +140,6 @@ SETTINGS
   V-Sync off does not do what it says everywhere: under gamescope, for one,
   there is no picture that tears. The game then takes the nearest there is,
   and the Display page has a line "V-Sync now" that says what that is.
-
-  settings_menu = old under [Display] in daytona.ini brings back the settings
-  screen of the versions up to 1.2.16 for now: there "Save to config" writes
-  the file.
 
   If a file daytona.ini.saved appears beside daytona.ini, a save failed half
   way (a full disk, for one): it holds all the settings of that moment.

@@ -77,9 +77,6 @@ beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
 for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
 
-This menu is new in v1.3.0. `settings_menu = old` under `[Display]` brings back
-the one of v1.2.16 for now.
-
 ## Build
 
 On Windows, with your own package:

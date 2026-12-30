@@ -605,10 +605,9 @@ std::string g_ini_retired_reverse;
 NativeIniSettings g_ini_at_start;
 NativeIniSettings g_ini_picked;
 
-// [Display] settings_menu: `new` (the default) is the menu of dt_menu.h, `old` the SDK's settings dialog that the
-// releases up to v1.2.16 had. Read once, at start. Only under the native renderer: with --gpu_plugin=xenos the SDK
-// owns the overlay and shows its own dialog.
-bool g_new_settings_menu = true;
+// daytona.ini has [Display] settings_menu = old, which in v1.3.0 to v1.3.3 brought back the settings screen of v1.2.16.
+// Under the native renderer there is only the menu of dt_menu.h now; OnPreSetup says so once.
+bool g_ini_old_menu_asked = false;
 
 // A Steam Deck: Steam sets SteamDeck=1 for what it starts there.
 bool OnSteamDeck() {
@@ -697,9 +696,6 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
         << "startup_hint = true\n"
-        << "# The settings screen F4 (or Start+Back on a pad) opens: new, or old for the\n"
-        << "# one of the versions up to 1.2.16. Read when the game starts.\n"
-        << "settings_menu = new\n"
         // Not written any more, and read as ever: menu_pauses_game (the menu does not
         // pause), and what only the emulated renderer looks at: letterbox, safe_area_x
         // and _y, upscaler, cas_sharpness, fsr_quality, dither and debug_overlay.
@@ -1128,9 +1124,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto value = ini_bool("display.startup_hint")) SetCvarBool("show_startup_hints", *value);
     if (auto value = ini_bool("display.menu_pauses_game")) SetCvarBool("menu_pauses_game", *value);
     if (const std::string* text = ini_value("display.settings_menu")) {
-        const std::string which = Lower(Trim(*text));
-        if (which == "old" || which == "new") g_new_settings_menu = which == "new";
-        else NoteBadIniValue("display.settings_menu", *text, "new or old");
+        g_ini_old_menu_asked = Lower(Trim(*text)) == "old";   // any other value: nothing to say
     }
     if (auto value = ini_int("display.monitor")) SetCvarInt("monitor", ClampInt(*value, 0, 16));
     if (auto value = ini_bool("display.vsync")) {
@@ -2071,8 +2065,8 @@ private:
 constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f};
 ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
 // More sizes for the new settings menu alone: its normal text (15 px in a 720-line window, 16 on a Steam Deck's 800, 23 at
-// 1080, 30 at 1440, 45 at 2160) and its larger text in a 4K window. Everything else picks from the ladder. Only made when
-// that menu is in use.
+// 1080, 30 at 1440, 45 at 2160) and its larger text in a 4K window. Everything else picks from the ladder. Only made for
+// the native renderer, which has that menu.
 constexpr float kMenuFontSizes[] = {16.0f, 23.0f, 30.0f, 45.0f, 62.0f, 76.0f};
 ImFont* g_menu_fonts[std::size(kMenuFontSizes)] = {};
 
@@ -2089,7 +2083,7 @@ void AddOverlayFonts(ImFontAtlas* atlas) {
                                                      kRanges);
     };
     for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) g_overlay_fonts[i] = add(kOverlayFontSizes[i]);
-    if (!g_new_settings_menu || !g_native_renderer) return;
+    if (!g_native_renderer) return;
     for (size_t i = 0; i < std::size(kMenuFontSizes); ++i) g_menu_fonts[i] = add(kMenuFontSizes[i]);
 }
 
@@ -3812,6 +3806,10 @@ protected:
         }
 
         g_native_renderer = config.gpu_plugin == "plume";
+        if (g_native_renderer && g_ini_old_menu_asked) {
+            REXLOG_WARN("daytona.ini: [Display] settings_menu = old does nothing any more: the old settings screen "
+                        "is gone, F4 opens the new one");
+        }
         // The frame-rate mode ([Display] refresh_rate) paces off the native renderer's vblank.
         dt_fps_blend::SetNativeRenderer(g_native_renderer);
         if (!g_native_renderer && dt_fps_blend::Setting() != "60") {
@@ -4312,7 +4310,7 @@ protected:
             ReserveSettingsChord();
             chord_polled_ = true;
             dt_stick::RefreshSettings();   // what daytona.ini said, before the game's first frame
-            if (g_new_settings_menu) MakeSettingsMenu();
+            MakeSettingsMenu();
             dt_plume::SetOverlayPreDraw([this] {
                 dt_stick::RefreshSettings();     // a change on the settings screen, at once
                 wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
@@ -5234,9 +5232,9 @@ private:
     // member, so destroyed after all of these).
     std::unique_ptr<rex::ui::ImmediateDrawer> overlay_immediate_;
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
-    std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;   // [Display] settings_menu = old
+    std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
     std::unique_ptr<rex::ui::AchievementIconCache> achievement_icons_;   // the unlock notice's pictures (new menu)
-    std::unique_ptr<dt_menu::GameMenu> settings_menu_;            // ... = new; one of the two at most
+    std::unique_ptr<dt_menu::GameMenu> settings_menu_;
     std::atomic<int> overlay_toggle_requests_{0};
     // Achievements (UpdateAchievementsUi). The list owns itself while it is up
     // and is only touched from the pre-draw hook; what the game asked for is
