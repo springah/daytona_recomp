@@ -26,7 +26,9 @@ struct Damage {
 // Looks at the files in `root`, the folder that holds default.xex, and logs what it finds. An answer
 // only when the game cannot run on them. What is only unusual (a file of another size that is not a
 // cut short one) is a line in the log. Never throws.
-std::optional<Damage> Look(const std::filesystem::path& root);
+// "Nothing wrong" and "could not look" have the same answer: a start goes on with either. Who has to tell them apart
+// asks for `unread`: the first subfolder or file, from `root` on, that the system does not give out, or empty.
+std::optional<Damage> Look(const std::filesystem::path& root, std::filesystem::path* unread = nullptr);
 
 // DT_ANY_GAME_FILES=1 in the environment: the player wants his game files as they are.
 bool AnyAllowed();

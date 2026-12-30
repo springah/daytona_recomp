@@ -167,22 +167,29 @@ std::string Lower(std::string text) {
 }
 
 // The files under media/x360 by their names in lower case (the game does not mind the case).
-// False when the folder cannot be read to its end: then nothing is known.
-bool List(const fs::path& root, std::map<std::string, fs::path>& files) {
+// False when the folder cannot be read to its end: then nothing is known, and `unread` is the subfolder it stopped at.
+bool List(const fs::path& root, std::map<std::string, fs::path>& files, fs::path& unread) {
     std::error_code ec;
-    fs::recursive_directory_iterator it(root / "media" / "x360", fs::directory_options::follow_directory_symlink, ec);
+    fs::path at = root / "media" / "x360";   // the entry looked at last: a folder that cannot be opened is found out behind it
+    fs::recursive_directory_iterator it(at, fs::directory_options::follow_directory_symlink, ec);
     if (ec == std::errc::no_such_file_or_directory) return true;
     for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        std::string name = Lower(rex::path_to_utf8(it->path().lexically_relative(root)));
+        at = it->path();
+        std::string name = Lower(rex::path_to_utf8(at.lexically_relative(root)));
         std::replace(name.begin(), name.end(), '\\', '/');
-        files.emplace(std::move(name), it->path());
+        files.emplace(std::move(name), at);
     }
-    if (ec) REXLOG_WARN("game files: not looked at, the folder cannot be listed ({})", ec.message());
-    return !ec;
+    if (!ec) return true;
+    REXLOG_WARN("game files: not looked at, the folder cannot be listed ({})", ec.message());
+    std::error_code e2;
+    if (fs::is_regular_file(at, e2)) at = at.parent_path();
+    unread = at.lexically_relative(root);
+    return false;
 }
 
-// What is wrong with it for sure, or nullptr.
-const char* WhatIsWrong(const Known& known, const std::map<std::string, fs::path>& files, std::vector<char>& data) {
+// What is wrong with it for sure, or nullptr. One that cannot be read is not wrong for sure: it goes into `unread`.
+const char* WhatIsWrong(const Known& known, const std::map<std::string, fs::path>& files, std::vector<char>& data,
+                        fs::path& unread) {
     const auto found = files.find(Lower(known.name));
     if (found == files.end()) return "is missing";
     std::ifstream in(found->second, std::ios::binary | std::ios::ate);
@@ -205,6 +212,7 @@ const char* WhatIsWrong(const Known& known, const std::map<std::string, fs::path
     }
     REXLOG_WARN("game files: {} is not the original ({} bytes, not {}) or cannot be read; if the game stops or crashes, "
                 "unpack the game again", known.name, size, known.size);
+    if (!in && unread.empty()) unread = known.name;
     return nullptr;
 }
 
@@ -219,7 +227,9 @@ bool AnyAllowed() {
     return any != nullptr && *any == '1';
 }
 
-std::optional<Damage> Look(const fs::path& root) {
+std::optional<Damage> Look(const fs::path& root, fs::path* unread) {
+    fs::path nobody_asked;
+    if (unread == nullptr) unread = &nobody_asked;
     std::error_code ec;
     if (!fs::is_regular_file(root / "default.xex", ec)) return std::nullopt;
     const auto begun = std::chrono::steady_clock::now();
@@ -227,10 +237,10 @@ std::optional<Damage> Look(const fs::path& root) {
     // (A name that is not valid UTF-16, which Windows allows, makes path_to_utf8 throw.)
     try {
         std::map<std::string, fs::path> files;
-        if (!List(root, files)) return std::nullopt;
+        if (!List(root, files, *unread)) return std::nullopt;
         std::vector<char> data;
         for (const Known& known : kFiles) {
-            const char* const wrong = WhatIsWrong(known, files, data);
+            const char* const wrong = WhatIsWrong(known, files, data, *unread);
             if (wrong == nullptr) continue;
             if (std::any_of(std::begin(kMaybe), std::end(kMaybe),
                             [&](const char* name) { return std::strcmp(name, known.name) == 0; })) {

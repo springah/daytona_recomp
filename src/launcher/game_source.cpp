@@ -440,10 +440,16 @@ class Runner {
   }
 
   // The same look the game takes at every start, so that no folder is taken here that it will not start from. In a
-  // folder the player may have changed a file himself, so he is told the way through too.
+  // folder the player may have changed a file himself, so he is told the way through too. A start goes on when it cannot
+  // look; here such a folder is refused, as it is when it is copied. (Our own copy in `partial_` was read whole already.)
   void RefuseIfDamaged(const fs::path& folder) {
     progress_.SetCurrent("Checking the game's files");
-    if (const auto broken = dt_game_files::Look(folder)) {
+    fs::path unread;
+    const auto broken = dt_game_files::Look(folder, &unread);
+    if (!unread.empty() && folder != partial_) {
+      throw Unreadable(unread);
+    }
+    if (broken) {
       Note(Level::kInfo, "If you changed this file yourself: the program takes it only when it is started with "
                          "DT_ANY_GAME_FILES=1 in the environment. That goes for every start of the game, not only for "
                          "adding the folder.");
@@ -497,7 +503,7 @@ class Runner {
     Finish(files, item.identity.size);
   }
 
-  // The copy came to a file or a subfolder of the player's folder that the system does not give out whole. That says
+  // The copy or the look came to a file or a subfolder of the player's folder that the system does not give out whole. That says
   // nothing about the game in it. `what` is empty for the folder itself.
   static dt_prepare::Failure Unreadable(const fs::path& what) {
     return dt_prepare::Failure((what.empty() ? std::string("The folder you added")
