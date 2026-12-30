@@ -122,7 +122,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.3: a damaged or missing game file is named before the start, a failed
 # start ends at once, nothing the game loads is lost above 60 (the black marker
 # in network races), and the menu says what antialiasing is in use.
-project(daytona VERSION 1.3.3 LANGUAGES C CXX)
+# 1.3.4: a damaged game file is said on the screen on Linux too, the set-up
+# window refuses a damaged or unreadable folder, message boxes carry the game's
+# name, a disc read error has a message, and saves are replaced more safely.
+project(daytona VERSION 1.3.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

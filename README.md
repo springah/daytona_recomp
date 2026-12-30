@@ -22,7 +22,7 @@ its last build.
 
 1. Download the Windows zip or the Steam Deck / Linux AppImage from
    [Releases](https://github.com/springah/daytona_recomp/releases). The newest
-   one is [**v1.3.3**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.3).
+   one is [**v1.3.4**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.4).
 2. Start `daytona.exe` or the AppImage.
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it.
