@@ -15,6 +15,9 @@ per-platform build and packaging notes.
   there you can add your game again; "Quit", or B on a pad, ends the program with code 23 as before. Pressing "Play" in that
   window for a damaged game brings the same page. Without a window, as for a launcher or a script that sets
   `RECOMP_NO_BOXES`, nothing changes.
+- **A damaged `default.xex` is named before the start,** like the game's other files, with the same message, the same exit
+  code (23) and the same way through, `DT_ANY_GAME_FILES=1` at every start. Until now such a start could end without a word.
+  Another version of the file, or one you changed yourself, is refused too.
 - **The game's own disc read error has a message on Windows, and ends the program with exit code 24.** It used to end
   without a word. When the PC refused to open or read a file in the last seconds, the message names it. On Linux there is no
   message; the log names the file when it is known, and the code is the same. Do not expect to see it often: with a file that
@@ -27,6 +30,10 @@ per-platform build and packaging notes.
   stays as it is. Until now the window said that the game was ready, and the next start ended with code 23.
 - **A folder that cannot be read whole is not installed any more.** A file whose reading broke off came out short, and a
   subfolder without permission was left out without a word. The window now says what could not be read.
+- **The set-up window refuses a game folder with a part it may not read,** also with "Play from where it is" and when the
+  folder is the port's own. It says which part. It called such a folder ready to play.
+- **A game unpacked right on a drive can be added also when Windows calls the recycle bin there "$Recycle.Bin".** Only the
+  spelling "$RECYCLE.BIN" was left out.
 - **Replacing a save is safer.** The old save is moved aside first and deleted once the folder for the new one is there. If
   that folder cannot be made, or the program ends before it is, the old save comes back. When another program keeps a file of
   it from being deleted, no other file of the old save is deleted either. Two things are as before: a program or PC that
