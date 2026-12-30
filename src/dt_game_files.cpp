@@ -1,4 +1,4 @@
-// Are the game's data files whole? See dt_game_files.h.
+// Are the game's files whole? See dt_game_files.h.
 //
 // This program runs one default.xex only (kGameSha1), and the package that one comes
 // from has one set of data files: the table below. They are packed, so a file somebody changed on
@@ -9,8 +9,10 @@
 //   any other size                            not known: one line in the log, and the game starts
 // It can be wrong about a changed file that came out at the original's size, or shorter with the same beginning.
 // So the message names the way through, DT_ANY_GAME_FILES=1.
-// Nothing is refused beside another default.xex, nor for a file that the game may never ask for (kMaybe).
+// Nothing is refused for a file that the game may never ask for (kMaybe).
 // The songs are not looked at: players replace those.
+// Before a start default.xex itself has to be that one too (WhyNot). Look does not ask for it: the set-up window and
+// --prepare compare it themselves, with words of their own.
 #include "dt_game_files.h"
 
 #include <algorithm>
@@ -216,8 +218,24 @@ const char* WhatIsWrong(const Known& known, const std::map<std::string, fs::path
     return nullptr;
 }
 
-bool KnownGame(const fs::path& root) {
-    return daytona::launcher::Sha1OfFile(root / "default.xex") == kGameSha1;
+// The game's program file itself, before a start. One that is not there or cannot be read is no damage: the start goes on
+// and says what it makes of it.
+std::optional<Damage> LookAtProgram(const fs::path& root) {
+    std::error_code ec;
+    if (!fs::is_regular_file(root / "default.xex", ec)) return std::nullopt;
+    const std::string sha1 = daytona::launcher::Sha1OfFile(root / "default.xex");
+    if (sha1 == kGameSha1) return std::nullopt;
+    if (sha1.empty()) {
+        REXLOG_WARN("game files: default.xex not looked at, it cannot be read");
+        return std::nullopt;
+    }
+    REXLOG_ERROR("game files: default.xex is damaged or is not the game this program runs (its SHA-1 is {}, not {})", sha1,
+                 kGameSha1);
+    if (AnyAllowed()) {
+        REXLOG_WARN("game files: let through all the same, by DT_ANY_GAME_FILES=1 (default.xex)");
+        return std::nullopt;
+    }
+    return Damage{"default.xex", "is damaged or is not the game this program runs", 1};
 }
 
 }  // namespace
@@ -260,10 +278,6 @@ std::optional<Damage> Look(const fs::path& root, fs::path* unread) {
     const auto took = std::chrono::steady_clock::now() - begun;
     REXLOG_WARN("game files: looked at in {} ms", std::chrono::duration_cast<std::chrono::milliseconds>(took).count());
     if (damage.count == 0) return std::nullopt;
-    if (!KnownGame(root)) {
-        REXLOG_WARN("game files: this default.xex is not the one they are known for, so they are left as they are");
-        return std::nullopt;
-    }
     if (AnyAllowed()) {
         REXLOG_WARN("game files: let through all the same, by DT_ANY_GAME_FILES=1 ({} not as the original)", damage.count);
         return std::nullopt;
@@ -272,9 +286,12 @@ std::optional<Damage> Look(const fs::path& root, fs::path* unread) {
 }
 
 std::optional<Refusal> WhyNot(const fs::path& root) {
-    const std::optional<Damage> damage = Look(root);
+    // The program file first: the data files are known for that one only.
+    std::optional<Damage> damage = LookAtProgram(root);
+    const char* const which = damage ? "the game's program file " : "a file of the game ";
+    if (!damage) damage = Look(root);
     if (!damage) return std::nullopt;
-    std::string what = "Daytona USA did not start: a file of the game " + damage->wrong + ".\n\n" + damage->file + "\nin " +
+    std::string what = std::string("Daytona USA did not start: ") + which + damage->wrong + ".\n\n" + damage->file + "\nin " +
                        rex::path_to_utf8(root) + "\n";
     if (damage->count > 1) what += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
     const std::string all_the_same = "\n\nIf you changed this file yourself, or want to start all the same: start the "

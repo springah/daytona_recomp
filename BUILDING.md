@@ -214,10 +214,11 @@ pretends it.
 
 **A damaged copy of the game** (`src/dt_game_files.cpp`): the game's data files
 under `media/x360` are compared with a table of sizes and checksums before each
-start. One that is missing, empty, cut short or damaged is named in a message, and
-the start ends with exit code 23. On Linux the set-up window opens instead and names it
-on a page of its own; the game can be added again from there, and quitting gives the
-same code. `--prepare` unpacks such a copy again, and
+start, and `default.xex` with its SHA-1 in `src/dt_game_files.h`. A data file that is
+missing, empty, cut short or damaged is named in a message, and so is any other
+`default.xex`; the start ends with exit code 23. On Linux the set-up window opens instead
+and names the file on a page of its own; the game can be added again from there, and
+quitting gives the same code. `--prepare` unpacks such a copy again, and
 refuses a package that is damaged inside.
 `DT_ANY_GAME_FILES=1` starts it all the same. `scripts/gen_game_file_table.py
 <unpacked game>` prints the table.

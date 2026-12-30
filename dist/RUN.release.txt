@@ -417,6 +417,8 @@ IF THE GAME SAYS IT DID NOT START
     stays as it is. Settings and saves stay. If you changed the named file
     yourself, start the game with DT_ANY_GAME_FILES=1 in the environment, at
     every start.
+  - "the game's program file is damaged or is not the game this program
+    runs": the same for default.xex, and the same helps.
 
 STATUS - THIS IS A BETA
   Boot, menus, attract and races all draw through the native renderer. Good

@@ -1,6 +1,7 @@
-// The game's own data files, looked at before the game starts. One that is missing leaves the game
+// The game's own files, looked at before the game starts. A data file that is missing leaves the game
 // on the first screen it needs it for, for good; one that is damaged can crash it in its own
-// unpacking code. So the program says which file it is and what to do, and ends. See dt_game_files.cpp.
+// unpacking code, and a default.xex that is damaged can end the start without a word. So the program
+// says which file it is and what to do, and ends. See dt_game_files.cpp.
 #pragma once
 
 #include <filesystem>
@@ -23,7 +24,7 @@ struct Damage {
     int count = 0;       // how many
 };
 
-// Looks at the files in `root`, the folder that holds default.xex, and logs what it finds. An answer
+// Looks at the data files in `root`, the folder that holds default.xex, and logs what it finds. An answer
 // only when the game cannot run on them. What is only unusual (a file of another size that is not a
 // cut short one) is a line in the log. Never throws.
 // "Nothing wrong" and "could not look" have the same answer: a start goes on with either. Who has to tell them apart
@@ -39,7 +40,8 @@ struct Refusal {
     std::string page;   // the set-up window's page, above its button for adding the game files
 };
 
-// The same before a start: with damage, those words (and a line in the log).
+// The same before a start, and default.xex itself has to be the one above: with damage, those words (and a line in the
+// log).
 std::optional<Refusal> WhyNot(const std::filesystem::path& root);
 
 // The message box, and the program ends with kDamaged. On Linux the box is only a text on the error output, so there the
