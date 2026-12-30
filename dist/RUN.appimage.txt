@@ -262,9 +262,10 @@ IF IT DOES NOT START
   the end of daytona-data/deck-report.txt, or, where that cannot be written
   either, of ~/.local/share/daytona_recomp/deck-report.txt.
   Known: in Gaming Mode you only see that the game ends. The text is there.
-  If one of the game's own files is missing or damaged it ends at once too,
-  with code 23, and the newest log in daytona-data/logs names the file. Unpack
-  your package again (ADD YOUR GAME). If daytona-data/daytona.ini has another
+  If one of the game's own files is missing or damaged, the set-up window opens
+  and names the file. From there you can add your game again, or quit (exit code
+  23; the newest log in daytona-data/logs names the file too). Unpack your
+  package again (ADD YOUR GAME). If daytona-data/daytona.ini has another
   folder after game_path = (under [Storage]), delete that entry first, not the
   folder. Game files that are replaced are kept as daytona-data/game.before;
   you can delete it (about 230 MB) once the game runs. Settings and saves

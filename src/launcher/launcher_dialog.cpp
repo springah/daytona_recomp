@@ -153,6 +153,9 @@ LauncherDialog::LauncherDialog(rex::ui::ImGuiDrawer* drawer, Env env) : ImGuiDia
   // The window was asked for (--daytona_setup, --update) with a game already in place: the Setup and Updates pages
   // then have a Play button for it.
   play_existing_ = env_.reason == Reason::kAsked && GameInPlace(env_.current_root);
+  if (!env_.damaged.empty()) {
+    page_ = Page::kDamaged;
+  }
   if (!env_.auto_source.empty()) {
     return;  // the scripted route builds its own list in OnDraw
   }
@@ -265,6 +268,9 @@ void LauncherDialog::OnDraw(ImGuiIO& io) {
         break;
       case Page::kUpdate:
         DrawUpdate();
+        break;
+      case Page::kDamaged:
+        DrawDamaged();
         break;
     }
   }
@@ -826,6 +832,21 @@ void LauncherDialog::DrawDone() {
   }
 }
 
+// What a message box says on Windows (dt_game_files.cpp), where there is no message box.
+void LauncherDialog::DrawDamaged() {
+  WrappedText(env_.damaged);
+  ImGui::Spacing();
+  ImGui::Separator();
+  FocusHere();
+  if (ImGui::Button("Add your game files")) {
+    AfterRelease([this] { GoTo(Page::kSetup); });
+  }
+  ImGui::SameLine();
+  if ((ImGui::Button("Quit") || BackPressed()) && env_.on_quit) {
+    env_.on_quit();
+  }
+}
+
 std::filesystem::path LauncherDialog::PlayRoot() const {
   if (!result_.play_root.empty()) {
     return result_.play_root;
@@ -955,6 +976,13 @@ void LauncherDialog::FinishPlay() {
   if (files_changed_) {  // no page offers it then; should one ever, not into another version's files
     GoTo(Page::kUpdate);
     return;
+  }
+  if (env_.on_play && env_.why_not) {
+    env_.damaged = env_.why_not(PlayRoot());
+    if (!env_.damaged.empty()) {
+      GoTo(Page::kDamaged);
+      return;
+    }
   }
   if (env_.on_play) {
     auto play = std::move(env_.on_play);

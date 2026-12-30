@@ -31,7 +31,14 @@ std::optional<Damage> Look(const std::filesystem::path& root);
 // DT_ANY_GAME_FILES=1 in the environment: the player wants his game files as they are.
 bool AnyAllowed();
 
-// The same before a start: with damage, the message, and the program ends with kDamaged.
+// The same before a start: with damage, the words for the player (and a line in the log).
+std::optional<std::string> WhyNot(const std::filesystem::path& root);
+
+// Those words in a message box, and the program ends with kDamaged. On Linux the box is only a text on the error output,
+// so there the set-up window shows them where it can (main.cpp, OnFinalizePaths).
+[[noreturn]] void EndWith(const std::string& why);
+
+// Both in one: with damage it does not return.
 void EndIfDamaged(const std::filesystem::path& root);
 
 }  // namespace dt_game_files

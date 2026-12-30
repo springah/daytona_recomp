@@ -79,6 +79,9 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     std::string no_updates;             // not empty: said instead of the "Check for updates" button
     std::string old_saves;              // not empty: a sentence about saves this start does not use
     bool open_update = false;           // --update: open on the Updates page and check at once
+    std::string damaged;                // not empty: why the game in place did not start; the window opens on it
+    std::function<std::string(const std::filesystem::path& game_root)>
+        why_not;  // asked before Play: why that game cannot start, shown instead ("" = it can); may be empty
     ImFont* (*pick_font)(ImVec2 display) = nullptr;  // the font for a window of this size; may be null
     std::function<void(const std::filesystem::path& game_root)>
         on_play;  // UI thread; the dialog closes itself right after
@@ -110,7 +113,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   void OnClose() override;
 
  private:
-  enum class Page { kSetup, kWorking, kDone, kUpdate };
+  enum class Page { kSetup, kWorking, kDone, kUpdate, kDamaged };
   struct SourceRow {
     std::filesystem::path path;
     bool automatic = false;  // the gamedata folder
@@ -121,6 +124,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   void DrawWorking();
   void DrawDone();
   void DrawUpdate();
+  void DrawDamaged();
   void StartUpdateCheck();
   void PollUpdateInstall();
 

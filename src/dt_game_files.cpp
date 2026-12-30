@@ -261,9 +261,9 @@ std::optional<Damage> Look(const fs::path& root) {
     return damage;
 }
 
-void EndIfDamaged(const fs::path& root) {
+std::optional<std::string> WhyNot(const fs::path& root) {
     const std::optional<Damage> damage = Look(root);
-    if (!damage) return;
+    if (!damage) return std::nullopt;
     std::string text = "Daytona USA did not start: a file of the game " + damage->wrong + ".\n\n" + damage->file + "\nin " +
                        rex::path_to_utf8(root) + "\n";
     if (damage->count > 1) text += "(and " + std::to_string(damage->count - 1) + " more: the log names them)\n";
@@ -273,8 +273,16 @@ void EndIfDamaged(const fs::path& root) {
             "game with DT_ANY_GAME_FILES=1 in the environment.";
     REXLOG_WARN("game files: the game does not start. Unpack it again, or start it with DT_ANY_GAME_FILES=1 in the "
                 "environment, if you changed the file yourself");
-    rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, text);
+    return text;
+}
+
+void EndWith(const std::string& why) {
+    rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, why);
     rex::FlushAndEndProcess(kDamaged);
+}
+
+void EndIfDamaged(const fs::path& root) {
+    if (const std::optional<std::string> why = WhyNot(root)) EndWith(*why);
 }
 
 }  // namespace dt_game_files
