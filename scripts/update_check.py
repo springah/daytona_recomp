@@ -840,7 +840,8 @@ class Check:
         os.makedirs(bad, exist_ok=True)
         with open(os.path.join(bad, "default.xex"), "wb") as f:
             f.write(b"no game " * 1000)
-        code = self.collect(self.start(game=bad, more={"RECOMP_UPDATE_TEST_URL": ""}))  # by RECOMP_NO_BOXES alone
+        # by RECOMP_NO_BOXES alone; and past a port's own look at the game's files, which would end it before the loader
+        code = self.collect(self.start(game=bad, more={"RECOMP_UPDATE_TEST_URL": "", "DT_ANY_GAME_FILES": "1"}))
         self.want("it ends by itself", code not in (0, None), "exit code %s" % code)
         self.want_log("the text", box + r"Failed to load XEX")
         self.cut_short("J6 an unfinished update that cannot be put right", "die:9")
