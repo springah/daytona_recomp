@@ -190,8 +190,8 @@ public the moment it is uploaded, so rules 2–8 below run on a bundle *before* 
 is attached, never after. A platform whose bundle is not restaged yet is simply
 absent from that release; say so in the notes rather than linking an older one.
 
-A tag must be an ancestor of `native-renderer` (and of `main`, which tracks it):
-`git merge-base --is-ancestor <tag> native-renderer` is the check. The `v1.0.x`
+A tag must be an ancestor of `main`:
+`git merge-base --is-ancestor <tag> main` is the check. The `v1.0.x`
 tags and `beta1` point into the stock-renderer history and stay for the record;
 nothing is released from them.
 

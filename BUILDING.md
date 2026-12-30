@@ -5,7 +5,7 @@ This is for building the port yourself. To just play, take a bundle from the
 [README](README.md) says how. Per-OS packaging and release notes are in
 [PORTS.md](PORTS.md).
 
-The `native-renderer` branch is the product and the default; `main` tracks it.
+The `main` branch is the product and the default.
 The stock SDK-renderer port this grew out of is the `v1.0.x` tag line.
 
 ## Prerequisites
