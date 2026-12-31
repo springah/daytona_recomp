@@ -2724,10 +2724,13 @@ protected:
             if (!trouble.empty()) show(std::move(trouble));
             return;
         }
-        std::string text = "F4 or Start+Select - Settings";
+        // A key and what it does stay on one line: no-break spaces (U+00A0) inside
+        // each item, so a narrow notice breaks at the bars between items only.
+        static const std::string nbsp = "\xC2\xA0";
+        std::string text = "F4" + nbsp + "or" + nbsp + "Start+Select" + nbsp + "-" + nbsp + "Settings";
         const auto add = [&text](const char* bind, const char* what) {
             const std::string key = rex::cvar::GetFlagByName(bind);
-            if (!key.empty()) text += "  |  " + key + " - " + what;
+            if (!key.empty()) text += "  |  " + key + nbsp + "-" + nbsp + what;
         };
         add("bind_fullscreen", "Fullscreen");
         add("bind_achievements", "Achievements");
