@@ -12,13 +12,14 @@ per-platform build and packaging notes.
 
 - **On a Steam Deck and other Linux systems a missing or damaged game file is said on the screen.** The program just ended
   before, and in Gaming Mode nothing told why. The set-up window opens instead, names the file and says what to do. From
-  there you can add your game again; "Quit", or B on a pad, ends the program with code 23 as before. Pressing "Play" in that
-  window for a damaged game brings the same page. Without a window, as for a launcher or a script that sets
-  `RECOMP_NO_BOXES`, nothing changes.
+  there you can add your game again; "Quit", or B on a pad, ends the program with code 23 as before. The window has no "Play"
+  until the game's files are whole again, and a file or folder dropped on the page goes onto the list, as with "Add your game
+  files". Without a window, as for a launcher or a script that sets `RECOMP_NO_BOXES`, nothing changes.
 - **A damaged `default.xex` is named before the start,** like the game's other files, with the same message, the same exit
   code (23) and the same way through, `DT_ANY_GAME_FILES=1` at every start. Until now such a start could end without a word.
 - **The game's own disc read error has a message on Windows, and ends the program with exit code 24.** It used to end
-  without a word. When the PC refused to open or read a file in the last seconds, the message names it. On Linux there is no
+  without a word. When the PC refused to open or read a file in the last seconds, the message names it. Closing the game's
+  window while the message is up ends the program with code 24 too. On Linux there is no
   message; the log names the file when it is known, and the code is the same. Do not expect to see it often: with a file that
   may not be read this game mostly goes on, or waits, and reports no error at all.
 
@@ -46,10 +47,8 @@ per-platform build and packaging notes.
 - **When the graphics card refuses memory for a picture,** the settings menu leaves out what needed it, and the game's
   brightness curve is sent again with a later picture. The game could crash there, or go on without the curve until the game
   changed it.
-- **The set-up window has no "Play" for a damaged game.** It comes back once the game's files are whole again. Until now the
-  button was there and led back to the message, or on Windows to the end of the program.
-- **A file or folder dropped on the page that says the game is damaged goes onto the list,** and the page with the list opens,
-  as with "Add your game files". Until now nothing was to be seen of it.
+- **On Windows the set-up window opened with `--daytona_setup` has no "Play" for a damaged game.** It says that the game is
+  damaged instead. Until now the button was there, and it ended the program with the message about the damaged file.
 - **After an update that could not be installed the cursor is on "Back".** With a pad or the keyboard no button had it until
   you pressed a direction.
 - **Words in `daytona.ini` may have capital letters everywhere.** `stick_speed = Faster`, for one, was refused.
@@ -59,8 +58,6 @@ per-platform build and packaging notes.
   `daytona.ini` is not changed.
 - **`DT_PLUME=0` in the environment no longer leaves the window black.** That old test switch turned the only renderer off. It
   is ignored now, with a line in the log.
-- **Windows: closing the game's window while the disc read error's message is up ends the program with exit code 24** too, as
-  the message's own button does. It was 0.
 - **`THIRD-PARTY-NOTICES.txt` has the right licence texts.** xxHash stood there with the text of its command line tool, which
   is not in this program. Three parts were not named at all: yuv2rgb (inside SDL3), one function from VIXL, and AMD's D3D12
   Memory Allocator.
