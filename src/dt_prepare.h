@@ -56,6 +56,15 @@ using ProgressFn = std::function<void(double fraction, const std::string& text)>
 size_t UnpackPackage(const std::filesystem::path& package, const std::filesystem::path& out,
                      const ProgressFn& progress, const std::atomic<bool>* cancel = nullptr);
 
+// Asked before anything is unpacked or copied. Free bytes on the volume that holds `path` (or the nearest
+// folder above it that exists); 0 when that cannot be told. kSpareBytes: kept free beyond what is written.
+uint64_t FreeBytes(std::filesystem::path path);
+inline constexpr uint64_t kSpareBytes = 64u << 20;
+
+// Can files be made in `partial`, the folder the game is put together in? Makes the folder and tries it with
+// one small file. The folder is left for the caller to remove, as with UnpackPackage.
+bool CanWriteIn(const std::filesystem::path& partial);
+
 // Records in `game` which package it was unpacked from, so a later
 // `--prepare` with the same package finds it done.
 void WriteMarker(const std::filesystem::path& game, const Identity& identity);

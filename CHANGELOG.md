@@ -8,6 +8,13 @@ per-platform build and packaging notes.
 
 ## v1.3.5 — unreleased
 
+**New**
+
+- **A folder that cannot be written, or a drive with too little room, is said before your game is unpacked.** Both the set-up
+  window and `--prepare` (what RecompLauncher uses) look first, name the folder, and leave everything as it was. The window
+  knew about the room already; a folder it may not write to was told in the system's own words, and `--prepare` stopped
+  part of the way.
+
 **Fixed**
 
 - **After the last "Remove" in the set-up window the cursor goes to a button.** With a pad or the keyboard no button had it

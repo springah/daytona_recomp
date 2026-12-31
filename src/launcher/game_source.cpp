@@ -33,7 +33,6 @@ namespace {
 constexpr int kMaxArchiveDepth = 2;
 constexpr int kMaxFolderDepth = 6;
 constexpr size_t kMaxFolderEntries = 20000;  // a folder scan stops looking past this many entries
-constexpr uint64_t kSpareBytes = 64u << 20;  // kept free beyond what an operation needs
 constexpr size_t kChunk = 1u << 20;
 constexpr size_t kMaxIgnoredShown = 6;
 
@@ -66,16 +65,8 @@ std::string OneLine(std::string s) {
   return s;
 }
 
-// Free bytes on the volume that holds `path` (or the nearest ancestor that exists).
-uint64_t FreeBytes(fs::path path) {
-  std::error_code ec;
-  path = fs::absolute(path, ec);
-  while (!path.empty() && !fs::exists(path, ec) && path.has_parent_path() && path.parent_path() != path) {
-    path = path.parent_path();
-  }
-  const auto info = fs::space(path, ec);
-  return ec ? 0 : uint64_t(info.available);
-}
+using dt_prepare::FreeBytes;
+using dt_prepare::kSpareBytes;
 
 bool SamePlace(const fs::path& a, const fs::path& b) {
   std::error_code ec;
@@ -373,6 +364,12 @@ class Runner {
                              " needed in " + Utf8(work) + ", " + FormatBytes(free_bytes) + " free)" + by_hand + ".");
       return;
     }
+    if (!dt_prepare::CanWriteIn(partial_)) {  // (a game folder on the list can still be played where it is)
+      Note(Level::kWarn, label + " could not be opened: could not write to " + Utf8(work) +
+                             ". Put this program in a folder you can write to, or unzip the file by hand somewhere else, add "
+                             "that folder and play from where it is.");
+      return;
+    }
     const fs::path dest = work / ("daytona_unpack_" + std::to_string(++unpack_counter_));
     fs::remove_all(dest, ec);
     fs::create_directories(dest, ec);
@@ -490,8 +487,20 @@ class Runner {
     }
   }
 
+  // Said before anything is unpacked or copied, in plain words: a program kept in a folder it may not write to (Program
+  // Files, a read-only drive) would otherwise stop at its first file with the system's own error text.
+  void NeedWritable() {
+    if (!dt_prepare::CanWriteIn(partial_)) {
+      throw dt_prepare::Failure("could not write to " + Utf8(opt_.assets_dir.parent_path()) +
+                                ". Put this program in a folder you can write to (one in your Documents, for "
+                                "example), not in Program Files or on a read-only drive, and start it again. Nothing "
+                                "was changed.");
+    }
+  }
+
   void InstallPackage(const Item& item) {
     NeedSpace(item.identity.size);
+    NeedWritable();
     progress_.Say("unpacking " + item.label + " into " + Utf8(opt_.assets_dir));
     const size_t files = dt_prepare::UnpackPackage(
         item.path, partial_,
@@ -582,6 +591,7 @@ class Runner {
       throw Unreadable(at == item.path ? fs::path() : at.lexically_relative(item.path));
     }
     NeedSpace(total);
+    NeedWritable();
     progress_.Say("copying " + item.label + " (" + std::to_string(files.size()) + " files, " + FormatBytes(total) +
                   ") into " + Utf8(opt_.assets_dir));
     uint64_t done = 0;

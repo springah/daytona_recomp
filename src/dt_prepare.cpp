@@ -229,6 +229,30 @@ void ExtractFile(const fs::path& package, const Entry& entry, const fs::path& de
 
 }  // namespace
 
+uint64_t FreeBytes(fs::path path) {
+    std::error_code ec;
+    path = fs::absolute(path, ec);
+    while (!path.empty() && !fs::exists(path, ec) && path.has_parent_path() && path.parent_path() != path) {
+        path = path.parent_path();
+    }
+    const auto info = fs::space(path, ec);
+    return ec ? 0 : uint64_t(info.available);
+}
+
+bool CanWriteIn(const fs::path& partial) {
+    std::error_code ec;
+    fs::create_directories(partial, ec);
+    if (!fs::is_directory(partial, ec)) return false;
+    const fs::path probe = partial / "daytona-write-test.tmp";
+    bool ok = false;
+    {
+        std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+        ok = out && (out << "x") && out.flush();
+    }
+    fs::remove(probe, ec);
+    return ok;
+}
+
 fs::path FreeName(const fs::path& folder) {
     fs::path name = folder / "game.before";
     for (int i = 2; fs::exists(fs::symlink_status(name)); ++i) name = folder / ("game.before." + std::to_string(i));
@@ -513,8 +537,22 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         return 0;
     }
 
+    // Said before anything is unpacked, in the set-up window's words, not by a write that fails part way. (Free
+    // space that cannot be told is no reason to stop: a drive that is full to the last byte fails the write test.)
+    const uint64_t needed = identity.size + kSpareBytes;
+    const uint64_t free_bytes = FreeBytes(data_root);
+    if (free_bytes != 0 && free_bytes < needed) {
+        throw Failure("not enough free disk space in " + Utf8(data_root) + " (" +
+                      daytona::launcher::FormatBytes(needed) + " needed, " +
+                      daytona::launcher::FormatBytes(free_bytes) + " free). Nothing was changed.");
+    }
+
     size_t extracted = 0;
     try {
+        if (!CanWriteIn(partial)) {
+            throw Failure("Could not write to " + Utf8(data_root) +
+                          ". Is it read-only, full, or on a drive that is not connected? Nothing was changed.");
+        }
         extracted = UnpackPackage(package, partial, &Progress);
         Progress(0.98, "Finishing");
         // The unpacking itself does not notice a package that is damaged inside. What is in game/ stays then.
