@@ -46,6 +46,9 @@ per-platform build and packaging notes.
 - **When the graphics card refuses memory for a picture,** the settings menu leaves out what needed it, and the game's
   brightness curve is sent again with a later picture. The game could crash there, or go on without the curve until the game
   changed it.
+- **`THIRD-PARTY-NOTICES.txt` has the right licence texts.** xxHash stood there with the text of its command line tool, which
+  is not in this program. Three parts were not named at all: yuv2rgb (inside SDL3), one function from VIXL, and AMD's D3D12
+  Memory Allocator.
 
 **Changed**
 
@@ -69,8 +72,8 @@ per-platform build and packaging notes.
   your other settings stay as they are. `menu_pauses_game`, which only that screen had, went with it.
 - **The released program has only its own renderer.** The emulated one, which `--gpu_plugin=xenos` switched to, is not in it
   any more. A shortcut or command that still has that switch starts the game all the same, with its own renderer, and one
-  line in the log says so; the switch can be left out. A line `gpu_plugin = xenos`, which versions up to v1.2.12 could leave in `daytona.ini`, does no harm: it is taken out
-  and the game starts. The program is smaller by that.
+  line in the log says so; the switch can be left out. A line `gpu_plugin = xenos`, which versions up to v1.2.12 could leave
+  in `daytona.ini`, does no harm: it is taken out and the game starts. The program is smaller by that.
 - For those who build it: the emulated renderer is still there as the reference for pictures, in a build configured with
   `-DDT_EMULATED_GPU=ON`; both stage scripts refuse such a build. With it there is no settings screen, no achievements list
   and no unlock notice any more: F4 and F7 do nothing, the settings are what `daytona.ini` says, and an unlock is still
