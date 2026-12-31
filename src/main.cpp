@@ -14,7 +14,6 @@
 #include "dt_music.h"
 #include "dt_music_import.h"
 #include "dt_null_audio.h"
-#include "dt_overlay_font.h"
 #include "dt_plume.h"
 #include "dt_stick.h"
 #include "dt_prepare.h"
@@ -42,6 +41,7 @@
 #include <rex/system/achievement_manager.h>
 #include <rex/ui/overlay/achievement_icon_cache.h>
 #include <rex/ui/overlay/toast_overlay.h>
+#include <ports_menu/fonts.h>
 #include <ports_menu/ports_menu.h>
 #include <ports_menu_rexglue/ini_edit.h>
 #include <imgui.h>
@@ -1429,50 +1429,20 @@ private:
 
 // ── The overlay's font ───────────────────────────────────────────────────────
 // The SDK's ImGui font is ProggyTiny at 10 px, a pixel font. The settings menu, its
-// notices, the line of keys at the start and the set-up window draw with Roboto
-// Medium instead (dt_overlay_font.h, a Latin subset embedded in the executable),
-// baked at the sizes the ports_menu library picks from (pmenu::pick_font: by the
-// window's size and "Menu text size"), so it is always drawn 1:1 at the size it was
-// rasterised at.
+// notices, the line of keys at the start and the set-up window draw with the
+// ports_menu library's own font instead (Noto Sans), in the sizes it asks for.
 //
 // ProggyTiny stays the atlas's first (default) font: the debug overlay and
-// anything else of the SDK's still use it. The order is the atlas's too: another one
-// moves the letters in it, and a pixel at their edges can change.
-constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f,
-                                       16.0f, 23.0f, 30.0f, 45.0f, 62.0f, 76.0f};
-ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
+// anything else of the SDK's still use it.
+std::vector<ImFont*> g_fonts;   // smallest first; empty before the atlas is made
 
-void AddOverlayFonts(ImFontAtlas* atlas) {
-    static const ImWchar kRanges[] = {0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C,
-                                      0x201D, 0x2022, 0x2022, 0x2026, 0x2026, 0};
-    const auto add = [atlas](float size) {
-        ImFontConfig config;
-        config.OversampleH = 2;
-        config.OversampleV = 1;
-        std::snprintf(config.Name, sizeof(config.Name), "Roboto Medium %.0fpx (overlay)", size);
-        return atlas->AddFontFromMemoryCompressedTTF(dt_overlay_font_compressed_data,
-                                                     int(dt_overlay_font_compressed_size), size, &config,
-                                                     kRanges);
-    };
-    for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) g_overlay_fonts[i] = add(kOverlayFontSizes[i]);
-}
-
-// Those fonts, smallest first; empty before the atlas is made.
-std::vector<ImFont*> MenuFonts() {
-    std::vector<ImFont*> fonts(std::begin(g_overlay_fonts), std::end(g_overlay_fonts));
-    std::erase(fonts, nullptr);
-    std::ranges::sort(fonts, {}, [](const ImFont* font) { return font->LegacySize; });
-    return fonts;
-}
+// Once for the one atlas of this run (two drawers name it, and only one of them is ever made). UI thread.
+void AddOverlayFonts(ImFontAtlas* atlas) { g_fonts = pmenu::add_fonts(*atlas); }
 
 // The font of what the port itself writes in the settings menu's look (the set-up window): the library's
 // own pick, so that it always has the menu's size. No second rule here. nullptr before the atlas is made.
 ImFont* PickNoticeFont(ImVec2 display) {
-    const std::vector<ImFont*> fonts = MenuFonts();
-    const pmenu::TextSize size = g_ini_picked.text_size == "larger"  ? pmenu::TextSize::Larger
-                                 : g_ini_picked.text_size == "large" ? pmenu::TextSize::Large
-                                                                     : pmenu::TextSize::Normal;
-    return pmenu::pick_font(fonts.data(), int(fonts.size()), display, size);
+    return pmenu::pick_font(g_fonts.data(), int(g_fonts.size()), display, pmenu::text_size_of(g_ini_picked.text_size));
 }
 
 // The overlay's drawer, for the input system's "the gamepads are taken"
@@ -2985,7 +2955,7 @@ protected:
             rex::Runtime* rt = runtime();
             return rt != nullptr ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
         };
-        host.overlay.fonts = MenuFonts();
+        host.overlay.fonts = g_fonts;
         host.overlay.quit = [this](const char* source) { RequestQuit(source); };
         host.overlay.screen_up = [this](bool up) { NoteOverlayScreen(up); };
         host.achievements = [this]() -> rex::system::AchievementManager* {

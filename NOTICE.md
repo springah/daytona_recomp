@@ -45,7 +45,8 @@ are likewise separate projects, and so are the decoders in
 `thirdparty/audio_decoders` (dr_mp3 and dr_flac, MIT-0; stb_vorbis, MIT). The
 full set of licences that ships with a binary bundle is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-The settings overlay's font, embedded in the executable as `src/dt_overlay_font.h`,
-is a Latin subset of **Roboto Medium** (Copyright 2011 Google Inc.), licensed
-**Apache-2.0** (`dist/Roboto.LICENSE`, reproduced in `THIRD-PARTY-NOTICES.txt`);
-`scripts/make_overlay_font.sh` regenerates it from Dear ImGui's copy of the font.
+The font of the settings menu, the notices and the set-up window, embedded in the
+executable, is a subset of **Noto Sans Regular** (Copyright 2022 The Noto Project
+Authors), licensed under the **SIL Open Font License 1.1**. It is part of the
+ports_menu library (`thirdparty/ports_menu`, whose `licenses/NotoSans-OFL.txt` is
+reproduced in `THIRD-PARTY-NOTICES.txt`).

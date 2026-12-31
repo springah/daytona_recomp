@@ -25,7 +25,7 @@ TITLE_RULE_LEN=46                             # length of the "====" line under 
 SDK_PARTS="rexruntime"                        # what the SDK entry says the bundle ships
 USE_TRACY=1                                   # 1 if TracyClient ships in the bundle
 # Repo-relative licence files that must exist (a submodule this port vendors itself).
-REQUIRED_FILES=(thirdparty/plume/LICENSE thirdparty/ports_menu/LICENSE)
+REQUIRED_FILES=(thirdparty/plume/LICENSE thirdparty/ports_menu/LICENSE thirdparty/ports_menu/licenses/NotoSans-OFL.txt)
 # Extra components, "name|licence|upstream|licence path (relative to the SDK, else to the repo)".
 # AFTER_SDK entries are listed straight after the SDK entry, AT_END ones after the SDK's own list.
 COMPONENTS_AFTER_SDK=(
@@ -34,7 +34,7 @@ COMPONENTS_AFTER_SDK=(
   "ports_menu (in-game settings menu)|BSD-3-Clause|https://github.com/springah/ports_menu|thirdparty/ports_menu/LICENSE"
 )
 COMPONENTS_AT_END=(
-  "Roboto Medium (font, settings overlay; Latin subset embedded in the executable)|Apache-2.0|https://github.com/googlefonts/roboto|dist/Roboto.LICENSE"
+  "Noto Sans (font of the settings menu and the set-up window; a subset inside ports_menu, embedded in the executable)|OFL-1.1|https://github.com/notofonts/latin-greek-cyrillic|thirdparty/ports_menu/licenses/NotoSans-OFL.txt"
   # LICENSE of the author's repository, github.com/bluescan/proggyfonts at 139ec08a, git blob 1dfb54d9.
   "ProggyClean (font inside Dear ImGui) and ProggyTiny (font of the SDK's own screens)|MIT|https://github.com/bluescan/proggyfonts|dist/Proggy.LICENSE"
   "puff (zlib contrib; the music import's deflate decoder is adapted from it)|Zlib|https://github.com/madler/zlib/tree/develop/contrib/puff|dist/puff.LICENSE"
