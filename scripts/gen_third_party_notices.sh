@@ -30,6 +30,7 @@ REQUIRED_FILES=(thirdparty/plume/LICENSE thirdparty/ports_menu/LICENSE thirdpart
 # AFTER_SDK entries are listed straight after the SDK entry, AT_END ones after the SDK's own list.
 COMPONENTS_AFTER_SDK=(
   "plume (render interface behind the native renderer)|MIT|https://github.com/renderbag/plume|thirdparty/plume/LICENSE"
+  "D3D12 Memory Allocator (Windows)|MIT|https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator|thirdparty/plume/contrib/D3D12MemoryAllocator/LICENSE.txt"
   "smol-v (SPIR-V compression, Vulkan path)|MIT / public domain|https://github.com/aras-p/smol-v|thirdparty/smol-v/license.txt"
   "ports_menu (in-game settings menu)|BSD-3-Clause|https://github.com/springah/ports_menu|thirdparty/ports_menu/LICENSE"
 )
