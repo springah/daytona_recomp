@@ -1465,7 +1465,7 @@ std::vector<ImFont*> MenuFonts() {
     return fonts;
 }
 
-// The font of what the port itself writes beside the settings menu (the line of keys, the set-up window): the library's
+// The font of what the port itself writes in the settings menu's look (the set-up window): the library's
 // own pick, so that it always has the menu's size. No second rule here. nullptr before the atlas is made.
 ImFont* PickNoticeFont(ImVec2 display) {
     const std::vector<ImFont*> fonts = MenuFonts();
@@ -1505,58 +1505,6 @@ void RegisterNativeVsyncSetting() {
     // reader left waiting for a setting of this name is applied as it registers.)
     rex::cvar::RegisterFlag(std::move(entry));
 }
-
-// The line of keys shown over the first pictures of a run (ShowStartupHint):
-// the SDK's start-up toast (top centre, fades in and out, takes no input, owns
-// itself), in the font of the settings menu's own notices.
-class DtStartupHint final : public rex::ui::ImGuiDialog {
-public:
-    static void Show(rex::ui::ImGuiDrawer* drawer, std::string text) {
-        new DtStartupHint(drawer, std::move(text));
-    }
-
-protected:
-    void OnDraw(ImGuiIO& io) override {
-        constexpr float kSeconds = 10.0f, kFadeIn = 0.3f, kFadeOut = 1.0f;
-        // From the first picture it is drawn on, so a slow start does not eat it.
-        if (start_ < 0.0) start_ = ImGui::GetTime();
-        const float elapsed = float(ImGui::GetTime() - start_);
-        if (elapsed >= kSeconds) {
-            Close();
-            return;
-        }
-        float alpha = 1.0f;
-        if (elapsed < kFadeIn) {
-            alpha = elapsed / kFadeIn;
-        } else if (elapsed > kSeconds - kFadeOut) {
-            alpha = (kSeconds - elapsed) / kFadeOut;
-        }
-        ImFont* font = PickNoticeFont(io.DisplaySize);
-        if (font != nullptr) ImGui::PushFont(font, font->LegacySize);
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.022f),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-        ImGui::SetNextWindowBgAlpha(0.65f * alpha);
-        constexpr ImGuiWindowFlags kFlags =
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-            ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("##dt_startup_hint", nullptr, kFlags)) {
-            ImGui::PushTextWrapPos(io.DisplaySize.x * 0.95f);   // (a long path of saves that cannot be read)
-            ImGui::TextUnformatted(text_.c_str());
-            ImGui::PopTextWrapPos();
-        }
-        ImGui::End();
-        ImGui::PopStyleVar();
-        if (font != nullptr) ImGui::PopFont();
-    }
-
-private:
-    DtStartupHint(rex::ui::ImGuiDrawer* drawer, std::string text)
-        : ImGuiDialog(drawer), text_(std::move(text)) {}
-    std::string text_;
-    double start_ = -1.0;
-};
 
 }  // namespace
 
@@ -2788,12 +2736,16 @@ protected:
     }
 
     // The keys worth knowing, shown for ten seconds over the first pictures of a
-    // run. The SDK shows such a line under its own presenter only (the sibling
-    // ports get it there); under the native renderer this is it. Off with
-    // [Display] startup_hint = false. From the pre-draw hook.
+    // run: a notice of the settings menu's, at the top. The SDK shows such a line
+    // under its own presenter only; under the native renderer this is it. Off with
+    // [Display] startup_hint = false. From the pre-draw hook, so after the menu's
+    // SetUp and on the thread that draws it.
     void ShowStartupHint() {
-        if (startup_hint_done_ || overlay_imgui_ == nullptr) return;
+        if (startup_hint_done_ || settings_menu_ == nullptr) return;
         startup_hint_done_ = true;
+        const auto show = [this](std::string text) {
+            settings_menu_->NoticeIn(pmenu::NoticeAt::TopCentre, "", std::move(text), pmenu::Icon(), 10.0f);
+        };
         // A line of daytona.ini that was not understood is said here even with
         // the keys switched off: the log is the only other place that says it.
         std::string trouble;
@@ -2807,7 +2759,7 @@ protected:
             trouble += (trouble.empty() ? "" : "\n") + saves + "\n(what to do: Settings, Debug, at the end)";
         }
         if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
-            if (!trouble.empty()) DtStartupHint::Show(overlay_imgui_.get(), std::move(trouble));
+            if (!trouble.empty()) show(std::move(trouble));
             return;
         }
         std::string text = "F4 or Start+Select - Settings";
@@ -2818,7 +2770,7 @@ protected:
         add("bind_fullscreen", "Fullscreen");
         add("bind_achievements", "Achievements");
         if (!trouble.empty()) text += "\n" + trouble;
-        DtStartupHint::Show(overlay_imgui_.get(), std::move(text));
+        show(std::move(text));
     }
 
     // The settings menu is up over the game, or gone again. During a race the
