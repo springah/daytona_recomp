@@ -24,6 +24,8 @@ per-platform build and packaging notes.
 - **When the folder you chose to play from is gone and the installed copy is damaged, the set-up window says so.** "Play the
   installed copy" was missing without a reason. For files you changed yourself the window now names the way through,
   `DT_ANY_GAME_FILES=1`, as the message box does.
+- **A damaged game that you put right yourself while the set-up window is open gets its "Play" back** when you return to the
+  window. It had to be opened again before.
 
 ## v1.3.4 — 2026-12-31
 

@@ -820,10 +820,23 @@ std::filesystem::path LauncherDialog::PlayRoot() const {
   return !env_.current_root.empty() ? env_.current_root : env_.assets_dir;
 }
 
-// When the window opens and after an install, not for every picture: it reads the game's files.
+// When the window opens, after an install and in LookAgain, not for every picture: it reads the game's files.
 void LauncherDialog::LookAtGame() {
   const std::filesystem::path root = PlayRoot();
   game_whole_ = GameInPlace(root) && (!env_.whole || env_.whole(root));
+}
+
+void LauncherDialog::LookAgain() {
+  if (game_whole_ || worker_.joinable() || update_install_.valid() || files_changed_) {
+    return;
+  }
+  LookAtGame();
+  if (game_whole_) {
+    REXLOG_WARN("Launcher: the game's files are whole again");
+    if (page_ == Page::kDamaged) {
+      GoTo(Page::kSetup);
+    }
+  }
 }
 
 void LauncherDialog::StartInstall(std::vector<std::filesystem::path> sources, bool records_stamp, bool no_copy) {

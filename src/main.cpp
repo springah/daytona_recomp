@@ -1853,7 +1853,11 @@ protected:
                 return why ? why->page : std::string();
             };
         }
-        env.whole = [](const std::filesystem::path& game) { return !dt_game_files::WhyNot(game); };
+        env.whole = [this](const std::filesystem::path& game) {
+            const bool whole = !dt_game_files::WhyNot(game);
+            if (whole) damage_shown_ = false;   // put right by hand while the window was open
+            return whole;
+        };
         // (Called after every set-up that worked.)
         env.on_remember_game = [this, ini = overlay_config_path_, base_dir](const std::filesystem::path& game) {
             damage_shown_ = false;
@@ -1910,6 +1914,11 @@ protected:
             REXLOG_WARN("Launcher: file dropped: {}", rex::path_to_utf8(e.filename()));
             dialog->AddSource(e.filename());
         }
+    }
+
+    void OnWindowFocusChanged(bool focused) override {
+        if (!focused) return;
+        if (auto* dialog = daytona::launcher::LauncherDialog::instance()) dialog->LookAgain();
     }
 
     void OnPreSetup(rex::RuntimeConfig& config) override {

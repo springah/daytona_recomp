@@ -101,6 +101,9 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   // A file or folder dropped on the window (UI thread).
   void AddSource(const std::filesystem::path& path);
 
+  // The window has the focus again (UI thread): a game that was damaged may have been put right meanwhile.
+  void LookAgain();
+
   // The program was asked to end while an update exchanges its files, and ends as soon as that is over (UI thread).
   void WillClose() { will_close_ = true; }
   // Asked when the exchange that WillClose was about is over (UI thread). kFailed: the player has not seen that yet, so
