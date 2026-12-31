@@ -2246,8 +2246,8 @@ protected:
         app_context().CallInUIThread([this] {
             if (settings_menu_) settings_menu_->SaveNow();   // quit from the open menu
             if (!MayEnd()) return;
+            dt_menu::StopMusicWork();   // first: EndIfDamageShown may end the program
             EndIfDamageShown();
-            dt_menu::StopMusicWork();
             CloseWindow();
         });
     }
@@ -2258,8 +2258,8 @@ protected:
     bool OnWindowCloseRequested() override {
         if (settings_menu_) settings_menu_->SaveNow();
         if (!MayEnd()) return false;
-        EndIfDamageShown();
         dt_menu::StopMusicWork();
+        EndIfDamageShown();
         return true;
     }
 

@@ -26,6 +26,8 @@ per-platform build and packaging notes.
   `DT_ANY_GAME_FILES=1`, as the message box does.
 - **A damaged game that you put right yourself while the set-up window is open gets its "Play" back** when you return to the
   window. It had to be opened again before.
+- **When the game's disc read error ends the program, a song that is being copied or imported is cancelled first.** It could
+  leave an unfinished file in the music folder.
 
 ## v1.3.4 — 2026-12-31
 

@@ -8,6 +8,7 @@
 #include "dt_frame_probe.h"
 #include "dt_game_files.h"
 #include "dt_guest_mem.h"
+#include "dt_menu_music.h"
 #include "dt_shader_dump.h"
 #include "dt_aspect.h"
 #include "dt_plume.h"
@@ -1339,9 +1340,11 @@ REX_HOOK_RAW(UiShowSignin) {
 }
 
 // UiShowDirtyDiscError: XamShowDirtyDiscErrorUI. The SDK shows its message and ends the program; noted for a window
-// that is closed meanwhile (main.cpp, EndIfDamageShown).
+// that is closed meanwhile (main.cpp, EndIfDamageShown). A song that is being copied or imported is cancelled first: the
+// program ends inside the SDK then, and would leave an unfinished file.
 REX_HOOK_RAW(UiShowDirtyDiscError) {
     dt_game_files::NoteDiscError();
+    dt_menu::StopMusicWork();
     __imp__sub_8220F250(ctx, base);
 }
 
