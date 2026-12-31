@@ -390,8 +390,8 @@ target_link_libraries(rexgpu-plume PRIVATE rexruntime)
 option(DT_EMULATED_GPU "Build the SDK's emulated GPU in too, for --gpu_plugin=xenos (developers only, never for a release)" OFF)
 if(DT_EMULATED_GPU)
     rexglue_setup_target(daytona GPU_PLUGINS xenos plume)
-    # This file only: a definition for the whole target would compile the game's code again.
-    set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS DT_EMULATED_GPU)
+    # These files only: a definition for the whole target would compile the game's code again.
+    set_property(SOURCE src/main.cpp src/dt_plume.cpp APPEND PROPERTY COMPILE_DEFINITIONS DT_EMULATED_GPU)
     message(STATUS "daytona: DT_EMULATED_GPU is on: not for a release")
 else()
     rexglue_setup_target(daytona GPU_PLUGINS plume)

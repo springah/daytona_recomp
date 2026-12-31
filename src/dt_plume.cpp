@@ -1089,7 +1089,8 @@ FetchedAttribute DecodeVfetch(uint32_t w0, uint32_t w1, uint32_t w2) {
 // The stock rexglue port, without the native renderer, is the v1.0.x line of
 // tags. `main` is this build.
 //
-// DT_PLUME=0 still reverts, in place, for A/B against the old path.
+// DT_PLUME=0 still reverts, in place, for A/B against the old path, in a build that has it (DT_EMULATED_GPU).
+// In the ordinary build there is nothing else that draws: the switch is ignored, with a line in the log (Init).
 // Set by main.cpp's OnPreSetup when the run's configuration cannot host the
 // native renderer (an explicit --gpu_plugin=xenos: two renderers on one window
 // died silently ~4s after launch, measured 2026-08-09). Checked on every
@@ -1215,11 +1216,15 @@ static bool FifoAsked() {
 
 bool Enabled() {
     if (g_force_disabled) return false;
+#ifdef DT_EMULATED_GPU
     static const bool on = [] {
         const char* p = std::getenv("DT_PLUME");
         return p == nullptr || std::atoi(p) != 0;
     }();
     return on;
+#else
+    return true;
+#endif
 }
 
 void VtxPlanSelfTest();   // defined beside CheckVtxPlan, below
@@ -1231,6 +1236,11 @@ bool Init() {
     g_init_attempted = true;
 
     REXLOG_WARN("bringing up the native renderer");
+#ifndef DT_EMULATED_GPU
+    if (const char* p = std::getenv("DT_PLUME"); p != nullptr && std::atoi(p) == 0) {
+        REXLOG_WARN("DT_PLUME={} is ignored: this build has no other renderer", p);
+    }
+#endif
 
     // The console's backbuffer persists across a present, so ours does too, and
     // only the guest's clear clears it. DT_PLUME_PERSIST=0 goes back to
