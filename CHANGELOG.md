@@ -6,6 +6,13 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.3.5 — unreleased
+
+**Fixed**
+
+- **After the last "Remove" in the set-up window the cursor goes to a button.** With a pad or the keyboard no button had it
+  until you pressed a direction.
+
 ## v1.3.4 — 2026-12-31
 
 **New**
