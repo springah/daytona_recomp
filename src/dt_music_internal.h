@@ -2,6 +2,8 @@
 // from a disc the player provides (dt_music_import.cpp). Not for anything else.
 #pragma once
 
+#include "dt_loudness.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -12,11 +14,12 @@
 namespace dt_music::detail {
 
 // Bumped when the converter's output changes, so songs converted by an older build are made again.
-constexpr int kConverterVersion = 2;
-constexpr double kLevelTargetDb = -15.5;
-constexpr double kPeakCeilingDb = -1.0;
-constexpr double kMaxGainDb = 12.0;
-constexpr double kSilenceDb = -60.0;
+constexpr int kConverterVersion = 3;
+// How loud a converted song is made (LUFS, dt_loudness.h): the mean of the game's own eight race
+// songs, which are at -10.7 to -13.0. The ceiling is for the samples as they are encoded: ADX puts
+// about half a dB on a sharp peak, so what the game plays stays under -1 dB.
+constexpr dt_loudness::Limits kLevel = {
+    .target_lufs = -11.7, .max_gain_db = 12.0, .max_held_db = 6.0, .ceiling_db = -1.6, .silence_lufs = -60.0};
 // A longer song is cut here, of whatever kind (memory: a song is held decoded while it is
 // converted; ten minutes of 48 kHz stereo holds about 0.5 GB at the peak).
 constexpr double kMaxSeconds = 10.0 * 60.0;
@@ -108,6 +111,6 @@ bool RewrapAdxV4(const std::vector<uint8_t>& src, const AdxInfo& a, std::vector<
 bool LoopWholeAdx(const std::vector<uint8_t>& src, const AdxInfo& a, std::vector<uint8_t>& out);
 // To `rate` / `channels`, levelled, as 16-bit samples (see dt_music.cpp); `in` is emptied.
 std::vector<int16_t> PrepareSamples(Pcm& in, uint32_t rate, uint32_t channels, bool loop, uint32_t& loop_start,
-                                    uint32_t& loop_end, bool& own_loop, double& gain_db);
+                                    uint32_t& loop_end, bool& own_loop, dt_loudness::Result& level);
 
 }  // namespace dt_music::detail

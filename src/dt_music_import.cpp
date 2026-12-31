@@ -380,7 +380,9 @@ bool DreamcastSong(dt_disc::Disc& disc, const dt_disc::IsoFile& f, std::vector<u
     uint32_t ls = 0, le = 0;
     bool own = false;
     const uint32_t rate = pcm.rate, channels = pcm.channels;
-    const std::vector<int16_t> samples = PrepareSamples(pcm, rate, channels, loop, ls, le, own, gain_db);
+    dt_loudness::Result level;
+    const std::vector<int16_t> samples = PrepareSamples(pcm, rate, channels, loop, ls, le, own, level);
+    gain_db = level.gain_db;
     out = EncodeAdx(samples, channels, rate, loop && own, ls, le);
     return true;
 }
@@ -418,8 +420,8 @@ bool TrackSong(dt_disc::Disc& disc, size_t index, std::vector<uint8_t>& out, dou
     pcm.shrink_to_fit();
     uint32_t ls = 0, le = 0;
     bool own = false;
-    double gain = 0.0;
-    const std::vector<int16_t> samples = PrepareSamples(song, 44100, 2, false, ls, le, own, gain);
+    dt_loudness::Result level;
+    const std::vector<int16_t> samples = PrepareSamples(song, 44100, 2, false, ls, le, own, level);
     out = EncodeAdx(samples, 2, 44100, false, 0, 0);
     return true;
 }
@@ -486,6 +488,14 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, bool co
             if (PathText(it->path().filename()).ends_with(".adx.tmp") && it->last_write_time(one) < old && !one) left.push_back(it->path());
         }
         for (const fs::path& p : left) fs::remove(p, ec);
+    }
+    // The copies in music/ of this set's songs, known by being the same bytes: looked up now, before
+    // a song of the set can come out differently than it once did (a new way of levelling).
+    std::vector<OwnFile> copies_there;
+    for (const std::vector<OwnFile>& files : ReadLibrary(music_dir).slot) {
+        for (const OwnFile& f : files) {
+            if (f.copy && f.twin.parent_path() == out_dir) copies_there.push_back(f);
+        }
     }
     // What this import may write in all (DT_IMPORT_MAX_MB, a test switch, makes it smaller).
     uint64_t budget = kMaxImportBytes;
@@ -613,6 +623,14 @@ ImportReport ImportNow(const fs::path& image, const fs::path& music_dir, bool co
                                           id.kind == Identity::Kind::kDreamcast ? fmt::format(" [level {:+.1f} dB]", gain_db)
                                                                                 : std::string()));
         if (s.known && s.known->place && id.place) placed_bytes[s.known->place] = std::move(bytes);
+    }
+    // A copy goes with its song: left as it was it would count as the player's own from now on, and
+    // go before the set.
+    for (const OwnFile& copy : copies_there) {
+        std::vector<uint8_t> bytes;
+        const int w = ReadFile(copy.twin, bytes) ? WriteSong(copy.path, bytes) : -1;
+        if (w == 1) say(fmt::format("  {}: the copy in music/ is brought up to date too", copy.file));
+        if (w < 0) say(fmt::format("  {}: the copy in music/ could not be brought up to date", copy.file));
     }
     // (Not the full path: this goes into import.txt, and that may be the player's account name.)
     say(fmt::format("Library: {} new, {} already there, {} not imported -> music/imported/{}", r.imported, r.unchanged,

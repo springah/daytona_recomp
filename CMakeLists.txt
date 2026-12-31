@@ -257,6 +257,8 @@ set(DAYTONA_SOURCES
     src/dt_null_audio.cpp
     # [Audio] custom_music: the player's own songs from the music folder (WAV, FLAC, OGG, MP3 -> ADX).
     src/dt_music.cpp
+    # ... made as loud as the game's own songs.
+    src/dt_loudness.cpp
     # ... with the single-file decoders in thirdparty/audio_decoders, which only this file includes.
     src/dt_song_decode.cpp
     # --import_music: the music of the player's Dreamcast / Saturn disc image (.chd, .cue, .gdi).

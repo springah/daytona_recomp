@@ -28,10 +28,11 @@
 //     SDK): the game opens it by its own name and reads the player's song. The game's folder is
 //     never written.
 //
-// Loudness: a converted song is scaled so its RMS is kLevelTargetDb (the game's own race songs
-// are -14.3 to -16.6 dB), less if that would take its peak above kPeakCeilingDb, and never by
-// more than kMaxGainDb; a near-silent file is left as it is. A ready-made ADX keeps its own
-// level, and is used only if it is the plain kind the game's own songs are (PlayableAdx).
+// Loudness: a converted song is made as loud, to the ear, as the game's own race songs (kLevel in
+// dt_music_internal.h; measured and done in dt_loudness.cpp). Peaks that would go too high for
+// that are held back by a limiter, within bounds; a near-silent file is left as it is. A ready-made
+// ADX keeps its own level, and is used only if it is the plain kind the game's own songs are
+// (PlayableAdx).
 //
 // Not done yet: the resampler is linear with no low-pass (88.2 kHz and higher sources alias),
 // the whole-song loop has no fade (a song that does not end near silence clicks as it loops),
@@ -557,7 +558,7 @@ bool DecodeWav(const fs::path& path, Pcm& out, std::string& why) {
 // few samples of silence are put in front for that), and the song is cut at its end. The
 // source's samples are released as soon as they have been used (`in` is left empty).
 std::vector<int16_t> PrepareSamples(Pcm& in, uint32_t rate, uint32_t channels, bool loop, uint32_t& loop_start,
-                                    uint32_t& loop_end, bool& own_loop, double& gain_db) {
+                                    uint32_t& loop_end, bool& own_loop, dt_loudness::Result& level) {
     own_loop = false;
     // Channels first, at the source rate.
     const size_t frames_in = in.frames();
@@ -619,25 +620,12 @@ std::vector<int16_t> PrepareSamples(Pcm& in, uint32_t rate, uint32_t channels, b
         while (LoopDataOffset(channels, uint32_t(ls + pad)) > kMaxDataOffset) pad += kBlockSamples;
     }
     const size_t used = loop ? size_t(le) : frames;
-    // Levelled over what is played: to kLevelTargetDb, never more than kMaxGainDb up, the peak
-    // under kPeakCeilingDb. Near silence (kSilenceDb) is left as it is, so a quiet file used
-    // to mute a song does not become loud hiss.
-    double sum = 0.0, peak = 0.0;
-    for (size_t i = 0; i < used * channels; ++i) {
-        sum += double(res[i]) * res[i];
-        peak = std::max(peak, double(std::fabs(res[i])));
-    }
-    double gain = 1.0;
-    const double rms = used ? std::sqrt(sum / double(used * channels)) : 0.0;
-    if (rms > std::pow(10.0, kSilenceDb / 20.0) && peak > 0.0) {
-        gain = std::pow(10.0, kLevelTargetDb / 20.0) / rms;
-        gain = std::min(gain, std::pow(10.0, kMaxGainDb / 20.0));
-        gain = std::min(gain, std::pow(10.0, kPeakCeilingDb / 20.0) / peak);
-    }
-    gain_db = 20.0 * std::log10(gain);
+    // Levelled over what is played. Near silence is left as it is, so a quiet file used to mute a
+    // song does not become loud hiss.
+    level = dt_loudness::Level(res, used, channels, rate, kLevel);
     std::vector<int16_t> out((pad + used) * channels, 0);
     for (size_t i = 0; i < used * channels; ++i) {
-        const double v = std::clamp(double(res[i]) * gain * 32768.0, -32768.0, 32767.0);
+        const double v = std::clamp(double(res[i]) * 32768.0, -32768.0, 32767.0);
         out[pad * channels + i] = int16_t(std::lround(v));
     }
     loop_start = uint32_t(ls + pad);
@@ -780,7 +768,7 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
         why = "songs are converted into the cache, and cache_path in daytona.ini makes the cache the music folder";
         return false;
     }
-    out = CachePath(song, fmt::format("ch{}|rate{}|loop{}|level{}", channels, rate, orig.loop ? 1 : 0, kLevelTargetDb));
+    out = CachePath(song, fmt::format("ch{}|rate{}|loop{}|lufs{}", channels, rate, orig.loop ? 1 : 0, kLevel.target_lufs));
     if (CacheFileGood(out, channels)) {
         how = "already converted, from the cache";
         return true;
@@ -788,12 +776,12 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
     Pcm pcm;
     if (!Decode(song.path, song.ext, pcm, why)) return false;
     uint32_t loop_start = 0, loop_end = 0;
-    double gain_db = 0.0;
+    dt_loudness::Result level;
     bool own_loop = false;
     const double seconds = double(pcm.frames()) / pcm.rate;
     const bool cut = pcm.cut;
     std::vector<int16_t> samples =
-        PrepareSamples(pcm, rate, channels, orig.loop, loop_start, loop_end, own_loop, gain_db);
+        PrepareSamples(pcm, rate, channels, orig.loop, loop_start, loop_end, own_loop, level);
     const std::vector<uint8_t> adx = EncodeAdx(samples, channels, rate, orig.loop, loop_start, loop_end);
     if (!WriteFileAtomically(out, adx)) {
         why = fmt::format("it was converted but could not be written to {}", rex::path_to_utf8(out.parent_path()));
@@ -805,9 +793,11 @@ bool Prepare(const Song& song, const AdxInfo& orig, fs::path& out, std::string& 
                                            double(loop_start) / rate, double(loop_end) / rate)
                              : std::string("loops over the whole song");
     }
-    how = fmt::format("converted in {} ms: {:.1f} s{}, level {:+.1f} dB, {}", ms(), seconds,
+    how = fmt::format("converted in {} ms: {:.1f} s{}, level {:+.1f} dB{}, {}", ms(), seconds,
                       cut ? fmt::format(" (cut to the first {:.0f} minutes)", kMaxSeconds / 60) : std::string(),
-                      gain_db, loop_text);
+                      level.gain_db,
+                      level.held_db >= 0.05 ? fmt::format(" (peaks held back by up to {:.1f} dB)", level.held_db) : std::string(),
+                      loop_text);
     return true;
 }
 
