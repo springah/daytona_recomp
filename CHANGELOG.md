@@ -46,6 +46,21 @@ per-platform build and packaging notes.
 - **When the graphics card refuses memory for a picture,** the settings menu leaves out what needed it, and the game's
   brightness curve is sent again with a later picture. The game could crash there, or go on without the curve until the game
   changed it.
+- **The set-up window has no "Play" for a damaged game.** It comes back once the game's files are whole again. Until now the
+  button was there and led back to the message, or on Windows to the end of the program.
+- **A file or folder dropped on the page that says the game is damaged goes onto the list,** and the page with the list opens,
+  as with "Add your game files". Until now nothing was to be seen of it.
+- **After an update that could not be installed the cursor is on "Back".** With a pad or the keyboard no button had it until
+  you pressed a direction.
+- **Words in `daytona.ini` may have capital letters everywhere.** `stick_speed = Faster`, for one, was refused.
+- **An unknown word for `anisotropic_filtering` or `refresh_rate` is named,** at the start and in the log, as other lines of
+  `daytona.ini` that are not understood. What is used in its place is as before: 4x, and 60 pictures a second.
+- **A `log_max_file_size_mb` above 100 means 100,** and the log says so. Until now the size stayed at 5 without a word. Your
+  `daytona.ini` is not changed.
+- **`DT_PLUME=0` in the environment no longer leaves the window black.** That old test switch turned the only renderer off. It
+  is ignored now, with a line in the log.
+- **Windows: closing the game's window while the disc read error's message is up ends the program with exit code 24** too, as
+  the message's own button does. It was 0.
 - **`THIRD-PARTY-NOTICES.txt` has the right licence texts.** xxHash stood there with the text of its command line tool, which
   is not in this program. Three parts were not named at all: yuv2rgb (inside SDL3), one function from VIXL, and AMD's D3D12
   Memory Allocator.

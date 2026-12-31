@@ -26,22 +26,22 @@ fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
 v0.9.3.1 tag plus 131 changes, at `3d0348f` (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
-exit after a failed launch and when the title quits itself, the app's own
-"Save to config", a new guest thread named under its lock (a boot crash on
+exit after a failed launch and when the title quits itself, a new guest
+thread named under its lock (a boot crash on
 macOS), and the guest memory's shared-memory name removed as soon as it is
 created. On top of that, the ones this port uses: `1bbef9ae`, the static
 runtime behind the one-file `daytona.exe`; `fb171e1e`, a host can replace a
-kernel export in that build; `3b7137ad`, the app shapes the settings overlay
-(font, hidden and advanced rows, labels, its own rows); `f214bd76`, a
+kernel export in that build; `f214bd76`, a
 steering wheel through SDL with force feedback (`XInputdFF*`);
-`0afa931a`, the overlay's "need a restart" count; `5846d5e9`, a window as
-big as the screen shrinks to fit when it leaves fullscreen; `e3853501`, the
-app can add to the overlay's "Reset all to defaults"; `036d954a`, the log
+`5846d5e9`, a window as
+big as the screen shrinks to fit when it leaves fullscreen; `036d954a`, the log
 says how far a function key got; `fadc8b78`, text input is on only while an
 overlay text box is active (no Steam keyboard over the game on a Deck);
 `e0560d67`, a quit request from the system closes the app; `3ded40dd`, an app
 can set a setting's default; and `8147e210`, keyboard binds with several
-keys, a stick ramp and scripted keys for tests. The later ones are mostly the
+keys, a stick ramp and scripted keys for tests. (The fork's changes to its own
+settings screen are in it too, but this port has its own menu, `ports_menu`,
+and does not use them.) The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture)
 and play on the home network (`net_lan`, off unless the app turns it on). The
