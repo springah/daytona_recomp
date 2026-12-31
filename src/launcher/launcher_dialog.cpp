@@ -327,6 +327,9 @@ void LauncherDialog::AddTyped() {
 }
 
 void LauncherDialog::DrawSetup() {
+  // (the message box's words for it: dt_game_files.cpp)
+  static const std::string kOwnChange =
+      " If you changed a file of it yourself: start the game with DT_ANY_GAME_FILES=1 in the environment, at every start.";
   switch (env_.reason) {
     case Reason::kNewFiles:
       setup_text(
@@ -338,13 +341,19 @@ void LauncherDialog::DrawSetup() {
           "Set-up. Add your game files, then press Install (puts the game where this program looks for it) or Play "
           "from where it is.");
       if (play_existing_ && !game_whole_) {
-        setup_text("The game that is there now is damaged. Add your game files again and install them.", Tone::Marker);
+        setup_text("The game that is there now is damaged. Add your game files again and install them." + kOwnChange,
+                   Tone::Marker);
       }
       break;
     case Reason::kGameMissing:
       setup_text("The game you chose to play from is not there any more:\n" + Utf8(env_.missing_game_path) +
                      "\nPut it back where it was and start again, or add your game files below.",
                  Tone::Marker);
+      if (!game_whole_ && GameInPlace(env_.assets_dir)) {
+        setup_text("There is an installed copy too, but it is damaged. Add your game files again and install them." +
+                       kOwnChange,
+                   Tone::Marker);
+      }
       break;
     case Reason::kNoGame:
       setup_text("This program runs from your own copy of Daytona USA (Xbox 360, Xbox Live Arcade). Put it in the "
