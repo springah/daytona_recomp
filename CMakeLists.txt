@@ -127,6 +127,16 @@ cmake_minimum_required(VERSION 3.25)
 # name, a disc read error has a message, and saves are replaced more safely.
 project(daytona VERSION 1.3.4 LANGUAGES C CXX)
 
+# A preset names the compiler "clang++", and from the second configure on the cache has that bare name in place of the
+# full path that CMake found for it. build.ps1 takes that for another compiler and sets the folder up afresh, and every
+# option set by hand (DT_EMULATED_GPU, RECOMP_TEST_HOOKS) is lost. So the cache gets the path again; CMake itself
+# compares what the name leads to, and still notices a compiler that is another one.
+foreach(_lang C CXX)
+    if(NOT IS_ABSOLUTE "$CACHE{CMAKE_${_lang}_COMPILER}")
+        set(CMAKE_${_lang}_COMPILER "${CMAKE_${_lang}_COMPILER}" CACHE STRING "The compiler, by its full path" FORCE)
+    endif()
+endforeach()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

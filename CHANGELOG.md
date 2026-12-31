@@ -32,6 +32,8 @@ per-platform build and packaging notes.
   and when the folder is the port's own. It looked at the other data files only.
 - **`--prepare` does not call a `default.xex` damaged that it cannot read at the moment,** for one because another program has
   it open.
+- For those who build it: `build.ps1` no longer sets the build folder up afresh every second time, which also lost options
+  set by hand, such as `-DDT_EMULATED_GPU=ON`.
 - For launchers: the words for exit code 24 in `recomplauncher.json` name another program that uses the file as a cause too.
 
 ## v1.3.4 — 2026-12-31
