@@ -51,4 +51,8 @@ std::optional<Refusal> WhyNot(const std::filesystem::path& root);
 // Both in one: with damage it does not return.
 void EndIfDamaged(const std::filesystem::path& root);
 
+// The game has said that it cannot read its disc (stubs.cpp notes it): the SDK's message is up, or the program ends.
+void NoteDiscError();
+bool DiscErrorSeen();
+
 }  // namespace dt_game_files

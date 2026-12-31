@@ -83,6 +83,8 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
     std::string damaged;                // not empty: why the game in place did not start; the window opens on it
     std::function<std::string(const std::filesystem::path& game_root)>
         why_not;  // asked before Play: why that game cannot start, shown instead ("" = it can); may be empty
+    std::function<bool(const std::filesystem::path& game_root)>
+        whole;  // are that game's files all right? There is no Play for a damaged game. May be empty: not looked at
     ImFont* (*pick_font)(ImVec2 display) = nullptr;  // the font for a window of this size; may be null
     std::function<void(const std::filesystem::path& game_root)>
         on_play;  // UI thread; the dialog closes itself right after
@@ -131,6 +133,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
 
   void StartInstall(std::vector<std::filesystem::path> sources, bool records_stamp, bool no_copy);
   std::filesystem::path PlayRoot() const;
+  void LookAtGame();
   void PollWorker();
   void PollPicker();
   void FinishPlay();
@@ -145,6 +148,7 @@ class LauncherDialog final : public rex::ui::ImGuiDialog {
   bool auto_started_ = false;
   bool update_opened_ = false;
   bool play_existing_ = false;  // asked-for window with a game in place: offer Play
+  bool game_whole_ = false;     // LookAtGame: the game that Play would start is there and not damaged
   bool focus_pending_ = true;
   std::function<void()> after_release_;
   bool back_pressed_ = false;

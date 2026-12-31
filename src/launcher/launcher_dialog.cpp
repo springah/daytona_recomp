@@ -156,6 +156,8 @@ LauncherDialog::LauncherDialog(rex::ui::ImGuiDrawer* drawer, Env env) : ImGuiDia
   play_existing_ = env_.reason == Reason::kAsked && GameInPlace(env_.current_root);
   if (!env_.damaged.empty()) {
     page_ = Page::kDamaged;
+  } else {
+    LookAtGame();
   }
   if (!env_.auto_source.empty()) {
     return;  // the scripted route builds its own list in OnDraw
@@ -286,6 +288,9 @@ void LauncherDialog::AddSource(const std::filesystem::path& path) {
   if (page_ == Page::kWorking || path.empty()) {
     return;
   }
+  if (page_ == Page::kDamaged) {   // dropped there: to the list, as with that page's button
+    GoTo(Page::kSetup);
+  }
   std::error_code ec;
   if (!std::filesystem::exists(path, ec)) {
     status_ = "Not found: " + Utf8(path);
@@ -332,6 +337,9 @@ void LauncherDialog::DrawSetup() {
       setup_text(
           "Set-up. Add your game files, then press Install (puts the game where this program looks for it) or Play "
           "from where it is.");
+      if (play_existing_ && !game_whole_) {
+        setup_text("The game that is there now is damaged. Add your game files again and install them.", Tone::Marker);
+      }
       break;
     case Reason::kGameMissing:
       setup_text("The game you chose to play from is not there any more:\n" + Utf8(env_.missing_game_path) +
@@ -465,14 +473,14 @@ void LauncherDialog::DrawSetup() {
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (env_.reason == Reason::kGameMissing && GameInPlace(env_.assets_dir)) {
+  if (env_.reason == Reason::kGameMissing && game_whole_ && GameInPlace(env_.assets_dir)) {
     if (setup_button("Play the installed copy")) {
       REXLOG_WARN("Launcher: the remembered game path is missing; playing the installed copy");
       AfterRelease([this] { FinishPlay(); });
     }
     ImGui::SameLine();
   }
-  if (play_existing_) {
+  if (play_existing_ && game_whole_) {
     if (setup_button("Play")) {
       AfterRelease([this] { FinishPlay(); });
     }
@@ -690,7 +698,9 @@ void LauncherDialog::DrawUpdate() {
     const bool install_offered = update_answered_ && !update_installed_ &&
                                  update_release_.status == Status::kNewer && !update_release_.zip_url.empty() &&
                                  !update_release_.sha_url.empty();
-    if ((!update_answered_ && !update_installed_) || install_offered) {
+    // Nor may an install that failed leave the page without a cursor (its files are as they were).
+    const bool install_failed = update_installed_ && !update_result_.ok;
+    if ((!update_answered_ && !update_installed_) || install_offered || install_failed) {
       setup_foot();
       FocusHere();
     }
@@ -698,7 +708,7 @@ void LauncherDialog::DrawUpdate() {
       AfterRelease([this] { GoTo(Page::kSetup); });
     }
     // Nothing to install (or the player chose not to): straight into the game that is in place.
-    if (play_existing_) {
+    if (play_existing_ && game_whole_) {
       ImGui::SameLine();
       if (setup_button("Play")) {
         AfterRelease([this] { FinishPlay(); });
@@ -758,7 +768,7 @@ void LauncherDialog::DrawDone() {
   }
   ImGui::EndChild();
   setup_foot();
-  const bool can_play = GameInPlace(PlayRoot()) && env_.on_play;
+  const bool can_play = game_whole_ && env_.on_play;
   if (can_play) {
     FocusHere();
     if (setup_button("Play")) {
@@ -799,6 +809,12 @@ std::filesystem::path LauncherDialog::PlayRoot() const {
     return result_.play_root;
   }
   return !env_.current_root.empty() ? env_.current_root : env_.assets_dir;
+}
+
+// When the window opens and after an install, not for every picture: it reads the game's files.
+void LauncherDialog::LookAtGame() {
+  const std::filesystem::path root = PlayRoot();
+  game_whole_ = GameInPlace(root) && (!env_.whole || env_.whole(root));
 }
 
 void LauncherDialog::StartInstall(std::vector<std::filesystem::path> sources, bool records_stamp, bool no_copy) {
@@ -894,6 +910,7 @@ void LauncherDialog::PollWorker() {
     env_.current_is_in_place = result_.remember == InstallResult::Remember::kSet ||
                                (result_.remember == InstallResult::Remember::kKeep && env_.current_is_in_place);
   }
+  LookAtGame();
   GoTo(Page::kDone);
   if (!env_.auto_source.empty()) {
     if (result_.status == Status::kOk && GameInPlace(PlayRoot())) {
@@ -927,6 +944,7 @@ void LauncherDialog::FinishPlay() {
   if (env_.on_play && env_.why_not) {
     env_.damaged = env_.why_not(PlayRoot());
     if (!env_.damaged.empty()) {
+      game_whole_ = false;
       GoTo(Page::kDamaged);
       return;
     }

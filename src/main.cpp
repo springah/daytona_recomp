@@ -32,6 +32,7 @@
 #include <rex/process_exit.h>
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
+#include <rex/system/disc_error.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system.h>
 #include <rex/system/xthread.h>
@@ -210,13 +211,14 @@ std::vector<std::string> g_ini_warnings;
 // Said in the log only: nothing the player has to put right.
 std::vector<std::string> g_ini_notes;
 
-void NoteBadIniValue(std::string_view key, std::string_view value, std::string_view wanted) {
+void NoteBadIniValue(std::string_view key, std::string_view value, std::string_view wanted,
+                     std::string_view instead = "the line is ignored") {
     const size_t dot = key.find('.');
     const std::string section = dot == std::string_view::npos ? std::string() : std::string(key.substr(0, dot));
     const std::string name(dot == std::string_view::npos ? key : key.substr(dot + 1));
     g_ini_warnings.push_back((section.empty() ? std::string() : "[" + section + "] ") + name + " = " +
                              Trim(value) + " is not understood (" + std::string(wanted) +
-                             "); the line is ignored");
+                             "); " + std::string(instead));
 }
 
 bool IsValidUtf8(std::string_view text) {
@@ -871,7 +873,7 @@ std::unordered_map<std::string, std::string> ReadIni(const std::filesystem::path
     return values;
 }
 
-int32_t ParseAnisotropic(std::string_view value) {
+int32_t ParseAnisotropic(std::string_view value, bool* understood) {
     std::string text = Lower(Trim(value));
     if (text == "app" || text == "auto" || text == "default") {
         return -1;
@@ -884,6 +886,7 @@ int32_t ParseAnisotropic(std::string_view value) {
     }
     auto parsed = ParseInt(text);
     if (!parsed) {
+        *understood = false;
         return 3;
     }
     switch (ClampInt(*parsed, 1, 16)) {
@@ -1123,7 +1126,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     // a faster vblank and runs the game's update only 60 times a second, so the speed stays.
     // Until that mode existed this key was accepted and ignored.
     if (auto it = values.find("display.refresh_rate"); it != values.end()) {
-        dt_fps_blend::Set(Trim(it->second));
+        if (const std::string text = Trim(it->second); !dt_fps_blend::Set(text) && !text.empty()) {
+            NoteBadIniValue("display.refresh_rate", text, "display, or a number of pictures a second", "60 is used");
+        }
         g_ini_picked.rate = dt_fps_blend::Setting();
     }
     if (auto value = ini_bool("display.letterbox")) SetCvarBool("present_letterbox", *value);
@@ -1142,8 +1147,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         // `window`: the native renderer draws the game at the window's own size
         // and follows it (scale 0 inside). The Xenos plugin has no such mode
         // and stays at 1.
-        if (const std::string text = Trim(it->second);
-            text == "window" || text == "Window" || text == "WINDOW") {
+        if (const std::string text = Trim(it->second); Lower(text) == "window") {
             dt_plume::SetInternalResolutionScale(0);
             g_ini_picked.scale = 0;
         } else if (auto value = ParseInt(it->second)) {
@@ -1171,8 +1175,9 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     }
     // The game's display mode and the frame target are sized from this once, at start.
     if (auto it = values.find("graphics.aspect_ratio"); it != values.end()) {
-        dt_aspect::SetFromIni(Trim(it->second));
-        if (std::string text = Trim(it->second); !text.empty()) g_ini_picked.aspect = text;
+        const std::string text = Lower(Trim(it->second));
+        dt_aspect::SetFromIni(text);
+        if (!text.empty()) g_ini_picked.aspect = text;
     }
     if (auto it = values.find("graphics.hud_position"); it != values.end()) {
         // "edge" is read too; anything else is centre.
@@ -1197,7 +1202,11 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         g_ini_picked.gamma_ramp = *value;
     }
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
-        const int32_t level = ParseAnisotropic(it->second);
+        bool understood = true;
+        const int32_t level = ParseAnisotropic(it->second, &understood);
+        if (!understood && !Trim(it->second).empty()) {
+            NoteBadIniValue("graphics.anisotropic_filtering", it->second, "app, off, 2, 4, 8 or 16", "4 is used");
+        }
         g_ini_picked.anisotropic =
             level < 0 ? std::string("app") : level == 0 ? std::string("off") : std::to_string(1 << (level - 1));
         // The native renderer takes it directly, as 2..16 (the emulated one's
@@ -1250,8 +1259,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
                                     std::pair{"controller.stick_response", "stick_response"},
                                     std::pair{"controller.stick_speed", "stick_speed"}}) {
         if (auto it = values.find(key); it != values.end()) {
-            // (An empty value is one too: `steering_axis =` is auto.)
-            if (!rex::cvar::SetFlagByName(cvar, Trim(it->second)) && rex::cvar::GetFlagInfo(cvar) != nullptr) {
+            if (!rex::cvar::SetFlagByName(cvar, Lower(Trim(it->second))) && rex::cvar::GetFlagInfo(cvar) != nullptr) {
                 NoteBadIniValue(key, it->second, "not one of this setting's values");
             }
         }
@@ -1296,7 +1304,12 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     ini_word("diagnostics.log_level", "log_level", true);
     if (auto value = ini_int("diagnostics.log_max_files")) SetCvarInt("log_max_files", ClampInt(*value, 1, 50));
     if (auto value = ini_int("diagnostics.log_max_file_size_mb")) {
-        SetCvarInt("log_max_file_size_mb", ClampInt(*value, 1, 256));
+        constexpr int32_t kMost = 100;   // the SDK's own limit: it refuses more, and the size stayed 5 without a word
+        if (*value > kMost) {
+            g_ini_notes.push_back("[Diagnostics] log_max_file_size_mb = " + std::to_string(*value) + " is more than a log "
+                                  "can have; " + std::to_string(kMost) + " is used");
+        }
+        SetCvarInt("log_max_file_size_mb", ClampInt(*value, 1, kMost));
     }
 
     return settings;
@@ -1838,6 +1851,7 @@ protected:
                 return why ? why->page : std::string();
             };
         }
+        env.whole = [](const std::filesystem::path& game) { return !dt_game_files::WhyNot(game); };
         // (Called after every set-up that worked.)
         env.on_remember_game = [this, ini = overlay_config_path_, base_dir](const std::filesystem::path& game) {
             damage_shown_ = false;
@@ -2239,8 +2253,14 @@ protected:
     }
 
     // The set-up window has said that the game is damaged, and no other was set up since: the program ends with the
-    // code that a message box would have ended it with.
+    // code that a message box would have ended it with. So it does when the game's disc read error has its box up: the
+    // box's own button ends it with that code too.
     void EndIfDamageShown() {
+        if (dt_game_files::DiscErrorSeen()) {
+            REXLOG_WARN("disc error: closed while its message was up; the program ends with code {}",
+                        rex::system::kDiscErrorExitCode);
+            rex::FlushAndEndProcess(rex::system::kDiscErrorExitCode);
+        }
         if (!damage_shown_) return;
         StopSetupFrames();
         rex::FlushAndEndProcess(dt_game_files::kDamaged);

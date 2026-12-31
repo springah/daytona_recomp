@@ -6,6 +6,7 @@
 #include "daytona_symbols.h"
 #include "dt_d3d9_trace.h"
 #include "dt_frame_probe.h"
+#include "dt_game_files.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_dump.h"
 #include "dt_aspect.h"
@@ -1335,6 +1336,13 @@ REX_HOOK_RAW(UiShowSignin) {
     __imp__sub_8220F1D0(ctx, base);
     if (ShouldLog(n))
         REXLOG_INFO("Daytona UiShowSignin exit #{} result={:08X}", n, ctx.r3.u32);
+}
+
+// UiShowDirtyDiscError: XamShowDirtyDiscErrorUI. The SDK shows its message and ends the program; noted for a window
+// that is closed meanwhile (main.cpp, EndIfDamageShown).
+REX_HOOK_RAW(UiShowDirtyDiscError) {
+    dt_game_files::NoteDiscError();
+    __imp__sub_8220F250(ctx, base);
 }
 
 // ── User / Profile domain hooks ───────────────────────────────────────────────

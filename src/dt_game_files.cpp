@@ -16,6 +16,7 @@
 #include "dt_game_files.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -324,5 +325,9 @@ void EndWith(const Refusal& why) {
 void EndIfDamaged(const fs::path& root) {
     if (const std::optional<Refusal> why = WhyNot(root)) EndWith(*why);
 }
+
+static std::atomic<bool> g_disc_error{false};
+void NoteDiscError() { g_disc_error.store(true); }
+bool DiscErrorSeen() { return g_disc_error.load(); }
 
 }  // namespace dt_game_files

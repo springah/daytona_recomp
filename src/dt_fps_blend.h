@@ -17,8 +17,8 @@
 namespace dt_fps_blend {
 
 // From daytona.ini before the game starts, or from the settings overlay at any time (it takes
-// effect within a frame). Unknown text and numbers of 60 or less mean 60.
-void Set(std::string_view text);
+// effect within a frame). Unknown text and numbers of 60 or less mean 60; false: unknown text.
+bool Set(std::string_view text);
 
 // The setting as it would be written to the ini: "60", "display" or the number.
 std::string Setting();

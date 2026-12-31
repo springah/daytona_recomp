@@ -834,19 +834,23 @@ std::atomic<int> g_display_hz{0};     // the display's rate, 0 = not known
 std::atomic<bool> g_native{false};
 }  // namespace
 
-void Set(std::string_view text) {
+bool Set(std::string_view text) {
     std::string t;
     for (char c : text) {
         if (c != ' ' && c != '\t') t += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     int value = 0;
+    bool understood = true;
     if (t == "display" || t == "auto" || t == "monitor" || t == "match") {
         value = -1;
     } else {
-        const double hz = std::atof(t.c_str());
+        char* end = nullptr;
+        const double hz = std::strtod(t.c_str(), &end);
+        understood = end != t.c_str();   // (a number with something after it, "100hz", counts as that number)
         if (hz > 60.5) value = static_cast<int>(std::lround(std::min(hz, 480.0)));
     }
     g_setting.store(value);
+    return understood;
 }
 
 std::string Setting() {
