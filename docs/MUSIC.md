@@ -66,10 +66,12 @@ A game file's own name (`d1a_bgm04_int.wav`, as in the game's
 - A song is converted to the game's format on the first start after it is added or
   changed. That takes a second or two for a four-minute song, and happens once: the
   result is kept in `cache/music`.
-- Songs are cut at ten minutes and levelled to the game's own loudness.
+- Songs are cut at ten minutes and made to sound as loud as the game's own race songs
+  (-11.7 LUFS). A quiet song is raised by 12 dB at the most, and peaks are held back by
+  6 dB at the most, so a very quiet or very dynamic song can stay a little quieter.
 - A song at 88.2 kHz or more is brought down to 44.1 or 48 kHz as it is read.
-- A ready-made `.adx` is used as it is if it is the plain kind the game's own songs
-  are, with the same number of channels.
+- A ready-made `.adx` is used as it is, its loudness too, if it is the plain kind the
+  game's own songs are, with the same number of channels.
 - The log lists what replaced what, and why a file was not used.
 
 ### Loops
@@ -130,7 +132,10 @@ one you copied there yourself gives way too (one chosen on the page does not). A
 `course_songs.txt`, a copy of the song it named before counts as your own song from
 then on, and goes first: delete it.
 
-Importing the same disc again changes nothing, either way. Copy the image to the PC
+Importing the same disc again changes nothing, either way, except after an update that
+converts songs differently: v1.3.5 changed how loud they come out, so a disc imported
+before it is worth importing once more (not during a race: a song that is playing
+cannot be replaced). The copies in `music` are then renewed too. Copy the image to the PC
 first: reading it straight from a network share works, but a share that stalls can
 hold the import up.
 

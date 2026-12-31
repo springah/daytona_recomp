@@ -36,6 +36,17 @@ per-platform build and packaging notes.
   set by hand, such as `-DDT_EMULATED_GPU=ON`.
 - For launchers: the words for exit code 24 in `recomplauncher.json` name another program that uses the file as a cause too.
 
+**Changed**
+
+- **Your own songs come out as loud as the game's own music.** A song is now levelled by how loud it sounds (ITU-R BS.1770,
+  to -11.7 LUFS, the mean of the game's eight race songs), no longer by its signal level alone. Songs with much bass or with
+  sharp peaks were up to several dB too quiet before; now a limiter holds the peaks back by up to 6 dB so that the rest can
+  come up. A song that is louder than the game's music is brought down, a quiet one is raised by 12 dB at the most, as before.
+  - Songs in the `music` folder get the new level by themselves: the first start of this version converts them once more.
+  - **Songs from a Dreamcast or Saturn disc keep their old level until you import the disc again** (F4, Sound, "Music", not
+    during a race). A copy of such a song that the import once put in the `music` folder is brought up to date with it.
+  - A ready-made `.adx` still plays as it is.
+
 ## v1.3.4 — 2026-12-31
 
 **New**
