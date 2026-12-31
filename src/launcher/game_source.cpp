@@ -466,6 +466,21 @@ class Runner {
       throw dt_prepare::Failure("This game folder is damaged: " + broken->file + " in it " + broken->wrong +
                                 ". Unpack your game package again, or add the package itself. Nothing was changed.");
     }
+    if (folder == partial_) {
+      return;
+    }
+    // The look goes to the data files only. A closed folder elsewhere in the game (the songs) is found here.
+    std::error_code ec;
+    fs::path at = folder / "media";  // the entry looked at last, as in InstallFolder
+    for (fs::recursive_directory_iterator it(at, fs::directory_options::follow_directory_symlink, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      CheckCancel();
+      at = it->path();
+    }
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+      std::error_code e2;
+      throw Unreadable((fs::is_directory(at, e2) ? at : at.parent_path()).lexically_relative(folder));
+    }
   }
 
   void PlayInPlace(const Item& item) {

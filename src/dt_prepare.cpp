@@ -509,10 +509,13 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
     if (damage) {
         unpacked.reset();
         bad = "A file of the unpacked game " + damage->wrong + " (" + damage->file + "). ";
-    } else if (unpacked && !dt_game_files::AnyAllowed() &&
-               daytona::launcher::Sha1OfFile(game / "default.xex") != dt_game_files::kGameSha1) {
-        unpacked.reset();
-        bad = "A file of the unpacked game is damaged or was changed (default.xex). ";
+    } else if (unpacked && !dt_game_files::AnyAllowed()) {
+        // (Empty: it cannot be read now. That is no damage, here as at a start.)
+        const std::string sha1 = daytona::launcher::Sha1OfFile(game / "default.xex");
+        if (!sha1.empty() && sha1 != dt_game_files::kGameSha1) {
+            unpacked.reset();
+            bad = "A file of the unpacked game is damaged or was changed (default.xex). ";
+        }
     }
     std::error_code exists_ec;
     const bool have_package = !package.empty() && fs::exists(package, exists_ec);
@@ -556,7 +559,12 @@ int Unpack(const fs::path& package, const fs::path& data_root) {
         extracted = UnpackPackage(package, partial, &Progress);
         Progress(0.98, "Finishing");
         // The unpacking itself does not notice a package that is damaged inside. What is in game/ stays then.
-        if (daytona::launcher::Sha1OfFile(partial / "default.xex") != dt_game_files::kGameSha1) {
+        const std::string sha1 = daytona::launcher::Sha1OfFile(partial / "default.xex");
+        if (sha1.empty()) {
+            throw Failure("The unpacked default.xex could not be read back. Another program may have it open, or the "
+                          "drive may be failing. Try again. Nothing was changed.");
+        }
+        if (sha1 != dt_game_files::kGameSha1) {
             WrongPackage("Your package is damaged, or another version of the game: default.xex in it is not the one "
                          "this program is made for. If it is the right version, copy it off your console again. "
                          "Nothing was changed.");

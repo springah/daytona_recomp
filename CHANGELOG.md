@@ -28,6 +28,11 @@ per-platform build and packaging notes.
   window. It had to be opened again before.
 - **When the game's disc read error ends the program, a song that is being copied or imported is cancelled first.** It could
   leave an unfinished file in the music folder.
+- **The set-up window refuses a game folder also when it may not open the folder of the songs,** with "Play from where it is"
+  and when the folder is the port's own. It looked at the other data files only.
+- **`--prepare` does not call a `default.xex` damaged that it cannot read at the moment,** for one because another program has
+  it open.
+- For launchers: the words for exit code 24 in `recomplauncher.json` name another program that uses the file as a cause too.
 
 ## v1.3.4 — 2026-12-31
 

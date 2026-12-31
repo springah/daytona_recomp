@@ -1877,18 +1877,20 @@ protected:
         };
         // Play hands the paths to the SDK. Deferred, so the runtime is constructed outside the
         // ImGui frame that pressed the button; the game starts in this same process.
-        env.on_play = [this, resume = std::move(resume), defaults,
-                       own_frames](const std::filesystem::path& game_root) {
+        env.on_play = [this, resume = std::move(resume), defaults, own_frames,
+                       asked_before = damage_on_page](const std::filesystem::path& game_root) {
             REXLOG_WARN("Launcher: Play; starting the game from {}",
                         rex::path_to_utf8(game_root.empty() ? defaults.game_data_root : game_root));
             rex::PathConfig paths = defaults;
             if (!game_root.empty()) paths.game_data_root = game_root;
-            app_context().CallInUIThreadDeferred([this, resume, paths, own_frames] {
+            // The window's Play has asked why_not a moment ago, where there is one. (No folder: not from the window.)
+            const bool looked_at = asked_before && !game_root.empty();
+            app_context().CallInUIThreadDeferred([this, resume, paths, own_frames, looked_at] {
                 // One more frame, now with no dialog on it: the window is cleared while the
                 // game loads, instead of showing the set-up window's last frame.
                 if (own_frames) dt_plume::PresentOverlayOnly();
                 StopSetupFrames();
-                dt_game_files::EndIfDamaged(paths.game_data_root);
+                if (!looked_at) dt_game_files::EndIfDamaged(paths.game_data_root);
                 damage_shown_ = false;   // a game that starts is closed like any other
                 resume(paths);
             });
