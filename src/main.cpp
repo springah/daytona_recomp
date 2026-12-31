@@ -1366,6 +1366,24 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
                 rex::path_to_utf8(path));
 }
 
+// Takes the lines of one setting out of the settings above the first [Section]; every other line stays as it is.
+// False when there was none, or the file could not be read or written.
+bool DropFlatIniLine(const std::filesystem::path& path, std::string_view name) {
+    std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
+    std::vector<std::string> lines;
+    bool crlf = false;
+    bool exists = false;
+    if (!ReadIniLines(path, lines, crlf, exists, nullptr) || !exists) return false;
+    bool in_section = false;
+    const size_t dropped = std::erase_if(lines, [&](const std::string& raw) {
+        const std::string text = Trim(raw);
+        in_section = in_section || text.starts_with('[');
+        return !in_section && !text.starts_with('#') && !text.starts_with(';') &&
+               Trim(std::string_view(text).substr(0, text.find('='))) == name;
+    });
+    return dropped != 0 && ReplaceTextFile(path, lines, crlf, nullptr);
+}
+
 class DaytonaDebugDialog : public rex::ui::ImGuiDialog {
 public:
     explicit DaytonaDebugDialog(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
@@ -1463,10 +1481,9 @@ ImFont* PickNoticeFont(ImVec2 display) {
 std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
 
 // The settings menu's V-Sync row also sets a setting named "vsync", which belongs
-// to the emulated renderer: a Windows build has that renderer linked in, a Linux
-// build loads it only for --gpu_plugin=xenos. Where nobody has the setting, the port
-// makes it, so that it is there under one name everywhere: it holds what the file
-// said.
+// to the emulated renderer: only a developer's build has that (DT_EMULATED_GPU).
+// Where nobody has the setting, the port makes it, so that it is there under one
+// name everywhere: it holds what the file said.
 void RegisterNativeVsyncSetting() {
     if (rex::cvar::GetFlagInfo("vsync") != nullptr) return;
     g_native_vsync = g_ini_vsync;
@@ -1709,6 +1726,8 @@ protected:
 
     void OnConfigurePaths(rex::PathConfig& paths) override {
         const std::filesystem::path exe_dir = rex::filesystem::GetExecutableFolder();
+        // Asked for in this very start? (A gpu_plugin line of daytona.ini is read after this. OnPreSetup.)
+        xenos_asked_now_ = rex::cvar::GetFlagByName("gpu_plugin") == "xenos";
         // --data_root moves everything below from beside the executable into
         // that folder: daytona.ini, cache/, logs/, the saves (saves/) and the
         // game (game/). Explicit --game_data_root, --user_data_root and
@@ -2027,9 +2046,7 @@ protected:
         // ring) and discards the draws, because dt_plume has already recorded
         // them off the D3D9 hooks. See src/gpu_plume/plugin.cpp.
         //
-        // `--gpu_plugin=xenos` is the no-rebuild A/B against Xenos emulation and
-        // pairs with DT_PLUME=0. An explicit --gpu_plugin (cvar non-empty by
-        // now) still takes precedence over both.
+        // An explicit --gpu_plugin (cvar non-empty by now) still takes precedence.
         if (config.gpu_plugin.empty()) {
             // DT_PLUME_NOGPU=1 leaves it empty, i.e. genuinely headless: no GPU
             // plugin of any kind. That is a DIAGNOSTIC, not a shipping mode --
@@ -2056,6 +2073,19 @@ protected:
                         "force_feedback_flip_push = true turns it around.",
                         g_ini_retired_reverse);
         }
+
+#ifndef DT_EMULATED_GPU
+        if (config.gpu_plugin == "xenos") {
+            if (xenos_asked_now_) EndWithoutEmulatedRenderer();
+            // Up to v1.2.12 "Save to config" could keep the switch of one start in the file for good.
+            const bool gone = DropFlatIniLine(overlay_config_path_, "gpu_plugin");
+            REXLOG_WARN("daytona.ini: gpu_plugin = xenos, kept there by an older version, is ignored{}: the emulated "
+                        "renderer is not part of this program any more, the native renderer draws the game",
+                        gone ? " and was taken out" : "");
+            SetCvar("gpu_plugin", "");
+            config.gpu_plugin = "plume";
+        }
+#endif
 
         g_native_renderer = config.gpu_plugin == "plume";
         if (g_native_renderer && g_ini_old_menu_asked) {
@@ -2089,6 +2119,7 @@ protected:
             }
         }
 
+#ifdef DT_EMULATED_GPU
         // An explicit --gpu_plugin=xenos means "render through Xenos emulation".
         // Since the native renderer became the default, that flag ALONE ran both
         // renderers against the same window, and the process died silently ~4s
@@ -2106,11 +2137,13 @@ protected:
                              "exactly this conflict.");
             } else {
                 dt_plume::ForceDisable();
+                // (The two stage scripts know a build with the emulated renderer by this line.)
                 REXLOG_WARN("--gpu_plugin=xenos: rendering through Xenos emulation; the native "
                             "renderer is OFF for this run. (This is the referee configuration; "
                             "no DT_PLUME=0 needed.)");
             }
         }
+#endif
 
         // Audio backend.
         //
@@ -2213,6 +2246,20 @@ protected:
 #endif
     }
 
+#ifndef DT_EMULATED_GPU
+    // --gpu_plugin=xenos in a build without that renderer (CMakeLists.txt, DT_EMULATED_GPU): the SDK would speak of a
+    // plugin that failed to load. An old shortcut or note may still have the switch, so this says what to do.
+    [[noreturn]] static void EndWithoutEmulatedRenderer() {
+        const std::string text =
+            "The game was started with --gpu_plugin=xenos. That switched to the emulated renderer, which is no longer "
+            "part of this program.\n\nTake --gpu_plugin=xenos out of the shortcut or command that starts the game. It "
+            "then starts with its own renderer; your settings and saves stay as they are.";
+        REXLOG_ERROR("--gpu_plugin=xenos: the emulated renderer is not in this build; the program ends (code 1)");
+        rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, text);
+        rex::FlushAndEndProcess(1);
+    }
+#endif
+
     // The SDK's own ImGui drawer (--gpu_plugin=xenos; under the native renderer
     // the app builds its own drawer and passes AddOverlayFonts to it directly).
     void OnConfigureFonts(ImFontAtlas* atlas) override { AddOverlayFonts(atlas); }
@@ -2231,7 +2278,7 @@ protected:
         return nullptr;
     }
 
-    // Where the SDK has the overlay (--gpu_plugin=xenos, the builders' reference) it brings its own settings dialog
+    // Where the SDK has the overlay (--gpu_plugin=xenos, the developers' reference) it brings its own settings dialog
     // and achievements list. This port has one settings screen, the menu of dt_menu.h, and that needs the native
     // renderer: here F4 and F7 only say so in the log, once. The settings are what daytona.ini says.
     void NoSettingsScreen(rex::ui::ImGuiDrawer* drawer) {
@@ -3139,6 +3186,7 @@ private:
     bool toast_test_done_ = false;
     // Set once in OnPostSetup when this port's own overlay is in use; read by the SDL event watch.
     bool own_overlay_ = false;
+    bool xenos_asked_now_ = false;   // --gpu_plugin=xenos (or REX_GPU_PLUGIN) in this start, not a line of daytona.ini
     bool sdk_key_line_ = false;   // the SDK's line of keys was wanted (OnPreSetup, for OnCreateDialogs)
     std::filesystem::path overlay_config_path_;
     std::string fullscreen_saved_;   // the fullscreen cvar as daytona.ini last had it from this run

@@ -52,9 +52,14 @@ per-platform build and packaging notes.
 - **The old settings screen is gone.** `settings_menu = old` under `[Display]` brought back the one of v1.2.16 for a while.
   The line does nothing any more and may stay in your `daytona.ini`: F4 opens the menu, and one line in the log says so. All
   your other settings stay as they are. `menu_pauses_game`, which only that screen had, went with it.
-- For those who build it: with the emulated renderer (`--gpu_plugin=xenos`) there is no settings screen, no achievements
-  list and no unlock notice any more. F4 and F7 do nothing there, the settings are what `daytona.ini` says, and an unlock is
-  still written to the log and the save folder. The test switches of the old screen are gone: `DT_SAVE_INI`,
+- **The released program has only its own renderer.** The emulated one, which `--gpu_plugin=xenos` switched to, is not in it
+  any more. A shortcut or command that still has that switch gets a message that says so, and exit code 1: take the switch
+  out. A line `gpu_plugin = xenos`, which versions up to v1.2.12 could leave in `daytona.ini`, does no harm: it is taken out
+  and the game starts. The program is smaller by that.
+- For those who build it: the emulated renderer is still there as the reference for pictures, in a build configured with
+  `-DDT_EMULATED_GPU=ON`; both stage scripts refuse such a build. With it there is no settings screen, no achievements list
+  and no unlock notice any more: F4 and F7 do nothing, the settings are what `daytona.ini` says, and an unlock is still
+  written to the log and the save folder. The test switches of the old screen are gone: `DT_SAVE_INI`,
   `DT_SAVE_PICK`, `DT_DISPLAY_SIZE` and all of `DT_FREEZE` but `DT_FREEZE_LOG`.
 - **A game with another `default.xex` than the one this port is made for does not start any more,** also one you changed
   yourself. Until now it was let through when the game was unpacked by hand, with `extract_game.py`, by `--prepare` before

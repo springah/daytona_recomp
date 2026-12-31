@@ -152,10 +152,10 @@ pages and words.
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
 against a live SDK checkout instead. On Windows the result is one file,
-`daytona.exe`: the SDK runtime, both renderers and the C++ runtime are linked
+`daytona.exe`: the SDK runtime, the renderer and the C++ runtime are linked
 into it (`DAYTONA_STATIC_RUNTIME`, on by default), so there is no DLL beside it
 and no Visual C++ Redistributable to install. Linux and macOS keep the runtime
-and the two renderer plugins as shared libraries next to the executable.
+and the renderer's plugin as shared libraries next to the executable.
 
 ## Run
 
@@ -229,9 +229,22 @@ game says that it cannot read or write a file. On Windows a message says so, on
 Linux the error output; the log names the file when it is known, and the program
 ends with exit code 24.
 
-The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
-reference for the native one. It has no settings screen: F4 and F7 do nothing there, and
-the settings are what `daytona.ini` says.
+### The emulated renderer (developers only)
+
+The SDK's emulated GPU is the reference the native renderer is checked against. It is
+only in a build made for that: `cmake --preset win-amd64-release -DDT_EMULATED_GPU=ON`
+(or the Linux preset), then build. Such a build still draws with the native renderer;
+`--gpu_plugin=xenos` on the command line draws through the emulated GPU instead. There is
+no settings screen then: F4 and F7 do nothing, and the settings are what `daytona.ini` says.
+
+CMake remembers the option: go back with `-DDT_EMULATED_GPU=OFF` and build again. Build
+with `cmake --build`: `build.ps1` may set the folder up afresh, and the option is off
+then (the configure step says so when it is on). In a build without it `--gpu_plugin=xenos` ends
+the start with a message and exit code 1. A line `gpu_plugin = xenos` in `daytona.ini`, which
+versions up to v1.2.12 could leave there, is taken out, and the native renderer draws.
+`scripts/stage_release.ps1` and `scripts/stage_appimage.sh` refuse a build that has it on.
+
+### Unattended runs
 
 During a healthy run the log prints repeated
 `NtQueryInformationFile(XFileXctdCompressionInformation) unimplemented` messages

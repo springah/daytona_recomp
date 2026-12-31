@@ -36,8 +36,10 @@ on its own. Useful reports include:
 - `scripts/regen.sh` output is not tracked. If a change alters codegen input
   (`*.toml`), say what you regenerated and what you observed in-game.
 - The native renderer lives in `src/dt_plume.cpp` and the D3D9 hook layer in
-  `src/dt_d3d9_hooks.cpp`; rendering changes are judged against the emulated
-  renderer (`--gpu_plugin=xenos`), which stays available as the reference.
+  `src/dt_d3d9_hooks.cpp`; rendering changes are judged against the SDK's
+  emulated renderer. That reference is only in a developer's build: configure with
+  `-DDT_EMULATED_GPU=ON`, build, and start it with `--gpu_plugin=xenos`
+  ([BUILDING.md](BUILDING.md), "The emulated renderer").
 - Runtime and recompiler bugs live in the SDK submodule and are fixed upstream
   or on the fork the pin points at, then taken by a pin bump; renderer-interface
   bugs likewise go to the plume fork.

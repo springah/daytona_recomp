@@ -22,7 +22,7 @@ GAME_OWNER="SEGA"                             # who owns the game's code, data, 
 REPO_URL="https://github.com/springah/daytona_recomp"
 PORT_TERMS="NOTICE.md and LICENSE"            # files in the repo that state the port's own terms
 TITLE_RULE_LEN=46                             # length of the "====" line under the title
-SDK_PARTS="rexruntime, xenos GPU plugin"      # what the SDK entry says the bundle ships
+SDK_PARTS="rexruntime"                        # what the SDK entry says the bundle ships
 USE_TRACY=1                                   # 1 if TracyClient ships in the bundle
 # Repo-relative licence files that must exist (a submodule this port vendors itself).
 REQUIRED_FILES=(thirdparty/plume/LICENSE thirdparty/ports_menu/LICENSE)

@@ -1230,7 +1230,7 @@ bool Init() {
     if (g_init_attempted) return g_init_ok;
     g_init_attempted = true;
 
-    REXLOG_WARN("bringing up the native renderer (DT_PLUME=0 reverts to Xenos emulation)");
+    REXLOG_WARN("bringing up the native renderer");
 
     // The console's backbuffer persists across a present, so ours does too, and
     // only the guest's clear clears it. DT_PLUME_PERSIST=0 goes back to

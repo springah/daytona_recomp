@@ -65,7 +65,7 @@ echo "   commit $commit$([ -z "$changes" ] || echo '; REHEARSAL, not that commit
 say "version"
 grep -q "project(daytona VERSION $version " "$repo/CMakeLists.txt" ||
   die "CMakeLists.txt is not at version $version"
-for f in daytona librexgpu-plume.so librexgpu-xenos.so; do
+for f in daytona librexgpu-plume.so; do
   [ -f "$build/$f" ] || die "$build/$f is missing: build the linux-amd64-release preset first"
 done
 for f in librexruntime.so libTracyClient.so; do
@@ -102,8 +102,20 @@ esac
 if grep -qa DT_TEST_NO_RESIZE "$build/daytona"; then
   die "the binary holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it"
 fi
+# The SDK's emulated GPU, for developers (BUILDING.md): the same two questions, the text looked up in the source as well.
+emulated="$(sed -n 's/^DT_EMULATED_GPU:[A-Z]*=//p' "$build/CMakeCache.txt" | tr -d '\r')"
+case "$emulated" in
+  '' | OFF | FALSE | NO | N | 0) ;;
+  *) die "$build has DT_EMULATED_GPU=$emulated: a developer's build with the SDK's emulated GPU, a release has the native renderer only (configure with it OFF and rebuild)" ;;
+esac
+emulated_text='rendering through Xenos emulation; the native '
+grep -qF "$emulated_text" "$repo/src/main.cpp" ||
+  die "src/main.cpp no longer holds '$emulated_text': choose another text that only a build with DT_EMULATED_GPU has (this script)"
+if grep -qaF "$emulated_text" "$build/daytona"; then
+  die "the binary was built with the SDK's emulated GPU: configure with -DDT_EMULATED_GPU=OFF and rebuild it"
+fi
 # Opcode names of the SDK's GPL disassembler (thirdparty/disasm, for its recompiler tool only), as in stage_release.ps1.
-for f in "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" "$sdk_lib/librexruntime.so"; do
+for f in "$build/daytona" "$build/librexgpu-plume.so" "$sdk_lib/librexruntime.so"; do
   if grep -qaF -e 'bdnzflrl+' -e evmhogsmiaa -e nmacchwso. -e addme64o "$f"; then
     die "$f holds GNU binutils' PowerPC disassembler, which is under the GPL: find out what links the SDK's thirdparty/disasm"
   fi
@@ -135,7 +147,7 @@ work="$(mktemp -d "$out/.appimage-stage.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 app="$work/$name.AppDir"
 mkdir -p "$app/usr/bin" "$app/usr/share/doc/daytona"
-install -m 755 "$build/daytona" "$build/librexgpu-plume.so" "$build/librexgpu-xenos.so" \
+install -m 755 "$build/daytona" "$build/librexgpu-plume.so" \
   "$sdk_lib/librexruntime.so" "$sdk_lib/libTracyClient.so" "$app/usr/bin/"
 # A build against LLVM's libc++ (the Ubuntu 22.04 build) needs its C++ runtime,
 # which few systems have: stage the files the build machine resolves, next to

@@ -31,7 +31,7 @@ and they will be provided.
 
 COMPONENTS
 ----------
-  ReXGlue SDK (rexruntime, xenos GPU plugin; incl. Xenia-derived portions) BSD-3-Clause           https://github.com/rexglue/rexglue-sdk
+  ReXGlue SDK (rexruntime; incl. Xenia-derived portions)             BSD-3-Clause           https://github.com/rexglue/rexglue-sdk
   plume (render interface behind the native renderer)                MIT                    https://github.com/renderbag/plume
   smol-v (SPIR-V compression, Vulkan path)                           MIT / public domain    https://github.com/aras-p/smol-v
   ports_menu (in-game settings menu)                                 BSD-3-Clause           https://github.com/springah/ports_menu
@@ -92,7 +92,7 @@ COMPONENTS
 
 
 ===============================================================================
-ReXGlue SDK (rexruntime, xenos GPU plugin; incl. Xenia-derived portions)
+ReXGlue SDK (rexruntime; incl. Xenia-derived portions)
 BSD-3-Clause -- https://github.com/rexglue/rexglue-sdk
 ===============================================================================
 

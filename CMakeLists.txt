@@ -157,16 +157,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     endforeach()
 endif()
 
-# One exe, no DLLs (Windows): the SDK's runtime and both GPU plugins (the native
-# renderer's rexgpu-plume and the emulated rexgpu-xenos) are built as static
-# libraries and linked WHOLE into daytona.exe, with the static C runtime (/MT)
-# and Tracy off. All of this has to be decided before the SDK is added
-# (generated/rexglue.cmake). Turn the option off for the old form: daytona.exe +
-# rexruntime.dll + rexgpu-plume.dll + rexgpu-xenos.dll with the DLL C runtime.
-# Linux and macOS
-# keep the shared libraries.
+# One exe, no DLLs (Windows): the SDK's runtime and the GPU plugin (the native
+# renderer's rexgpu-plume) are built as static libraries and linked WHOLE into
+# daytona.exe, with the static C runtime (/MT) and Tracy off. All of this has to
+# be decided before the SDK is added (generated/rexglue.cmake). Turn the option
+# off for the old form: daytona.exe + rexruntime.dll + rexgpu-plume.dll with the
+# DLL C runtime. Linux and macOS keep the shared libraries.
 if(WIN32)
-    option(DAYTONA_STATIC_RUNTIME "Link the SDK runtime and GPU plugins statically into daytona.exe (one exe, no DLLs)" ON)
+    option(DAYTONA_STATIC_RUNTIME "Link the SDK runtime and GPU plugin statically into daytona.exe (one exe, no DLLs)" ON)
 else()
     set(DAYTONA_STATIC_RUNTIME OFF)
 endif()
@@ -365,8 +363,8 @@ endif()
 # guest-side bookkeeping a GPU owes the game (vblank + interrupt callback, the
 # register window, draining the ring) and executes no packets: the drawing
 # arrives through the D3D9 hooks instead. Staged next to the exe by
-# rexglue_setup_target's GPU_PLUGINS below, so --gpu_plugin=plume vs xenos is a
-# no-rebuild A/B. See src/gpu_plume/plugin.cpp for why it does not draw.
+# rexglue_setup_target's GPU_PLUGINS below. See src/gpu_plume/plugin.cpp for why
+# it does not draw.
 #
 # Links rexruntime ONLY: it already contains the rexcore/rexui object
 # libraries, and linking those again duplicates every symbol in them.
@@ -384,7 +382,27 @@ set_target_properties(rexgpu-plume PROPERTIES
 )
 target_link_libraries(rexgpu-plume PRIVATE rexruntime)
 
-rexglue_setup_target(daytona GPU_PLUGINS xenos plume)
+# The native renderer (plume) draws the game. The SDK's emulated GPU
+# (--gpu_plugin=xenos) is the reference it is checked against, and only in a build
+# made for that: -DDT_EMULATED_GPU=ON. Without it the emulated GPU is neither built
+# nor linked. scripts/stage_release.ps1 and scripts/stage_appimage.sh refuse a build
+# that has it.
+option(DT_EMULATED_GPU "Build the SDK's emulated GPU in too, for --gpu_plugin=xenos (developers only, never for a release)" OFF)
+if(DT_EMULATED_GPU)
+    rexglue_setup_target(daytona GPU_PLUGINS xenos plume)
+    # This file only: a definition for the whole target would compile the game's code again.
+    set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS DT_EMULATED_GPU)
+    message(STATUS "daytona: DT_EMULATED_GPU is on: not for a release")
+else()
+    rexglue_setup_target(daytona GPU_PLUGINS plume)
+    # The SDK has it as a target all the same, with two libraries that only it uses: a build of everything passes them by.
+    foreach(_t rexgpu-xenos snappy glslang SPIRV MachineIndependent GenericCodeGen OSDependent
+            glslang-default-resource-limits)
+        if(TARGET ${_t})
+            set_target_properties(${_t} PROPERTIES EXCLUDE_FROM_ALL ON)
+        endif()
+    endforeach()
+endif()
 if(DAYTONA_STATIC_RUNTIME)
     # Kernel exports and cvars register through file-scope objects; a plain static
     # link drops every object file nothing references, so take all of them. (The

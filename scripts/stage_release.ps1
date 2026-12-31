@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Input: the win-amd64-release build tree (daytona.exe: one executable, the SDK runtime and
-    both renderers are linked into it).
+    the native renderer are linked into it).
     Output, under -OutDir (default out\release\, git-ignored):
       <bundle>-v<Version>\       the staged folder
       <bundle>-v<Version>.zip    one root folder, forward slashes, text files CRLF
@@ -21,7 +21,7 @@
     recorded commit, and the exe was built from that commit (-Rehearsal goes on all the same); -Version matches project() in CMakeLists.txt, the build
     tree's CMakeCache.txt and the version stamped into the exe; the build tree is
     a Release build (optimised, no assertions: asked of its options and of the exe) of this checkout against the pinned SDK and ports_menu
-    submodules, without RECOMP_TEST_HOOKS; the exe is not running; THIRD-PARTY-NOTICES.txt is what
+    submodules, without RECOMP_TEST_HOOKS and without DT_EMULATED_GPU (asked of its options and of the exe); the exe is not running; THIRD-PARTY-NOTICES.txt is what
     scripts\gen_third_party_notices.sh writes now; the staged tree is exactly the allow-list; no user folder (or, for
     the binaries, the build folder) of this machine is recorded in anything that
     ships; and every DLL the staged binaries import is staged or part of Windows.
@@ -108,6 +108,9 @@ $GplNames    = @('bdnzflrl+', 'evmhogsmiaa', 'nmacchwso.', 'addme64o')
 # An assertion's text, UTF-16 in an exe that was built without NDEBUG, and the source file it stands in.
 $AssertText  = 'bufferStructuredView->structureByteStride > 0'
 $AssertFile  = 'thirdparty\plume\plume_d3d12.cpp'
+# A log line that only a build with the SDK's emulated GPU has (DT_EMULATED_GPU), and the source file it stands in.
+$EmulatedText = 'rendering through Xenos emulation; the native '
+$EmulatedFile = 'src\main.cpp'
 $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the folder stays empty)
 # ===================== END OF PER-GAME BLOCK =================================
 #
@@ -118,7 +121,7 @@ $Placeholder = $true                       # assets\PUT_GAME_FILES_HERE.txt (the
 # this part in every repo, or not at all.
 # The per-game block provides: $GameId, $GameExe, $GameName, $BundleName,
 # $RehearsalName, $SilentVar, $TitleStamp, $DataRoot, $LogPrefix, $BuildFiles, $PluginDlls, $RepoFiles,
-# $IniFromRepo, $GplNames, $AssertText, $AssertFile, $Placeholder.
+# $IniFromRepo, $GplNames, $AssertText, $AssertFile, $EmulatedText, $EmulatedFile, $Placeholder.
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -384,12 +387,21 @@ try {
     # The scripted checks' hooks: asked here, and looked for in the exe below, which may be older than the cache.
     $hooks = Get-CacheValue $cache 'RECOMP_TEST_HOOKS'
     if ($hooks -and $hooks -notin 'OFF', 'FALSE', 'NO', 'N', '0') { Fail "$Build has RECOMP_TEST_HOOKS=${hooks}: that is a build for the scripted checks (configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it)" }
+    # The SDK's emulated GPU, for developers: the same two questions.
+    $emulated = Get-CacheValue $cache 'DT_EMULATED_GPU'
+    if ($emulated -and $emulated -notin 'OFF', 'FALSE', 'NO', 'N', '0') { Fail "$Build has DT_EMULATED_GPU=${emulated}: that is a developer's build with the SDK's emulated GPU in it, a release has the native renderer only (configure with -DDT_EMULATED_GPU=OFF and rebuild it)" }
     Info "build tree: Release, configured at $cacheVer for this checkout, SDK and ports_menu = the submodules"
 
     # --- the exe: the version it was built with --------------------------------
     $exeBytes = [System.IO.File]::ReadAllBytes($exe)
     $exeText = Latin1 $exeBytes
     if ($exeText.Contains('DT_TEST_NO_RESIZE')) { Fail "$GameExe holds the scripted checks' hooks: configure with -DRECOMP_TEST_HOOKS=OFF and rebuild it" }
+    # (Looked up in the source as well, like the assertion below.)
+    $emulatedPath = Join-Path $Root $EmulatedFile
+    if (-not (Test-Path -LiteralPath $emulatedPath -PathType Leaf) -or -not [System.IO.File]::ReadAllText($emulatedPath).Contains($EmulatedText)) {
+        Fail "$EmulatedFile no longer holds '$EmulatedText': choose another text that only a build with DT_EMULATED_GPU has (`$EmulatedText and `$EmulatedFile in the per-game block)"
+    }
+    if ($exeText.Contains($EmulatedText)) { Fail "$GameExe has the SDK's emulated GPU in it: configure with -DDT_EMULATED_GPU=OFF and rebuild it" }
     # The exe may be older than the options above: the text of an assertion is in it only when it was built without NDEBUG.
     # (Looked up in the source as well: once it is worded differently there, not finding it in the exe would say nothing.)
     $assertPath = Join-Path $Root $AssertFile

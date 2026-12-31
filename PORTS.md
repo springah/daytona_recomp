@@ -87,7 +87,7 @@ such a program.
   stages the public zip from that tree into the git-ignored `out\release\`:
   `Daytona-USA-PC-v<version>.zip` and `.zip.sha256`, one root folder, text files
   CRLF. The script is the allow-list of rule 2 below (`daytona.exe`, the only
-  binary: the SDK runtime and both renderers are linked into it; `daytona.ini`,
+  binary: the SDK runtime and the renderer are linked into it; `daytona.ini`,
   `RUN.txt` from `dist/RUN.release.txt`, the extractor,
   `THIRD-PARTY-NOTICES.txt`, `recomplauncher.json`, `assets\PUT_GAME_FILES_HERE.txt`;
   no DLL) and runs rules 1, 3, 6 and 7 for it:
@@ -111,8 +111,8 @@ such a program.
   (WSL counts; a copy without `.git` cannot stamp the SDK version into the
   binaries). Then `APPIMAGETOOL=<path to appimagetool> scripts/stage_appimage.sh
   <version>` makes `out/release/Daytona-USA-Deck-v<version>-x86_64.AppImage`
-  and its `.sha256`: one file holding `daytona`, the SDK runtime, both GPU
-  plugins and `libTracyClient.so` under `usr/bin/`, `dist/AppRun` as the start
+  and its `.sha256`: one file holding `daytona`, the SDK runtime, the GPU
+  plugin and `libTracyClient.so` under `usr/bin/`, `dist/AppRun` as the start
   script, the icon and desktop entry, `recomplauncher.json` at the top, and
   `RUN.txt` (from `dist/RUN.appimage.txt`) and the notices under
   `usr/share/doc/daytona/`. The script refuses on a version or SDK-stamp
@@ -203,10 +203,9 @@ sibling futari port):
 1. **Stage into a fresh directory.** Don't repack the previous bundle in place;
    the working copy collects debug leftovers and run logs.
 2. **A public bundle carries no game data.** Ship the executable; on Linux and
-   macOS also the SDK runtime (`rexruntime`) and the two GPU plugins
-   (`rexgpu-plume`, `rexgpu-xenos`), which on Windows are linked into
-   `daytona.exe` (the emulated renderer stays selectable as the reference
-   either way); `daytona.ini`
+   macOS also the SDK runtime (`rexruntime`) and the GPU plugin
+   (`rexgpu-plume`), which on Windows are linked into `daytona.exe`; never a
+   build with the emulated renderer in it (`DT_EMULATED_GPU`, for developers); `daytona.ini`
    from the repo root, `extract_game.py` flattened beside the executable (plus
    `extract_game.bat` on Windows), `RUN.txt` copied from
    [`dist/RUN.release.txt`](dist/RUN.release.txt), an empty `assets/` holding a

@@ -20,7 +20,7 @@
       6. runs scripts\regen.sh to generate the recompiled C++ (one codegen
          pass; daytona is a single-module title);
       7. configures with the win-amd64-<Config> preset and builds daytona.exe
-         (one executable: the SDK runtime and both renderers are linked
+         (one executable: the SDK runtime and the native renderer are linked
          into it, so there is no DLL beside it).
 
     The two long compiles (SDK CLI, then the game) write their full output to
@@ -86,7 +86,7 @@ $SubmoduleLabel  = 'SDK / plume / ports_menu'
 # Where the SDK build leaves rexglue.exe, relative to thirdparty\rexglue-sdk, first hit wins.
 $RexglueCandidates = @('out\win-amd64\Release\rexglue.exe')
 $RegenStep     = 'Generating the recompiled C++ (scripts\regen.sh)'
-$BuildStep     = 'Building daytona.exe, the SDK runtime and the two GPU plugins'
+$BuildStep     = 'Building daytona.exe, the SDK runtime and the GPU plugin'
 $GameBuildArgs = @()               # extra arguments for the game's cmake --build
 # What the build must have produced next to the exe (wildcards allowed).
 $ExpectedFiles = @('daytona.exe')
