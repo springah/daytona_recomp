@@ -53,6 +53,10 @@ per-platform build and packaging notes.
   messages have its dark box and thin blue line. The line of keys is as long on the screen as before, ten seconds.
 - **The menu, the notices and the set-up window have another font,** Noto Sans in place of Roboto. The letters are as large as
   before.
+- **The set-up window has the look of the settings menu,** and its size follows "Menu text size" as the text does. Its buttons
+  always stay in sight: a page that is too long scrolls above them. A long path in the list is shortened in the middle, so
+  that its "Remove" button stays there, and the sentence that RecompLauncher does the updates is shown whole, under the
+  buttons. The pages and what they do are as before.
 - The help of "Menu text size" says what it is for: this menu, the notices and the set-up window. The comment in a new
   `daytona.ini` says the same.
 - **The old settings screen is gone.** `settings_menu = old` under `[Display]` brought back the one of v1.2.16 for a while.
