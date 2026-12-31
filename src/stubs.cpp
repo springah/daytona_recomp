@@ -6,7 +6,6 @@
 #include "daytona_symbols.h"
 #include "dt_d3d9_trace.h"
 #include "dt_frame_probe.h"
-#include "dt_freeze.h"
 #include "dt_guest_mem.h"
 #include "dt_shader_dump.h"
 #include "dt_aspect.h"
@@ -1216,6 +1215,24 @@ REX_HOOK_RAW(sub_82210450) {
 namespace dt_autopilot {
 void AfterGetState(uint8_t* base, uint32_t user, uint32_t result, uint32_t state_ea);
 }
+// DT_FREEZE_LOG=1 (test switch): what the game was given of player 1's pad and keyboard, one line for each read with
+// something pressed, 400 at most. With the settings menu open there has to be none.
+static void LogGamePadRead(const uint8_t* base, uint32_t user, uint32_t result, uint32_t state_ea) {
+    static const bool on = [] {
+        const char* v = std::getenv("DT_FREEZE_LOG");
+        return v != nullptr && std::atoi(v) != 0;
+    }();
+    if (!on || user != 0 || result != 0) return;
+    // X_INPUT_STATE, big-endian: packet u32 @0, buttons u16 @4, triggers u8 @6/@7, sticks s16 @8..
+    const uint8_t* const state = base + state_ea;
+    const auto be16 = [state](int at) { return uint16_t(state[at] << 8 | state[at + 1]); };
+    const uint16_t buttons = be16(4);
+    const int lt = state[6], rt = state[7], lx = int16_t(be16(8)), ly = int16_t(be16(10));
+    if (buttons == 0 && lt <= 30 && rt <= 30 && std::abs(lx) <= 8000 && std::abs(ly) <= 8000) return;
+    static std::atomic<uint32_t> lines{0};
+    if (lines.fetch_add(1) >= 400) return;
+    REXLOG_WARN("freeze log: game pad read: buttons {:04X}, triggers {}/{}, left stick {}/{}", buttons, lt, rt, lx, ly);
+}
 REX_HOOK_RAW(sub_82210458) {
     uint32_t n = daytona_debug::RecordHook(daytona_debug::HookId::kInputGetState, ctx);
     if (ShouldLog(n)) {
@@ -1225,7 +1242,7 @@ REX_HOOK_RAW(sub_82210458) {
     const uint32_t state_ea = ctx.r4.u32;
     __imp__sub_82210458(ctx, base);
     // What the input system gave the game, before a test switch adds to it.
-    dt_freeze::AfterGamePadRead(base, user, ctx.r3.u32, state_ea);
+    LogGamePadRead(base, user, ctx.r3.u32, state_ea);
     dt_autopilot::AfterGetState(base, user, ctx.r3.u32, state_ea);
 }
 DT_TRACE_HOOK(sub_82210468, daytona_debug::HookId::kInputSetState)

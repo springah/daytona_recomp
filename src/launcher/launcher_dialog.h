@@ -36,7 +36,7 @@ struct ImVec2;
 namespace daytona::launcher {
 
 // RECOMPLAUNCHER=1 (RecompLauncher sets it for every game it starts): the launcher installs and updates the game, so
-// this program does not. Both settings screens and the set-up window say so instead, and --update does nothing.
+// this program does not. The settings menu and the set-up window say so instead, and --update does nothing.
 bool UpdatesByLauncher();
 inline constexpr const char* kUpdatesByLauncher =
     "RecompLauncher started the game and updates it (the variable RECOMPLAUNCHER is set).";

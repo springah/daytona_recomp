@@ -127,7 +127,7 @@ REX_HOOK_RAW(sub_821B3168) {
     paddles_hidden = claimed || (paddles_hidden && (state.shift_up || state.shift_down));
     if (paddles_hidden) state.shift_up = state.shift_down = false;
     if (claimed) {
-        // The new settings menu has the input: the wheel is straight and nothing is pressed. (Its buttons are
+        // The settings menu has the input: the wheel is straight and nothing is pressed. (Its buttons are
         // hidden with the pads'. An H-pattern lever keeps its place: it is where it is, not a press.)
         state.steering = state.accelerator = state.brake = 0.0f;
     }
@@ -163,7 +163,7 @@ REX_HOOK_RAW(sub_821B3168) {
         }
     }
 
-    // dev: DT_FREEZE_LOG=1 (dt_freeze.cpp: what the game was given of the pads) has the wheel too, on change.
+    // dev: DT_FREEZE_LOG=1 (stubs.cpp: what the game was given of the pads) has the wheel too, on change.
     static const bool log_given = [] {
         const char* v = std::getenv("DT_FREEZE_LOG");
         return v != nullptr && std::atoi(v) != 0;

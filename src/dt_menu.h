@@ -1,7 +1,7 @@
 // Daytona USA -- the new in-game settings menu: what of it is this game's own.
 //
-// In use whenever the native renderer draws the overlay. With --gpu_plugin=xenos the SDK owns the overlay and shows its
-// own settings dialog.
+// In use whenever the native renderer draws the overlay. With --gpu_plugin=xenos the SDK owns the overlay, and there is
+// no settings screen (main.cpp, NoSettingsScreen).
 //
 // The menu itself is the ports_menu library, and everything any game on this SDK needs around it is that library's second
 // part, ports_menu_rexglue: its life on the overlay (OverlayMenu, whose header says who calls what when), the input, the
@@ -13,7 +13,7 @@
 //   dt_menu_wheel.*      what the Steering wheel pages are told about this game
 //   dt_menu.cpp          the pages, and what the Updates page asks and says
 //
-// In a race the game is told a system screen is up and goes to its own pause screen, as with the old settings
+// In a race the game is told a system screen is up and goes to its own pause screen
 // (OverlayHost::screen_up).
 //
 // Test switch: DT_MENU_SCRIPT (ports_menu_rexglue/input_reader.h; BUILDING.md).

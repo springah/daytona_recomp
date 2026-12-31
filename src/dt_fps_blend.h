@@ -30,9 +30,6 @@ void SetNativeRenderer(bool native);
 // exists, with its native handle (used on Windows; may be null elsewhere); safe to call again.
 void ReadDisplayRate(void* native_window);
 
-// That rate, rounded; 0 when it is not known.
-int DisplayRate();
-
 // Pictures per second in force. 60 = the mode is off.
 int Rate();
 

@@ -234,8 +234,6 @@ set(DAYTONA_SOURCES
     src/dt_frame_probe.cpp
     # [Display] refresh_rate: more than 60 pictures a second at the game's own speed (off at 60).
     src/dt_fps_blend.cpp
-    # [Display] menu_pauses_game: the game held still while F4 or F7 is up.
-    src/dt_freeze.cpp
     # What of the in-game settings menu is this game's own (the ports_menu library, below).
     src/dt_menu.cpp
     src/dt_menu_keys.cpp

@@ -230,7 +230,8 @@ Linux the error output; the log names the file when it is known, and the program
 ends with exit code 24.
 
 The emulated renderer is still built (`--gpu_plugin=xenos`) and serves as the
-reference for the native one.
+reference for the native one. It has no settings screen: F4 and F7 do nothing there, and
+the settings are what `daytona.ini` says.
 
 During a healthy run the log prints repeated
 `NtQueryInformationFile(XFileXctdCompressionInformation) unimplemented` messages

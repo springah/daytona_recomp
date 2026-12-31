@@ -1104,10 +1104,6 @@ void ForceDisable() {
 // this file runs; the frame-target code that reads it is further down.
 // 0 is "the window's size" (daytona.ini: internal_resolution_scale = window).
 static std::atomic<uint32_t> g_internal_scale_request{1};
-// What the frame target is right now, for the settings screen (written under
-// g_mutex by the render thread; the overlay is drawn on that thread).
-static std::atomic<uint32_t> g_frame_w_shown{0};
-static std::atomic<uint32_t> g_frame_h_shown{0};
 
 void SetInternalResolutionScale(uint32_t scale) {
     g_internal_scale_request.store(scale);
@@ -1148,11 +1144,6 @@ static std::atomic<bool> g_gamma_ramp_request{false};
 
 void SetGammaRamp(bool on) {
     g_gamma_ramp_request.store(on);
-}
-
-void FrameTargetSize(uint32_t* width, uint32_t* height) {
-    if (width != nullptr) *width = g_frame_w_shown.load();
-    if (height != nullptr) *height = g_frame_h_shown.load();
 }
 
 // daytona.ini's [Display] vsync, as the native renderer understands it.
@@ -2876,8 +2867,6 @@ rex::ui::ImGuiDrawer* g_imgui_drawer = nullptr;
 std::function<void()> g_imgui_predraw;
 // App hook run outside the overlay pass; see SetOverlayPrepare.
 std::function<void()> g_imgui_prepare;
-// How many times the pre-draw hook has run in a present (PreDrawCount).
-std::atomic<uint64_t> g_predraw_count{0};
 // True once the first overlay texture (the font atlas) uploaded -- gates the
 // EndFrame warm call. See EndFrame for why the warm exists at all.
 bool g_imgui_font_warmed = false;
@@ -5119,10 +5108,7 @@ bool RecordPresentBlit(plume::RenderCommandList* cmd, plume::RenderTexture* back
     if (g_imgui_drawer != nullptr && BuildImGuiPass()) {
         // The app's dialog open/close requests apply HERE, on this thread,
         // so they cannot race the Draw below.
-        if (g_imgui_predraw) {
-            g_imgui_predraw();
-            g_predraw_count.fetch_add(1, std::memory_order_relaxed);
-        }
+        if (g_imgui_predraw) g_imgui_predraw();
         g_imgui_cmd = cmd;
         g_imgui_rt_w = uint32_t(dst_w);
         g_imgui_rt_h = uint32_t(dst_h);
@@ -5339,8 +5325,6 @@ void AdoptFrameTargets(FrameTargets& made, uint32_t scale) {
     g_frame_h = made.h;
     g_readback_row = made.readback_row;
     g_frame_scale = scale;
-    g_frame_w_shown.store(g_frame_w);
-    g_frame_h_shown.store(g_frame_h);
 
     if (g_blit_tex_set != nullptr) {
         g_blit_tex_set->setTexture(0, g_color_target.get(), plume::RenderTextureLayout::SHADER_READ);
@@ -8156,29 +8140,20 @@ void PresentableAsItIs(plume::RenderCommandList* cmd, plume::RenderTexture* back
 // It borrows g_upload_cmd rather than g_cmd: g_cmd is between begin() and end()
 // for most of a frame and calling begin() on an open list is invalid, whereas
 // nothing is uploading at a Swap with no frame open.
-// `frozen`: a present of the game held still (PresentFrozen), not one of a guest
-// Swap: it is left out of the timing line's buckets and counts.
-bool PresentTargetImpl(bool frozen) {
-    if (g_offscreen != OffscreenState::kReady || !g_target_primed) return false;
-    static double ms_unused = 0.0;
-    ScopedMs whole_timer(frozen ? ms_unused : g_ms_pt);
+void PresentTarget() {
+    if (g_offscreen != OffscreenState::kReady || !g_target_primed) return;
+    ScopedMs whole_timer(g_ms_pt);
     // Resize rather than give up: this early-return is where a resized or
     // fullscreened window used to freeze, and since essentially every present
     // comes through here, this is the one that mattered.
-    if (!EnsureSwapchainSized()) return false;
+    if (!EnsureSwapchainSized()) return;
     // A new display gamma ramp, before the acquire and before g_upload_cmd is
     // begun for the present (PrepareGammaRamp uses it and waits).
     PrepareGammaRamp();
-    // Textures the overlay asked for in its last pass (icons): EndFrame flushes
-    // them at a guest frame, and a held game has none.
-    if (frozen) {
-        PrepareOverlay();
-        FlushOverlayUploads();
-    }
     uint32_t swap_index = 0;
-    if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return false;
+    if (!g_swapchain->acquireTexture(g_acquire_sem.get(), &swap_index)) return;
     plume::RenderTexture* backbuffer = g_swapchain->getTexture(swap_index);
-    if (backbuffer == nullptr) return false;
+    if (backbuffer == nullptr) return;
 
     g_upload_cmd->begin();
     // COPY_SOURCE: this runs after the frame is closed, and that is the layout
@@ -8196,25 +8171,20 @@ bool PresentTargetImpl(bool frozen) {
         g_queue->executeCommandLists(lists, 1, waits, 1, signals, 1, g_upload_fence.get());
     }
     {
-        ScopedMs fence_timer(frozen ? ms_unused : g_ms_pt_fence);
+        ScopedMs fence_timer(g_ms_pt_fence);
         g_queue->waitForCommandFence(g_upload_fence.get());
     }
     {
-        ScopedMs present_timer(frozen ? ms_unused : g_ms_pt_present);
+        ScopedMs present_timer(g_ms_pt_present);
         plume::RenderCommandSemaphore* waits[] = {g_render_sem.get()};
         g_swapchain->present(swap_index, waits, 1);
     }
-    if (!frozen) {
-        ++g_presents;
-        ++g_presents_closed;
-    }
+    ++g_presents;
+    ++g_presents_closed;
 #ifdef _WIN32
     PumpWindow();
 #endif
-    return true;
 }
-
-void PresentTarget() { PresentTargetImpl(false); }
 
 // One frame of the overlay alone, on a cleared window: what the set-up window
 // (src/launcher) is drawn with while no game runs, and so no guest Swap drives
@@ -9590,52 +9560,6 @@ void OnFrameEnd(const uint8_t* gamma_ramp) {
     // size (the window did, or the setting).
     ResizeFrameTargetLocked();
     EnsureMultisampledTargets();
-}
-
-// The game held still (dt_freeze.cpp): the frame target still holds the last
-// picture the game finished, so it goes on the screen again, through the same
-// copy into the window and the same overlay pass as a Swap's present (the
-// pre-draw hook included, which is where the settings screen opens and closes).
-// The target is not resized here: a new internal resolution or window-sized
-// target waits for the game's next frame, and until then the picture is scaled.
-bool PresentFrozen() {
-    if (!Enabled() || !g_init_ok) return false;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    // A frame the game left open would be mid-recording; never the case between
-    // two of its frames, but a held present must not touch it.
-    if (g_frame_open || g_swapchain == nullptr) return false;
-    return PresentTargetImpl(true);
-}
-
-uint64_t PreDrawCount() { return g_predraw_count.load(std::memory_order_relaxed); }
-
-bool WindowMinimised() {
-#ifdef _WIN32
-    return g_window != nullptr && IsIconic(static_cast<HWND>(g_window)) != FALSE;
-#else
-    int count = 0;
-    SDL_Window** windows = SDL_GetWindows(&count);
-    bool minimised = false;
-    if (windows != nullptr && count > 0 && windows[0] != nullptr) {
-        minimised = (SDL_GetWindowFlags(windows[0]) & SDL_WINDOW_MINIMIZED) != 0;
-    }
-    SDL_free(windows);
-    return minimised;
-#endif
-}
-
-bool HasPicture() {
-    if (!Enabled() || !g_init_ok) return false;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    return g_offscreen == OffscreenState::kReady && g_target_primed && g_swapchain != nullptr;
-}
-
-void NoteFrozen(std::chrono::steady_clock::duration held) {
-    if (!Enabled()) return;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    // The window started before the hold: move its start on by the time held,
-    // so the next line measures the game's own frames only.
-    if (g_last_endframe.time_since_epoch().count() != 0) g_last_endframe += held;
 }
 
 void Dump(const char* reason) {

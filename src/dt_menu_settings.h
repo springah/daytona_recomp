@@ -15,7 +15,7 @@
 #include <vector>
 
 // The settings of the native renderer that are not SDK cvars: what daytona.ini said at start, and what has been picked
-// since (main.cpp has one of each). The overlay's fonts and the frame-rate mode read the picked ones.
+// since (g_ini_picked in main.cpp). The overlay's fonts and the frame-rate mode read the picked ones.
 struct NativeIniSettings {
     std::string aspect = "16:9";
     int scale = 1;                      // [Graphics] internal_resolution_scale; 0 = the window's size
@@ -25,7 +25,6 @@ struct NativeIniSettings {
     // [Display] settings_text_size: "normal", "large" or "larger" (see "The overlay's font" in main.cpp).
     // Takes effect at once, like the HUD position.
     std::string text_size = "normal";
-    // Only the new menu shows these two.
     std::string anisotropic = "app";    // [Graphics] anisotropic_filtering: "app", "off", "1" (none), "2" .. "16"; at start
     bool gamma_ramp = false;            // [Graphics] gamma_ramp; at once
 };

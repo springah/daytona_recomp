@@ -6,7 +6,6 @@
 #include "dt_aspect.h"
 #include "dt_commit.h"
 #include "dt_fps_blend.h"
-#include "dt_freeze.h"
 #include "dt_game_files.h"
 #include "dt_lan.h"
 #include "dt_menu.h"
@@ -41,15 +40,11 @@
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/keybinds.h>
 #include <rex/system/achievement_manager.h>
-#include <rex/ui/overlay/achievement_toast.h>
-#include <rex/ui/overlay/achievements_overlay.h>
-#include <rex/ui/overlay/settings_overlay.h>
+#include <rex/ui/overlay/achievement_icon_cache.h>
+#include <rex/ui/overlay/toast_overlay.h>
 #include <ports_menu/ports_menu.h>
 #include <ports_menu_rexglue/ini_edit.h>
 #include <imgui.h>
-// For the overlay-scale workaround in the pre-draw hook: walking the ImGui
-// window list needs the internal header. See the lambda for why.
-#include <imgui_internal.h>
 
 #include <atomic>
 #include <cstring>
@@ -59,18 +54,13 @@ namespace dt_wheel_probe {
 bool Enabled();
 }
 
-// For the Start+Select -> settings chord: the SDK's input driver is SDL, so
-// gamepad button events already flow through SDL's queue; an event watch sees
-// them without touching the driver, and a synthetic F4 key event walks the
-// same path a keyboard press would.
-#include <SDL3/SDL_error.h>
+// The SDK's input driver is SDL, so gamepad button events already flow through
+// SDL's queue; an event watch sees them without touching the driver.
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
-#include <cfloat>
 #include <charconv>
 #include <chrono>
 #include <cctype>
@@ -79,10 +69,8 @@ bool Enabled();
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <map>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <vector>
 #include <optional>
 #include <sstream>
@@ -596,13 +584,9 @@ bool g_native_vsync = true;
 // LoadDaytonaIni); empty when the file has no such line.
 std::string g_ini_retired_reverse;
 
-// The [Graphics] settings of the native renderer that the F4 overlay edits and
-// that are not SDK cvars: what daytona.ini said at start, and what the overlay
-// has picked since. SaveDaytonaIni writes the picked values back; both take
-// effect at the next start. (The scale has a cvar, resolution_scale, in a build
-// that links the emulated renderer in; the overlay row uses it when it exists.)
-// The struct is in dt_menu_settings.h: the new settings menu edits the same values.
-NativeIniSettings g_ini_at_start;
+// The settings of the native renderer that are not SDK cvars: what daytona.ini
+// said at start, and what the settings menu has made of them since. (The struct is
+// in dt_menu_settings.h.)
 NativeIniSettings g_ini_picked;
 
 // daytona.ini has [Display] settings_menu = old, which in v1.3.0 to v1.3.3 brought back the settings screen of v1.2.16.
@@ -616,7 +600,7 @@ bool OnSteamDeck() {
 }
 
 // These settings as a NEW daytona.ini has them (WriteDefaultIni), which is what
-// "Reset all to defaults" goes back to: on a Steam Deck a picture of the screen's
+// "Reset all settings" goes back to: on a Steam Deck a picture of the screen's
 // own shape at the screen's own rate. (A file that lacks a key still reads as
 // NativeIniSettings{}: an older file is the player's, and meant 16:9 at 60.)
 NativeIniSettings NewFileNativeSettings() {
@@ -696,9 +680,11 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
         << "startup_hint = true\n"
-        // Not written any more, and read as ever: menu_pauses_game (the menu does not
-        // pause), and what only the emulated renderer looks at: letterbox, safe_area_x
-        // and _y, upscaler, cas_sharpness, fsr_quality, dither and debug_overlay.
+        // Not written any more, and read as ever: what only the emulated renderer looks
+        // at: letterbox, safe_area_x and _y, upscaler, cas_sharpness, fsr_quality, dither
+        // and debug_overlay. Not read any more, and no fault in an older file:
+        // settings_menu (but for one line in the log) and menu_pauses_game, which only
+        // the old settings screen had.
         << "\n"
         << "[Graphics]\n"
         << "# The game is drawn at 1280x720 times this, then scaled to the window:\n"
@@ -917,8 +903,7 @@ struct DaytonaIniSettings {
     bool debug_overlay = false;
 };
 
-// Set when --data_root chose the log file (see OnConfigurePaths), so the
-// overlay's "Save to config" does not pin this run's file name in the ini.
+// Set when --data_root chose the log file (see OnConfigurePaths).
 bool g_log_file_from_data_root = false;
 
 // This run's log, for the Debug page of the settings: the folder and the file's
@@ -973,7 +958,7 @@ int PruneOldLogs(const std::filesystem::path& logs_dir, int keep) {
 // Daytona's own default keys (2026-12-10). The SDK's keyboard-as-a-controller
 // layout is a generic one: its accelerator and brake are the mouse buttons, and
 // nothing in it says "racing game". These are this port's defaults instead; the
-// F4 settings still rebind every one of them, "Reset all to defaults" comes back
+// F4 settings still rebind every one of them, "Reset all settings" comes back
 // to these, and a key a player saved before keeps its saved value.
 //
 // The pad's controls, from the game's own Controls page: left stick steers, RT
@@ -1031,10 +1016,10 @@ void SetKeyboardDefaults() {
     }
 }
 
-// "Reset all to defaults" goes back to each setting's default, and for these the
-// SDK's own default is not what a new daytona.ini has (WriteDefaultIni): a reset
-// followed by "Save to config" wrote fullscreen = true, a 90 % safe area and
-// log_level = info into the file (found 2026-12-17, with the Steam Deck's reset).
+// A reset goes back to each setting's default, and for these the SDK's own
+// default is not what a new daytona.ini has (WriteDefaultIni): a reset once wrote
+// fullscreen = true, a 90 % safe area and log_level = info into the file (found
+// 2026-12-17, with the Steam Deck's reset).
 // The defaults are made the new file's, so a reset is a new file's settings.
 // (SetDefault also moves a setting that sits at the old default, so these only
 // come from the command line when they differ from it; a key in daytona.ini wins
@@ -1122,7 +1107,6 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
 
     if (auto value = ini_bool("display.fullscreen")) SetCvarBool("fullscreen", *value);
     if (auto value = ini_bool("display.startup_hint")) SetCvarBool("show_startup_hints", *value);
-    if (auto value = ini_bool("display.menu_pauses_game")) SetCvarBool("menu_pauses_game", *value);
     if (const std::string* text = ini_value("display.settings_menu")) {
         g_ini_old_menu_asked = Lower(Trim(*text)) == "old";   // any other value: nothing to say
     }
@@ -1140,7 +1124,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     // Until that mode existed this key was accepted and ignored.
     if (auto it = values.find("display.refresh_rate"); it != values.end()) {
         dt_fps_blend::Set(Trim(it->second));
-        g_ini_at_start.rate = dt_fps_blend::Setting();
+        g_ini_picked.rate = dt_fps_blend::Setting();
     }
     if (auto value = ini_bool("display.letterbox")) SetCvarBool("present_letterbox", *value);
     if (auto value = ini_int("display.safe_area_x")) {
@@ -1161,14 +1145,14 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         if (const std::string text = Trim(it->second);
             text == "window" || text == "Window" || text == "WINDOW") {
             dt_plume::SetInternalResolutionScale(0);
-            g_ini_at_start.scale = 0;
+            g_ini_picked.scale = 0;
         } else if (auto value = ParseInt(it->second)) {
             const int32_t scale = ClampInt(*value, 1, 8);
             const int32_t drawn = std::min(scale, 6);   // the most the native renderer draws
             dt_plume::SetInternalResolutionScale(uint32_t(drawn));
             SetGpuPluginCvar("internal_resolution_scale", it->second, "resolution_scale",
                              std::to_string(scale), scale == 1);
-            g_ini_at_start.scale = drawn;
+            g_ini_picked.scale = drawn;
         } else if (!text.empty()) {
             NoteBadIniValue("graphics.internal_resolution_scale", text, "a whole number, or window");
         }
@@ -1179,7 +1163,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
         if (text.size() == 2 && text[1] == 'x') text.pop_back();   // "4x"
         if (text == "off" || text == "none" || text == "0" || text == "1") text = "off";
         if (text == "off" || text == "2" || text == "4" || text == "8") {
-            g_ini_at_start.antialiasing = text;
+            g_ini_picked.antialiasing = text;
             dt_plume::SetAntialiasing(text == "off" ? 1u : uint32_t(text[0] - '0'));
         } else if (!text.empty()) {
             NoteBadIniValue("graphics.antialiasing", it->second, "off, 2, 4 or 8");
@@ -1188,34 +1172,33 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     // The game's display mode and the frame target are sized from this once, at start.
     if (auto it = values.find("graphics.aspect_ratio"); it != values.end()) {
         dt_aspect::SetFromIni(Trim(it->second));
-        if (std::string text = Trim(it->second); !text.empty()) g_ini_at_start.aspect = text;
+        if (std::string text = Trim(it->second); !text.empty()) g_ini_picked.aspect = text;
     }
     if (auto it = values.find("graphics.hud_position"); it != values.end()) {
         // "edge" is read too; anything else is centre.
         const std::string text = Lower(Trim(it->second));
-        g_ini_at_start.hud = text == "edges" || text == "edge" ? "edges" : "centre";
-        dt_aspect::SetHudPosition(g_ini_at_start.hud);
+        g_ini_picked.hud = text == "edges" || text == "edge" ? "edges" : "centre";
+        dt_aspect::SetHudPosition(g_ini_picked.hud);
     }
     // DT_HUD_POSITION=edges (or centre): the same for one run, for tests.
     if (const char* v = std::getenv("DT_HUD_POSITION"); v && *v) {
-        g_ini_at_start.hud = Lower(v) == "edges" ? "edges" : "centre";
-        dt_aspect::SetHudPosition(g_ini_at_start.hud);
+        g_ini_picked.hud = Lower(v) == "edges" ? "edges" : "centre";
+        dt_aspect::SetHudPosition(g_ini_picked.hud);
     }
     if (auto it = values.find("display.settings_text_size"); it != values.end()) {
-        g_ini_at_start.text_size = SettingsTextSizeName(it->second);
+        g_ini_picked.text_size = SettingsTextSizeName(it->second);
     }
     // DT_SETTINGS_TEXT_SIZE=larger (or large, normal): the same for one run, for tests.
     if (const char* v = std::getenv("DT_SETTINGS_TEXT_SIZE"); v && *v) {
-        g_ini_at_start.text_size = SettingsTextSizeName(v);
+        g_ini_picked.text_size = SettingsTextSizeName(v);
     }
-    g_ini_picked = g_ini_at_start;
     if (auto value = ini_bool("graphics.gamma_ramp")) {
         dt_plume::SetGammaRamp(*value);
-        g_ini_at_start.gamma_ramp = g_ini_picked.gamma_ramp = *value;
+        g_ini_picked.gamma_ramp = *value;
     }
     if (auto it = values.find("graphics.anisotropic_filtering"); it != values.end()) {
         const int32_t level = ParseAnisotropic(it->second);
-        g_ini_at_start.anisotropic = g_ini_picked.anisotropic =
+        g_ini_picked.anisotropic =
             level < 0 ? std::string("app") : level == 0 ? std::string("off") : std::to_string(1 << (level - 1));
         // The native renderer takes it directly, as 2..16 (the emulated one's
         // cvar counts 1 = 1:1 .. 5 = 16:1; 1:1 is none).
@@ -1258,7 +1241,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     // Retired on 2026-12-14: the push's default direction was turned around (a
     // Thrustmaster T300RS needed `true`), so the old key is read and ignored: a
     // file with `true` gets the push it had, one with `false` the corrected one.
-    // Said once at start (OnPreSetup); "Save to config" renames the line.
+    // Said once at start (OnPreSetup).
     if (auto it = values.find("wheel.force_feedback_reverse"); it != values.end()) {
         g_ini_retired_reverse = Trim(it->second);
     }
@@ -1319,342 +1302,11 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     return settings;
 }
 
-// Settings-overlay "Save to config". The SDK's own SaveConfig rewrites the
-// whole file as flat `cvar = value` lines, which erased every [Section] of the
-// hand-edited ini, and the flat names are not the ones LoadDaytonaIni reads.
-// This writes each ini-backed setting back into its own [Section] key (comments
-// and everything else in the file kept), and any other changed cvar as a flat
-// line above the first section, which the SDK's LoadConfig reads at startup.
-struct IniBinding {
-    const char* section;   // lower case, as ReadIni keys it
-    const char* key;
-    const char* cvar;
-    const char* cvar2;     // the height of the two WxH settings
-};
-constexpr IniBinding kIniBindings[] = {
-    {"display", "resolution", "window_width", "window_height"},
-    {"display", "game_resolution", "video_mode_width", "video_mode_height"},
-    {"display", "fullscreen", "fullscreen", nullptr},
-    {"display", "startup_hint", "show_startup_hints", nullptr},
-    {"display", "menu_pauses_game", "menu_pauses_game", nullptr},
-    {"display", "monitor", "monitor", nullptr},
-    {"display", "vsync", "vsync", nullptr},
-    {"display", "letterbox", "present_letterbox", nullptr},
-    {"display", "safe_area_x", "present_safe_area_x", nullptr},
-    {"display", "safe_area_y", "present_safe_area_y", nullptr},
-    {"graphics", "internal_resolution_scale", "resolution_scale", nullptr},
-    {"graphics", "anisotropic_filtering", "anisotropic_override", nullptr},
-    {"graphics", "upscaler", "present_effect", nullptr},
-    {"graphics", "cas_sharpness", "present_cas_additional_sharpness", nullptr},
-    {"graphics", "fsr_quality", "present_fsr_quality_mode", nullptr},
-    {"graphics", "dither", "present_dither", nullptr},
-    {"wheel", "enabled", "wheel", nullptr},
-    {"wheel", "rotation", "wheel_rotation", nullptr},
-    {"wheel", "force_feedback", "wheel_force_feedback", nullptr},
-    {"wheel", "force_feedback_strength", "wheel_force_feedback_strength", nullptr},
-    {"wheel", "force_feedback_flip_push", "wheel_force_feedback_flip_push", nullptr},
-    {"wheel", "force_feedback_centring", "wheel_force_feedback_centring", nullptr},
-    {"wheel", "force_feedback_dead_zone", "wheel_force_feedback_dead_zone", nullptr},
-    {"wheel", "force_feedback_light_steering", "wheel_force_feedback_light_steering", nullptr},
-    {"wheel", "steering_axis", "wheel_steering_axis", nullptr},
-    {"controller", "stick_dead_zone", "stick_dead_zone", nullptr},
-    {"controller", "stick_response", "stick_response", nullptr},
-    {"controller", "stick_speed", "stick_speed", nullptr},
-    {"wheel", "accelerator_axis", "wheel_accelerator_axis", nullptr},
-    {"wheel", "brake_axis", "wheel_brake_axis", nullptr},
-    {"wheel", "buttons", "wheel_buttons", nullptr},
-    {"wheel", "device", "wheel_device", nullptr},
-    {"wheel", "log", "wheel_log", nullptr},
-    {"network", "lan", "net_lan", nullptr},
-    {"network", "lan_name", "net_lan_name", nullptr},
-    {"network", "lan_address", "net_lan_address", nullptr},
-    {"network", "lan_peer", "net_lan_peers", nullptr},
-    {"network", "lan_port_offset", "net_lan_port_offset", nullptr},
-    {"audio", "custom_music", "custom_music", nullptr},
-    {"audio", "course_songs", "course_songs", nullptr},
-    {"diagnostics", "log_level", "log_level", nullptr},
-    {"diagnostics", "stick_log", "stick_log", nullptr},
-    {"diagnostics", "log_max_files", "log_max_files", nullptr},
-    {"diagnostics", "log_max_file_size_mb", "log_max_file_size_mb", nullptr},
-};
-
-// The ini text for a binding's current cvar value; nullopt when the cvar is not
-// registered in this run (a plugin's cvar) or has no usable value, in which
-// case that ini line is left exactly as it is.
-std::optional<std::string> IniValueFromCvars(const IniBinding& b) {
-    if (rex::cvar::GetFlagInfo(b.cvar) == nullptr) return std::nullopt;
-    const std::string value = rex::cvar::GetFlagByName(b.cvar);
-    if (b.cvar2 != nullptr) {
-        if (rex::cvar::GetFlagInfo(b.cvar2) == nullptr) return std::nullopt;
-        const std::string second = rex::cvar::GetFlagByName(b.cvar2);
-        if (value.empty() || value == "0" || second.empty() || second == "0") return std::nullopt;
-        return value + "x" + second;
-    }
-    if (std::string_view(b.key) == "anisotropic_filtering") {
-        static constexpr const char* kNames[] = {"off", "1", "2", "4", "8", "16"};
-        const auto level = ParseInt(value);
-        if (!level) return std::nullopt;
-        if (*level < 0) return std::string("app");
-        if (*level > 5) return std::nullopt;
-        return std::string(kNames[*level]);
-    }
-    if (value.empty()) {
-        // A [Wheel] setting that was cleared has to be written, or the old line stays in
-        // the file and comes back at the next start: empty means auto for the axes and the
-        // buttons, and "no name" for the device.
-        if (std::string_view(b.section) == "wheel") {
-            const std::string_view key(b.key);
-            if (key == "device") return std::string();
-            if (key == "steering_axis" || key == "accelerator_axis" || key == "brake_axis" || key == "buttons") {
-                return std::string("auto");
-            }
-        }
-        return std::nullopt;
-    }
-    return value;
-}
-
 // The line the port puts above the settings it keeps at the top of the file.
 constexpr const char* kFlatMarker = "# Changed in the in-game settings overlay (read at startup)";
 
-// Every setting's value when the game started (TakeCvarBaseline, at the end of
-// start-up): what the file, the command line and the environment made of it.
-// "Save to config" keeps a setting that has no [Section] key of its own only when
-// it has been changed since, or when the file already had its line. Until
-// 2026-12-17 every setting that differed from its default was written, so a
-// one-off switch of one start (--daytona_setup, --update, a tester's
-// --gpu_plugin=xenos) went into daytona.ini with the next save and came back at
-// every start after it.
-std::map<std::string, std::string> g_cvar_baseline;
-bool g_cvar_baseline_taken = false;
-
-void TakeCvarBaseline() {
-    g_cvar_baseline.clear();
-    for (const std::string& name : rex::cvar::ListFlags()) {
-        g_cvar_baseline[name] = rex::cvar::GetFlagByName(name);
-    }
-    g_cvar_baseline_taken = true;
-}
-
-// False when the file could not be read or written, with the reason in `why`.
-bool SaveDaytonaIni(const std::filesystem::path& path, std::string* why = nullptr) {
-    std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
-    std::vector<std::string> lines;
-    bool crlf = false;
-    bool exists = false;
-    if (std::string reason; !ReadIniLines(path, lines, crlf, exists, &reason)) {
-        REXLOG_ERROR("daytona.ini: settings NOT saved to {}: {}", rex::path_to_utf8(path), reason);
-        if (why != nullptr) *why = std::move(reason);
-        return false;
-    }
-
-    // "section.key" -> text to write; erased as the file is walked, so what is
-    // left at the end is a setting the file did not have yet.
-    std::map<std::string, std::string> wanted;
-    std::set<std::string> bound_cvars;
-    for (const IniBinding& b : kIniBindings) {
-        bound_cvars.insert(b.cvar);
-        if (b.cvar2 != nullptr) bound_cvars.insert(b.cvar2);
-        if (auto value = IniValueFromCvars(b)) {
-            wanted[std::string(b.section) + "." + b.key] = std::move(*value);
-        }
-    }
-    // The overlay's picks that have no cvar behind them (NativeIniSettings), and
-    // whether each differs from the shipped default (a file that lacks the key
-    // gets it only then).
-    std::map<std::string, bool> picked_changed;
-    wanted["graphics.aspect_ratio"] = g_ini_picked.aspect;
-    picked_changed["graphics.aspect_ratio"] = g_ini_picked.aspect != "16:9";
-    wanted["graphics.antialiasing"] = g_ini_picked.antialiasing;
-    picked_changed["graphics.antialiasing"] = g_ini_picked.antialiasing != "off";
-    wanted["graphics.hud_position"] = g_ini_picked.hud;
-    picked_changed["graphics.hud_position"] = g_ini_picked.hud != "centre";
-    wanted["display.refresh_rate"] = g_ini_picked.rate;
-    picked_changed["display.refresh_rate"] = g_ini_picked.rate != "60";
-    wanted["display.settings_text_size"] = g_ini_picked.text_size;
-    picked_changed["display.settings_text_size"] = g_ini_picked.text_size != "normal";
-    if (rex::cvar::GetFlagInfo("resolution_scale") == nullptr || dt_plume::Enabled()) {
-        wanted["graphics.internal_resolution_scale"] =
-            g_ini_picked.scale == 0 ? std::string("window") : std::to_string(g_ini_picked.scale);
-        picked_changed["graphics.internal_resolution_scale"] = g_ini_picked.scale != 1;
-    }
-
-    std::vector<std::string> out;
-    std::string section;
-    size_t first_section = std::string::npos;
-    bool drop_blank = false;
-    bool flip_push_renamed = false;   // the retired force_feedback_reverse line became it
-    std::map<std::string, std::string> flat_in_file;   // setting -> its line above the sections
-    for (const std::string& raw : lines) {
-        const std::string text = Trim(raw);
-        if (text == kFlatMarker) {   // the flat block of an earlier save, regenerated below
-            drop_blank = true;
-            continue;
-        }
-        if (drop_blank && text.empty()) {
-            drop_blank = false;
-            continue;
-        }
-        const bool in_flat_block = drop_blank;
-        drop_blank = false;
-        if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
-            section = Lower(Trim(std::string_view(text).substr(1, text.size() - 2)));
-            if (first_section == std::string::npos) first_section = out.size();
-            out.push_back(raw);
-            continue;
-        }
-        const size_t eq = raw.find('=');
-        const bool is_setting = !text.empty() && text.front() != '#' && text.front() != ';' &&
-                                eq != std::string::npos;
-        if (is_setting && section.empty()) {
-            drop_blank = in_flat_block;   // a blank line closing that block goes too
-            flat_in_file[Trim(raw.substr(0, eq))] = raw;
-            continue;   // a flat cvar line from an earlier save: regenerated below
-        }
-        if (is_setting) {
-            const std::string id = section + "." + Lower(Trim(raw.substr(0, eq)));
-            // The retired key (LoadDaytonaIni) becomes its successor in the same place,
-            // under the comment that described it; a second one is dropped.
-            if (id == "wheel.force_feedback_reverse") {
-                if (auto it = wanted.find("wheel.force_feedback_flip_push"); it != wanted.end()) {
-                    out.push_back("force_feedback_flip_push = " + it->second);
-                    wanted.erase(it);
-                    flip_push_renamed = true;
-                }
-                continue;
-            }
-            if (id == "wheel.force_feedback_flip_push" && flip_push_renamed) continue;   // written above
-            if (auto it = wanted.find(id); it != wanted.end()) {
-                const size_t comment = raw.find_first_of("#;", eq + 1);
-                // (An empty value is "key =", as a new file has it: no space left behind.)
-                std::string line = raw.substr(0, eq + 1) + (it->second.empty() ? "" : " " + it->second);
-                if (comment != std::string::npos) line += "  " + raw.substr(comment);
-                out.push_back(std::move(line));
-                wanted.erase(it);
-                continue;
-            }
-        }
-        out.push_back(raw);
-    }
-
-    // Every other setting that the file already kept, or that was changed in
-    // this run (g_cvar_baseline), goes above the first section.
-    std::vector<std::string> flat;
-    std::set<std::string> flat_written;
-    const auto never_kept = [](const std::string& name, const rex::cvar::FlagEntry& info) {
-        // The port's own start-up switches (--daytona_setup, --update, --prepare,
-        // --data_root, ...) and the SDK's commands are for one start only.
-        if (info.category == "Daytona" || info.type == rex::cvar::FlagType::Command) return true;
-        // Where this run keeps its files comes from the command line every time.
-        if (name == "data_root" || (name == "log_file" && g_log_file_from_data_root)) return true;
-        // Set by DT_WHEEL_PROBE for the run, never a setting to keep.
-        if (name == "wheel_dry_run") return true;
-        // The frame-rate mode sets this for itself from [Display] refresh_rate; kept in the file
-        // on its own it would be a faster vblank with nothing holding the game's speed.
-        return name == "plume_vblank_hz";
-    };
-    for (const std::string& name : rex::cvar::ListModifiedFlags()) {
-        if (bound_cvars.count(name) != 0) continue;
-        if (const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(name);
-            info == nullptr || never_kept(name, *info)) {
-            continue;
-        }
-        const std::string now = rex::cvar::GetFlagByName(name);
-        const auto in_file = flat_in_file.find(name);
-        if (g_cvar_baseline_taken) {
-            const auto base = g_cvar_baseline.find(name);
-            const bool changed_here = base == g_cvar_baseline.end() || base->second != now;
-            if (!changed_here) {
-                // As it started: the file's own line stays as it is (the value may be
-                // the command line's for this run), and without one nothing is kept.
-                if (in_file != flat_in_file.end()) {
-                    flat.push_back(in_file->second);
-                    flat_written.insert(name);
-                }
-                continue;
-            }
-        }
-        flat.push_back(name + " = " + now);
-        flat_written.insert(name);
-    }
-    // A line of the file for a setting this run does not have (a plugin's), or one
-    // that is at its default only because this run's command line said so, stays.
-    for (const auto& [name, raw] : flat_in_file) {
-        if (flat_written.count(name) != 0 || bound_cvars.count(name) != 0) continue;
-        const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(name);
-        if (info != nullptr && never_kept(name, *info)) {
-            continue;   // a start-up switch an earlier version saved by mistake: dropped
-        }
-        // (No start value on record, a setting that appeared later: nothing says the
-        // player changed it, so its line stays.)
-        const auto base = g_cvar_baseline.find(name);
-        const bool unchanged = info == nullptr || !g_cvar_baseline_taken || base == g_cvar_baseline.end() ||
-                               base->second == rex::cvar::GetFlagByName(name);
-        if (unchanged) flat.push_back(raw);
-    }
-    if (!flat.empty()) {
-        flat.insert(flat.begin(), kFlatMarker);
-        flat.push_back("");
-    }
-    out.insert(out.begin() + (first_section == std::string::npos ? out.size() : first_section),
-               flat.begin(), flat.end());
-
-    // Settings the file lacked: added only if they are not at their default,
-    // after the last setting of their section (a new section at the end of the
-    // file when it has none).
-    const auto last_line_of = [&out](const std::string& wanted_section) {
-        size_t last = std::string::npos;
-        std::string current;
-        for (size_t i = 0; i < out.size(); ++i) {
-            const std::string text = Trim(out[i]);
-            if (text.size() >= 2 && text.front() == '[' && text.back() == ']') {
-                current = Lower(Trim(std::string_view(text).substr(1, text.size() - 2)));
-                if (current == wanted_section) last = i;
-            } else if (current == wanted_section && !text.empty() && text.front() != '#' &&
-                       text.front() != ';' && text.find('=') != std::string::npos) {
-                last = i;
-            }
-        }
-        return last;
-    };
-    for (const auto& [id, value] : wanted) {
-        const size_t dot = id.find('.');
-        const std::string sec = id.substr(0, dot);
-        const std::string key = id.substr(dot + 1);
-        bool changed = false;
-        for (const IniBinding& b : kIniBindings) {
-            if (sec == b.section && key == b.key && rex::cvar::HasNonDefaultValue(b.cvar)) {
-                changed = true;
-            }
-        }
-        if (auto it = picked_changed.find(id); it != picked_changed.end()) changed = it->second;
-        if (!changed) continue;
-        if (const size_t at = last_line_of(sec); at != std::string::npos) {
-            out.insert(out.begin() + static_cast<std::ptrdiff_t>(at) + 1, key + " = " + value);
-            continue;
-        }
-        out.push_back("");
-        // The names are kept in lower case here; a new section is written as
-        // the shipped file spells them ([Controller], [Wheel]).
-        std::string title = sec;
-        if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A');
-        out.push_back("[" + title + "]");
-        out.push_back(key + " = " + value);
-    }
-
-    std::string reason;
-    if (!ReplaceTextFile(path, out, crlf, &reason)) {
-        REXLOG_ERROR("daytona.ini: settings NOT saved to {}: {}", rex::path_to_utf8(path), reason);
-        if (why != nullptr) *why = std::move(reason);
-        return false;
-    }
-    REXLOG_WARN("daytona.ini: settings saved to {}", rex::path_to_utf8(path));
-    return true;
-}
-
 // Writes ONE key of daytona.ini and leaves every other line as it is: for a
-// setting the player changes outside the overlay (F11), where "Save to config"
-// would also keep whatever else differs in this run. The key's line is rewritten
+// setting the player changes outside the settings menu (F11). The key's line is rewritten
 // in place with its trailing comment; a file without the key gets it after the
 // last setting of its section, or in a new section at the end.
 void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wanted_section,
@@ -1714,299 +1366,6 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
                 rex::path_to_utf8(path));
 }
 
-// The F4 overlay, tidied for a player (2026-12-07).
-//
-// The simple view listed every cvar of the SDK's Audio, Input and UI/Window
-// categories by its raw name. Here: which of them wait behind "Show advanced
-// settings", which are not listed at all, plain labels for the ones left, and
-// this port's own rows in the Display section.
-
-// Not listed in either view. resolution: the SDK's preset row sets the GAME's
-// video mode along with the window, and the game's must stay 1280x720; the
-// Window size row below sets the window alone.
-bool OverlayHidesCvar(std::string_view name) {
-    // plume_vblank_hz belongs to the frame-rate mode (the "Frame rate" row sets it safely).
-    // wheel_force_feedback_reverse is retired (ignored; see LoadDaytonaIni).
-    // wheel_dry_run is DT_WHEEL_PROBE's: ticked by hand with no wheel it makes player 1 a
-    // wheel nobody is holding, and the car cannot be driven.
-    // log_test_*: the SDK's switches for testing its background log writer.
-    // physical_alloc_slack: the SDK's room after physical allocations, for another title (Sega
-    // Rally); this game does not need it, so it stays at 0 (off).
-    return name == "resolution" || name == "plume_vblank_hz" || name == "wheel_force_feedback_reverse" ||
-           name == "wheel_dry_run" || name == "log_test_write_delay_ms" ||
-           name == "log_test_error_after_lines" || name == "physical_alloc_slack";
-}
-
-// Still there with "Show advanced settings" on. The window rows repeat the
-// Display section; overlay_scale does nothing while the overlay has its own
-// font; the rest are plumbing a player has no reason to touch.
-bool OverlayCvarIsAdvanced(std::string_view name) {
-    static constexpr std::string_view kAdvanced[] = {
-        "audio_maxqframes", "audio_pace_callbacks", "ffmpeg_verbose", "input_backend", "guide_button",
-        "log_async",
-        "mnk_user_index",   "mnk_sensitivity",   "mnk_mouse_capture", "hid_mappings_file",
-        "window_width",     "window_height",     "fullscreen",    "overlay_scale",
-        "wheel_device",     "wheel_steering_axis", "wheel_accelerator_axis", "wheel_brake_axis",
-        "wheel_buttons",    "wheel_log",         "stick_log",     "course_songs",
-    };
-    return std::find(std::begin(kAdvanced), std::end(kAdvanced), name) != std::end(kAdvanced);
-}
-
-std::string_view OverlayCvarLabel(std::string_view name) {
-    if (name == "audio_mute") return "Mute audio";
-    if (name == "custom_music") return "Your own music (music folder; at the next start)";
-    if (name == "mnk_mode") return "Keyboard as a controller";
-    if (name == "mnk_stick_ramp_ms") return "Steering key ramp (ms)";
-    if (name == "stick_dead_zone") return "Stick dead zone (%)";
-    if (name == "stick_response") return "Stick steering response";
-    if (name == "stick_speed") return "Stick steering speed";
-    if (name == "stick_log") return "Stick log";
-    if (name == "show_startup_hints") return "Key hints at start";
-    if (name == "menu_pauses_game") return "Pause the game behind this menu";
-    if (name == "wheel_log") return "Wheel log";
-    if (name == "monitor") return "Monitor";
-    if (name == "wheel") return "Steering wheel";
-    if (name == "wheel_rotation") return "Wheel rotation (degrees)";
-    if (name == "wheel_force_feedback") return "Wheel force feedback";
-    if (name == "wheel_force_feedback_strength") return "Force feedback strength (%)";
-    if (name == "wheel_force_feedback_flip_push") return "Turn collision push around";
-    if (name == "wheel_force_feedback_centring") return "Centring spring strength (%)";
-    if (name == "wheel_force_feedback_dead_zone") return "Centre dead zone (%)";
-    if (name == "wheel_force_feedback_light_steering") return "Light steering while driving";
-    return {};
-}
-
-// The key rows mark a key that two binds hold. This port's own layout puts Up
-// and Down on two controls each, on purpose (SetKeyboardDefaults): the
-// accelerator and the stick's up, the brake and the stick's down. A race reads
-// the triggers and the menus read the stick, so those two pairs never clash;
-// every other pair is still marked, and refused while rebinding.
-bool OverlayKeybindsMayShare(std::string_view a, std::string_view b) {
-    const auto is_pair = [&](std::string_view x, std::string_view y) {
-        return (a == x && b == y) || (a == y && b == x);
-    };
-    return is_pair("keybind_lstick_up", "keybind_right_trigger") ||
-           is_pair("keybind_lstick_down", "keybind_left_trigger");
-}
-
-// Display-section rows: the window's size, and under the native renderer the
-// picture's shape and how sharply the game is drawn. Called inside the
-// section's two-column table. All three are read when the game starts.
-void DrawOverlayDisplayRows() {
-    const auto row = [](const char* label, const char* tip) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-    };
-    const auto restart_note = [](bool changed) {
-        if (changed) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "restart to apply");
-    };
-
-    {
-        static constexpr const char* kSizes[] = {"1280x720",  "1600x900",  "1920x1080", "2560x1080",
-                                                 "2560x1440", "3440x1440", "3840x2160"};
-        const std::string w = rex::cvar::GetFlagByName("window_width");
-        const std::string h = rex::cvar::GetFlagByName("window_height");
-        const bool unset = w.empty() || w == "0" || h.empty() || h == "0";
-        const std::string current = unset ? std::string("(default)") : w + "x" + h;
-        row("Window size", "The window's size when the game starts\n[Requires restart to take effect]");
-        if (ImGui::BeginCombo("##dt_window_size", current.c_str())) {
-            bool listed = false;
-            for (const char* size : kSizes) {
-                const bool selected = current == size;
-                listed = listed || selected;
-                if (ImGui::Selectable(size, selected)) {
-                    const std::string text(size);
-                    const size_t x = text.find('x');
-                    rex::cvar::SetFlagByName("window_width", text.substr(0, x));
-                    rex::cvar::SetFlagByName("window_height", text.substr(x + 1));
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            if (!listed) ImGui::Selectable(current.c_str(), true);   // a size typed into the ini
-            ImGui::EndCombo();
-        }
-    }
-
-    {
-        // Takes effect at once (PickSettingsFont reads the pick every frame).
-        static constexpr std::pair<const char*, const char*> kSizes[] = {
-            {"normal", "Normal"}, {"large", "Large"}, {"larger", "Larger"}};
-        const auto label = [](const std::string& value) {
-            for (const auto& [name, text] : kSizes) {
-                if (value == name) return text;
-            }
-            return kSizes[0].second;
-        };
-        row("Settings text size",
-            "The size of the text in these settings. It also grows by itself when the\n"
-            "window is shown smaller than it is (a 1920x1080 window on a Steam Deck's\n"
-            "own screen), and it stops growing where the settings would no longer fit\n"
-            "in the window. Takes effect at once.");
-        if (ImGui::BeginCombo("##dt_text_size", label(g_ini_picked.text_size))) {
-            for (const auto& [name, text] : kSizes) {
-                const bool selected = g_ini_picked.text_size == name;
-                if (ImGui::Selectable(text, selected)) g_ini_picked.text_size = name;
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-    }
-
-    if (!g_native_renderer) return;
-
-    {
-        // Takes effect at once, so the two can be compared while driving.
-        const int display_hz = dt_fps_blend::DisplayRate();
-        const std::string match = display_hz > 0
-                                      ? "Match the display (" + std::to_string(display_hz) + " Hz)"
-                                      : std::string("Match the display");
-        const auto label = [&](const std::string& rate) {
-            if (rate == "60") return std::string("60 (as on the console)");
-            if (rate == "display") return match;
-            return rate + " pictures a second";
-        };
-        row("Frame rate",
-            "How many pictures a second are drawn. The game always runs at its normal\n"
-            "speed, 60 steps a second; a higher setting adds pictures in between, with\n"
-            "the scene moved part of the way from one step to the next. The HUD still\n"
-            "moves 60 times a second. Takes effect at once.");
-        if (ImGui::BeginCombo("##dt_rate", label(g_ini_picked.rate).c_str())) {
-            bool listed = false;
-            for (const char* rate : {"60", "display"}) {
-                const bool selected = g_ini_picked.rate == rate;
-                listed = listed || selected;
-                if (ImGui::Selectable(label(rate).c_str(), selected)) {
-                    g_ini_picked.rate = rate;
-                    dt_fps_blend::Set(rate);
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            if (!listed) ImGui::Selectable(label(g_ini_picked.rate).c_str(), true);   // a number typed into the ini
-            ImGui::EndCombo();
-        }
-        if (g_ini_picked.rate == "display" && display_hz > 0 && dt_fps_blend::Rate() == 60) {
-            ImGui::TextDisabled("this display shows 60, so nothing is added");
-        }
-    }
-
-    {
-        static constexpr const char* kShapes[] = {"16:9", "auto", "16:10", "21:9", "32:9"};
-        row("Aspect ratio",
-            "The picture's shape. 16:9 is the console's. auto takes the shape of the\n"
-            "window (the monitor's when fullscreen) and follows it when the window is\n"
-            "resized. A wider shape shows more of the track to the sides, 16:10 (a\n"
-            "Steam Deck's screen) more above and below; nothing is stretched. Takes\n"
-            "effect at once.");
-        if (ImGui::BeginCombo("##dt_aspect", g_ini_picked.aspect.c_str())) {
-            bool listed = false;
-            for (const char* shape : kShapes) {
-                const bool selected = g_ini_picked.aspect == shape;
-                listed = listed || selected;
-                if (ImGui::Selectable(shape, selected)) {
-                    g_ini_picked.aspect = shape;
-                    dt_aspect::SetLive(shape);   // taken up at the game's next frame
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            if (!listed) ImGui::Selectable(g_ini_picked.aspect.c_str(), true);   // 3440:1440, 2.37 ...
-            ImGui::EndCombo();
-        }
-        (void)restart_note;   // the shape and the resolution both take effect at once now
-    }
-
-    {
-        // Takes effect at once (it only moves things when the picture is wider than 16:9).
-        static constexpr std::pair<const char*, const char*> kPlaces[] = {
-            {"centre", "Centre (a 16:9 block in the middle)"}, {"edges", "Edges of the screen"}};
-        const auto label = [](const std::string& value) {
-            for (const auto& [name, text] : kPlaces) {
-                if (value == name) return text;
-            }
-            return kPlaces[0].second;
-        };
-        row("HUD position",
-            "Where the race HUD sits on a picture wider than 16:9. Centre keeps all of\n"
-            "it in the middle, as on a 16:9 screen. Edges puts lap and lap times at the\n"
-            "left edge of the screen and position, traffic radar and course map at the\n"
-            "right edge; the timer, the rev counter and the speed stay in the middle.\n"
-            "The menus are not changed. Takes effect at once.");
-        if (ImGui::BeginCombo("##dt_hud_position", label(g_ini_picked.hud))) {
-            for (const auto& [name, text] : kPlaces) {
-                const bool selected = g_ini_picked.hud == name;
-                if (ImGui::Selectable(text, selected)) {
-                    g_ini_picked.hud = name;
-                    dt_aspect::SetHudPosition(name);
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-        if (g_ini_picked.hud == "edges" && dt_aspect::Wanted() <= 0.0f) {
-            ImGui::TextDisabled("the picture is 16:9, so nothing moves");
-        }
-    }
-
-    {
-        static constexpr const char* kScales[] = {"1x  (720p, as on the console)", "2x  (1440p)",
-                                                  "3x  (2160p, 4K)", "4x  (2880p)",
-                                                  "5x  (3600p)",     "6x  (4320p)"};
-        // The emulated renderer (--gpu_plugin=xenos) has a cvar for this, read at its
-        // start; the native renderer is told directly and takes a change at once.
-        // `has_cvar` below means "the emulated renderer is the one running".
-        const bool cvar_exists = rex::cvar::GetFlagInfo("resolution_scale") != nullptr;
-        const bool has_cvar = cvar_exists && !dt_plume::Enabled();
-        int scale = g_ini_picked.scale;
-        if (has_cvar) {
-            if (auto value = ParseInt(rex::cvar::GetFlagByName("resolution_scale"))) scale = *value;
-        }
-        const std::string other = std::to_string(scale) + "x";
-        // The native renderer takes a change at once and can draw at the
-        // window's own size; the emulated one (has_cvar) can do neither.
-        static constexpr const char* kWindow = "Window size  (follows the window)";
-        row("Internal resolution",
-            has_cvar ? "How sharply the game is drawn: 720 lines times this, then scaled to the\n"
-                       "window. Higher needs a faster graphics card.\n"
-                       "[Requires restart to take effect]"
-                     : "How sharply the game is drawn. Window size draws it at the window's own\n"
-                       "size, pixel for pixel, and follows the window when it is resized or goes\n"
-                       "fullscreen. The others are 720 lines times a number, then scaled to the\n"
-                       "window. Higher needs a faster graphics card. Takes effect at once.");
-        const char* shown = scale == 0 ? kWindow : scale >= 1 && scale <= 6 ? kScales[scale - 1] : other.c_str();
-        if (ImGui::BeginCombo("##dt_scale", shown)) {
-            if (!has_cvar) {
-                if (ImGui::Selectable(kWindow, scale == 0)) {
-                    g_ini_picked.scale = 0;
-                    dt_plume::SetInternalResolutionScale(0);
-                }
-                if (scale == 0) ImGui::SetItemDefaultFocus();
-            }
-            for (int n = 1; n <= 6; ++n) {
-                const bool selected = n == scale;
-                if (ImGui::Selectable(kScales[n - 1], selected)) {
-                    g_ini_picked.scale = n;
-                    if (cvar_exists) rex::cvar::SetFlagByName("resolution_scale", std::to_string(n));
-                    if (!has_cvar) dt_plume::SetInternalResolutionScale(uint32_t(n));
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            if (scale > 6) ImGui::Selectable(other.c_str(), true);
-            ImGui::EndCombo();
-        }
-        if (has_cvar) {
-            restart_note(scale != g_ini_at_start.scale);
-        } else {
-            uint32_t frame_w = 0, frame_h = 0;
-            dt_plume::FrameTargetSize(&frame_w, &frame_h);
-            if (frame_w != 0) ImGui::TextDisabled("drawn at %u x %u", frame_w, frame_h);
-        }
-    }
-}
-
 class DaytonaDebugDialog : public rex::ui::ImGuiDialog {
 public:
     explicit DaytonaDebugDialog(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
@@ -2051,24 +1410,19 @@ private:
 };
 
 // ── The overlay's font ───────────────────────────────────────────────────────
-// The SDK's ImGui font is ProggyTiny at 10 px, a pixel font, and its settings
-// dialog stretched it by overlay_scale (1.5) through a linear filter: soft at
-// every size, and the same 15 px on a 720p window and on a 4K one. The overlay
-// now draws with Roboto Medium (dt_overlay_font.h, a Latin subset embedded in
-// the executable), baked at a ladder of pixel sizes and picked for the window's
-// height each frame, so it is always drawn 1:1 at the size it was rasterised
-// at and grows with the window. Same font, ladder and rule as futari_recomp's
-// launcher and F4 overlay, which is where the sizes were tuned by eye.
+// The SDK's ImGui font is ProggyTiny at 10 px, a pixel font. The settings menu, its
+// notices, the line of keys at the start and the set-up window draw with Roboto
+// Medium instead (dt_overlay_font.h, a Latin subset embedded in the executable),
+// baked at the sizes the ports_menu library picks from (pmenu::pick_font: by the
+// window's size and "Menu text size"), so it is always drawn 1:1 at the size it was
+// rasterised at.
 //
 // ProggyTiny stays the atlas's first (default) font: the debug overlay and
-// anything else that is not the settings dialog still use it.
-constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f};
+// anything else of the SDK's still use it. The order is the atlas's too: another one
+// moves the letters in it, and a pixel at their edges can change.
+constexpr float kOverlayFontSizes[] = {15.0f, 18.0f, 22.0f, 27.0f, 33.0f, 40.0f, 50.0f,
+                                       16.0f, 23.0f, 30.0f, 45.0f, 62.0f, 76.0f};
 ImFont* g_overlay_fonts[std::size(kOverlayFontSizes)] = {};
-// More sizes for the new settings menu alone: its normal text (15 px in a 720-line window, 16 on a Steam Deck's 800, 23 at
-// 1080, 30 at 1440, 45 at 2160) and its larger text in a 4K window. Everything else picks from the ladder. Only made for
-// the native renderer, which has that menu.
-constexpr float kMenuFontSizes[] = {16.0f, 23.0f, 30.0f, 45.0f, 62.0f, 76.0f};
-ImFont* g_menu_fonts[std::size(kMenuFontSizes)] = {};
 
 void AddOverlayFonts(ImFontAtlas* atlas) {
     static const ImWchar kRanges[] = {0x0020, 0x00FF, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C,
@@ -2083,123 +1437,24 @@ void AddOverlayFonts(ImFontAtlas* atlas) {
                                                      kRanges);
     };
     for (size_t i = 0; i < std::size(kOverlayFontSizes); ++i) g_overlay_fonts[i] = add(kOverlayFontSizes[i]);
-    if (!g_native_renderer) return;
-    for (size_t i = 0; i < std::size(kMenuFontSizes); ++i) g_menu_fonts[i] = add(kMenuFontSizes[i]);
 }
 
-// ── The settings' text size ──────────────────────────────────────────────────
-// The rule: 25.7 px wanted at 1080 lines -> the 22 px font; 34 at 1440 -> 33;
-// 17 at 720 -> 15; 19 on a Steam Deck's 800 -> 18. The largest size that does
-// not exceed the wish, and the smallest one when even that is too big. nullptr
-// before the atlas is built, which keeps the SDK's stretched base font.
-//
-// It sizes the text for the WINDOW, which is right as long as the
-// window is shown as large as it is. On a Steam Deck in Gaming Mode it is not:
-// gamescope shows a 1920x1080 window on the 1280x800 screen at two thirds of its
-// size, the 22 px text came out under 15 px on a 7 inch screen, and the settings
-// are driven from there with the pad. So the settings dialog and the "Quit game"
-// window pick their font here (the set-up window: PickNoticeFont):
-//
-//   1. the wish is multiplied by how much the window is shrunk on its display
-//      (window size over display size, when that is above 1; Linux only, where
-//      both are X11 pixels). 1920x1080 on 1280x800: 1.5, so 33 px, drawn 22 px
-//      tall on the screen. A window that fits its display is not touched: on a
-//      desktop this changes nothing;
-//   2. the player's "Settings text size" ([Display] settings_text_size) is one
-//      or two steps up the ladder from there;
-//   3. and never past the largest size at which the dialog still fits in the
-//      window with every row in reach: a 32nd of the window's height (22 px in
-//      a 720-line window, 33 px at 1080), found by trying it at 1280x720.
-//
-// g_shown_display: the size of the display the window opened on, read once on
-// the UI thread (ReadShownDisplay); 0 = not known, no step 1.
-std::atomic<int> g_shown_display_w{0};
-std::atomic<int> g_shown_display_h{0};
-
-void ReadShownDisplay() {
-    int w = 0;
-    int h = 0;
-#if defined(__linux__)
-    int count = 0;
-    if (SDL_Window** windows = SDL_GetWindows(&count)) {
-        if (count > 0) {
-            if (const SDL_DisplayMode* mode =
-                    SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(windows[0]))) {
-                w = mode->w;
-                h = mode->h;
-            }
-        }
-        SDL_free(windows);
-    }
-#endif
-    // DT_DISPLAY_SIZE=1280x800: as if the window were on a display of that size, for tests
-    // (any system).
-    if (const char* v = std::getenv("DT_DISPLAY_SIZE"); v && *v) {
-        if (auto size = ParseResolution(v)) {
-            w = size->first;
-            h = size->second;
-        }
-    }
-    g_shown_display_w.store(w);
-    g_shown_display_h.store(h);
-}
-
-int SettingsTextSteps() {
-    return g_ini_picked.text_size == "larger" ? 2 : g_ini_picked.text_size == "large" ? 1 : 0;
-}
-
-ImFont* PickSettingsFont(float display_height) {
-    constexpr int kCount = int(std::size(kOverlayFontSizes));
-    const float window_w = ImGui::GetIO().DisplaySize.x;
-    const int display_w = g_shown_display_w.load();
-    const int display_h = g_shown_display_h.load();
-    float shrunk = 1.0f;
-    if (display_w > 0 && display_h > 0) {
-        shrunk = std::max({1.0f, window_w / float(display_w), display_height / float(display_h)});
-    }
-    const float want = display_height / 42.0f * shrunk;
-    int index = -1;
-    for (int i = 0; i < kCount; ++i) {
-        if (g_overlay_fonts[i] && (index < 0 || kOverlayFontSizes[i] <= want)) index = i;
-    }
-    if (index < 0) return nullptr;
-    const float limit = display_height / 32.0f;
-    const auto fits = [&](int i) { return g_overlay_fonts[i] && kOverlayFontSizes[i] <= limit; };
-    for (int steps = SettingsTextSteps(); steps > 0 && index + 1 < kCount && fits(index + 1); --steps) {
-        ++index;
-    }
-    while (index > 0 && !fits(index)) --index;
-
-    // One line whenever the answer changes: a report of small text can then be read from the log.
-    static std::atomic<int> logged{-1};
-    const int key = index | (int(display_height) << 4) | (SettingsTextSteps() << 20);
-    if (logged.exchange(key) != key) {
-        REXLOG_WARN("overlay: settings text is {:.0f} px (window {:.0f}x{:.0f}, display {}x{}, "
-                    "shown at 1/{:.2f}, settings_text_size = {})",
-                    kOverlayFontSizes[index], window_w, display_height, display_w, display_h, shrunk,
-                    g_ini_picked.text_size);
-    }
-    return g_overlay_fonts[index];
-}
-
-// The new settings menu's fonts, smallest first; empty without that menu. What the port itself writes over the game beside
-// that menu (the line of keys, the set-up window) asks the library for its font too, so that it always has the menu's size:
-// no second rule here.
+// Those fonts, smallest first; empty before the atlas is made.
 std::vector<ImFont*> MenuFonts() {
-    std::vector<ImFont*> fonts;
-    if (g_menu_fonts[0] == nullptr) return fonts;
-    fonts.assign(std::begin(g_overlay_fonts), std::end(g_overlay_fonts));
-    fonts.insert(fonts.end(), std::begin(g_menu_fonts), std::end(g_menu_fonts));
+    std::vector<ImFont*> fonts(std::begin(g_overlay_fonts), std::end(g_overlay_fonts));
     std::erase(fonts, nullptr);
     std::ranges::sort(fonts, {}, [](const ImFont* font) { return font->LegacySize; });
     return fonts;
 }
 
+// The font of what the port itself writes beside the settings menu (the line of keys, the set-up window): the library's
+// own pick, so that it always has the menu's size. No second rule here. nullptr before the atlas is made.
 ImFont* PickNoticeFont(ImVec2 display) {
     const std::vector<ImFont*> fonts = MenuFonts();
-    if (fonts.empty()) return PickSettingsFont(display.y);
-    constexpr pmenu::TextSize kSizes[] = {pmenu::TextSize::Normal, pmenu::TextSize::Large, pmenu::TextSize::Larger};
-    return pmenu::pick_font(fonts.data(), int(fonts.size()), display, kSizes[SettingsTextSteps()]);
+    const pmenu::TextSize size = g_ini_picked.text_size == "larger"  ? pmenu::TextSize::Larger
+                                 : g_ini_picked.text_size == "large" ? pmenu::TextSize::Large
+                                                                     : pmenu::TextSize::Normal;
+    return pmenu::pick_font(fonts.data(), int(fonts.size()), display, size);
 }
 
 // The overlay's drawer, for the input system's "the gamepads are taken"
@@ -2207,28 +1462,11 @@ ImFont* PickNoticeFont(ImVec2 display) {
 // is cleared before the drawer goes.
 std::atomic<rex::ui::ImGuiDrawer*> g_pad_claim_drawer{nullptr};
 
-// The Achievements list under the native renderer (the game's own menu entry,
-// or F7). While it is up the game is told nothing is pressed, on every device:
-// only the list's own reading of the pads (t_achievements_poll, set around it
-// on whichever thread draws the overlay) gets through. The SDK does the same
-// for the list it shows under its own presenter.
-std::atomic<bool> g_achievements_open{false};
-thread_local bool t_achievements_poll = false;
-
-// A text box of the settings has the keyboard (the search box, a name being
-// typed): the game is told nothing is pressed until it lets go. Without it the
-// letters typed there also steered and shifted, since the keyboard otherwise
-// plays on while the settings are open. Set by the settings dialog as it draws.
-std::atomic<bool> g_overlay_text_entry{false};
-
-// The settings' VSync box reads and writes a setting named "vsync", which belongs
-// to the emulated renderer. A Windows build has that renderer linked in, so the
-// setting is there; a Linux build loads it only for --gpu_plugin=xenos, and under
-// the native renderer the box showed unticked whatever daytona.ini said, and
-// ticking it changed nothing and saved nothing (seen on a Steam Deck,
-// 2026-12-18). Where nobody has the setting, the port makes it: it holds what the
-// file said, the box shows it, and "Save to config" writes it to [Display] vsync
-// like every other row. Like the file's key, it is read when the game starts.
+// The settings menu's V-Sync row also sets a setting named "vsync", which belongs
+// to the emulated renderer: a Windows build has that renderer linked in, a Linux
+// build loads it only for --gpu_plugin=xenos. Where nobody has the setting, the port
+// makes it, so that it is there under one name everywhere: it holds what the file
+// said.
 void RegisterNativeVsyncSetting() {
     if (rex::cvar::GetFlagInfo("vsync") != nullptr) return;
     g_native_vsync = g_ini_vsync;
@@ -2250,52 +1488,6 @@ void RegisterNativeVsyncSetting() {
     // reader left waiting for a setting of this name is applied as it registers.)
     rex::cvar::RegisterFlag(std::move(entry));
 }
-
-// The SDK's "unlocked" notice in the settings' font: its text was the overlay's
-// smallest on a Steam Deck's screen. The box, the icon and the margins grow by
-// the same factor as the text (SetUiScale).
-class DtAchievementToast final : public rex::ui::AchievementToastDialog {
-public:
-    using rex::ui::AchievementToastDialog::AchievementToastDialog;
-
-protected:
-    void OnDraw(ImGuiIO& io) override {
-        ImFont* font = PickSettingsFont(io.DisplaySize.y);
-        const float base = ImGui::GetFontSize();
-        if (font == nullptr || base <= 0.0f) {
-            rex::ui::AchievementToastDialog::OnDraw(io);
-            return;
-        }
-        SetUiScale(std::clamp(font->LegacySize / base, 1.0f, 3.0f));
-        ImGui::PushFont(font, font->LegacySize);
-        rex::ui::AchievementToastDialog::OnDraw(io);
-        ImGui::PopFont();
-    }
-};
-
-// The SDK's list, with a way to close it from outside (F7 a second time) and
-// in the settings' own font and text size (PickSettingsFont: readable on a
-// Steam Deck's screen too). The SDK's drawing multiplies whatever font size is
-// current by its own scale for the window height, which the settings' rule
-// already contains, so the size is pushed divided by that scale.
-class DtAchievementsList final : public rex::ui::AchievementsOverlayDialog {
-public:
-    using rex::ui::AchievementsOverlayDialog::AchievementsOverlayDialog;
-    void Dismiss() { Close(); }
-
-protected:
-    void OnDraw(ImGuiIO& io) override {
-        ImFont* font = PickSettingsFont(io.DisplaySize.y);
-        if (font == nullptr) {
-            rex::ui::AchievementsOverlayDialog::OnDraw(io);
-            return;
-        }
-        const float sdk_scale = std::clamp(io.DisplaySize.y / 720.0f, 1.0f, 2.5f);
-        ImGui::PushFont(font, font->LegacySize / sdk_scale);
-        rex::ui::AchievementsOverlayDialog::OnDraw(io);
-        ImGui::PopFont();
-    }
-};
 
 // The line of keys shown over the first pictures of a run (ShowStartupHint):
 // the SDK's start-up toast (top centre, fades in and out, takes no input, owns
@@ -2347,938 +1539,6 @@ private:
         : ImGuiDialog(drawer), text_(std::move(text)) {}
     std::string text_;
     double start_ = -1.0;
-};
-
-// ── The settings' steering-wheel section ─────────────────────────────────────
-// F4 > Input > Steering wheel: which axis is the steering, the accelerator and
-// the brake, and which wheel button is which, set by pressing them, with live
-// bars that show what the game reads. (Until 2026-12-13 a player had to edit
-// [Wheel] in daytona.ini with numbers read out of the log; the first report
-// from a real wheel, a Moza R5, was that its pedals did nothing.) The SDK does
-// the watching (InputSystem::WheelCaptureStart: the wheel and every other
-// joystick that is not a gamepad, so pedals on a cable of their own are found
-// too) and writes nothing; this section puts each result into the wheel_*
-// setting in that setting's own format, so "Save to config" stores it in
-// [Wheel] like any other setting. Drawn on the render thread; the input system
-// is asked afresh every frame (it is gone once the game shuts down).
-namespace wheel_ui {
-
-rex::input::InputSystem* Input() {
-    auto* kernel_state = REX_KERNEL_STATE();
-    auto* emulator = kernel_state ? kernel_state->emulator() : nullptr;
-    return emulator ? static_cast<rex::input::InputSystem*>(emulator->input_system()) : nullptr;
-}
-
-// The buttons in the order a player looks for them, with their labels.
-constexpr std::pair<const char*, const char*> kButtonRows[] = {
-    {"a", "A"},           {"b", "B"},           {"x", "X"},
-    {"y", "Y"},           {"start", "Start"},   {"back", "Back"},
-    {"shift_up", "Shift up"},  {"shift_down", "Shift down"},
-    {"gear1", "Gear 1"},  {"gear2", "Gear 2"},  {"gear3", "Gear 3"},
-    {"gear4", "Gear 4"},  {"gear5", "Gear 5"},  {"gear6", "Gear 6"},
-    {"lb", "LB"},         {"rb", "RB"},         {"ls", "Left stick press"},
-    {"rs", "Right stick press"}, {"up", "D-pad up"}, {"down", "D-pad down"},
-    {"left", "D-pad left"}, {"right", "D-pad right"},
-};
-
-struct Axis {
-    const char* id;       // the capture target
-    const char* label;
-    const char* cvar;
-    rex::input::WheelCaptureKind kind;
-    const char* prompt;
-};
-constexpr Axis kAxes[] = {
-    {"steer", "Steering", "wheel_steering_axis", rex::input::WheelCaptureKind::kSteering,
-     "Turn the wheel to the right (a quarter turn or more)"},
-    {"accel", "Accelerator", "wheel_accelerator_axis", rex::input::WheelCaptureKind::kPedal,
-     "Press the accelerator all the way down"},
-    {"brake", "Brake", "wheel_brake_axis", rex::input::WheelCaptureKind::kPedal,
-     "Press the brake all the way down"},
-};
-
-// What a capture is for, and the steps around it. Render thread only.
-struct State {
-    std::string target;           // "steer", "accel", "brake", or a button name; empty = none
-    bool by_pad = false;          // started with the gamepad: the cursor follows the row
-    bool focus_cancel = false;    // put the cursor on the row's Cancel button
-    std::string focus_assign;     // after a capture: put it back on that row's Assign
-    bool cancel_pending = false;  // B was pressed during a button capture (see Cancel)
-    std::chrono::steady_clock::time_point cancel_at{};
-    std::chrono::steady_clock::time_point quiet_until{};   // Assign does nothing until then
-    std::string message;          // what the last capture did
-};
-State g_state;
-
-bool Capturing() {
-    return !g_state.target.empty();
-}
-
-// When the Steering wheel section was last drawn. Only that section polls a
-// running Assign, so one whose page is left (another category, the search box,
-// F4 closed) would never end, and B would go on cancelling it for ever instead
-// of closing the settings.
-std::chrono::steady_clock::time_point g_section_drawn{};
-void StopCapture(const char* why);
-void AbandonIfLeft() {
-    if (!Capturing()) return;
-    if (std::chrono::steady_clock::now() - g_section_drawn < std::chrono::milliseconds(500)) return;
-    StopCapture("Cancelled: the page was left.");
-}
-
-void StopCapture(const char* why) {
-    if (!Capturing()) return;
-    if (auto* input = Input()) input->WheelCaptureCancel(rex::input::kWheelUserIndex);
-    g_state.message = why;
-    g_state.focus_assign = g_state.by_pad ? g_state.target : std::string();
-    g_state.target.clear();
-    g_state.cancel_pending = false;
-    g_state.quiet_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
-}
-
-// B on the gamepad while a capture runs. A wheel that SDL reads as a gamepad
-// (an Xbox wheel) moves the settings with its own buttons too, and its B may be
-// the very button being assigned: a button capture is therefore given a
-// quarter of a second to see that press before B counts as "cancel".
-void CancelFromPad() {
-    if (!Capturing() || g_state.cancel_pending) return;
-    bool button = false;
-    for (const auto& [name, label] : kButtonRows) button = button || g_state.target == name;
-    if (!button) {
-        StopCapture("Cancelled.");
-        return;
-    }
-    g_state.cancel_pending = true;
-    g_state.cancel_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
-}
-
-std::string DeviceText(uint16_t vendor, uint16_t product, const std::string& name) {
-    char id[16];
-    std::snprintf(id, sizeof(id), "%04X:%04X", vendor, product);
-    return name.empty() ? std::string(id) : name + " (" + id + ")";
-}
-
-// "auto (axis 1, reversed)", "axis 2 on Pedals (1DD2:100C)", ...
-std::string DescribeAxis(const rex::input::WheelAxisInfo& a, bool pedal) {
-    if (a.mapped) return "auto (the wheel's own layout)";
-    std::string text = "axis " + std::to_string(a.index);
-    if (a.direction < 0) text += ", reversed";
-    if (a.half) text += ", from the centre";
-    if (pedal && a.automatic && a.centre_guess) text += ", rests mid-way?";
-    if (!a.on_wheel) {
-        text += " on " + DeviceText(a.vendor, a.product, a.device_name);
-        if (!a.device_connected) text += " (not connected)";
-    }
-    return a.automatic ? "auto (" + text + ")" : text;
-}
-
-// wheel_buttons as name -> value ("5", "1DD2:100C/3"), in the order written.
-std::vector<std::pair<std::string, std::string>> ParseButtons(std::string_view text) {
-    std::vector<std::pair<std::string, std::string>> pairs;
-    while (!text.empty()) {
-        const size_t end = text.find_first_of(" ,;\t");
-        const std::string_view pair = text.substr(0, end);
-        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
-        const size_t sep = pair.find_first_of(":=");
-        if (pair.empty() || sep == std::string_view::npos) continue;
-        pairs.emplace_back(Lower(std::string(pair.substr(0, sep))), std::string(pair.substr(sep + 1)));
-    }
-    return pairs;
-}
-
-std::string JoinButtons(const std::vector<std::pair<std::string, std::string>>& pairs) {
-    std::string text;
-    for (const auto& [name, value] : pairs) {
-        if (!text.empty()) text += ' ';
-        text += name + ":" + value;
-    }
-    return text;
-}
-
-// The map in force, with `name` on `value` (empty = cleared): whatever that
-// name had goes, and so does any other name on that same button.
-std::string WithButton(const std::string& in_force, const std::string& name, const std::string& value) {
-    auto pairs = ParseButtons(in_force);
-    std::erase_if(pairs, [&](const auto& p) {
-        return p.first == name || (!value.empty() && Lower(p.second) == Lower(value));
-    });
-    if (!value.empty()) pairs.emplace_back(name, value);
-    return JoinButtons(pairs);
-}
-
-const char* ButtonLabel(std::string_view name) {
-    for (const auto& [n, label] : kButtonRows) {
-        if (name == n) return label;
-    }
-    return "?";
-}
-
-}  // namespace wheel_ui
-
-// ── F4 > Check for updates ───────────────────────────────────────────────────
-// The answer of the in-game update check (src/update/self_update.h, the same
-// check as the set-up window's Updates page). Kept outside the dialog so that
-// closing and opening F4 neither loses the answer nor asks again; the request
-// runs on a thread of the updater's own and the future is only polled. Render
-// thread only (the settings dialog's draw). Nothing here asks the network by
-// itself: only the button does.
-namespace ingame_update {
-std::future<recomp::update::Release> g_check;
-recomp::update::Release g_answer;
-bool g_answered = false;
-}  // namespace ingame_update
-
-// The settings overlay plus a "Quit game" button (GitHub issue #5: fullscreen
-// had no obvious way out but Alt+F4). A small second window pinned to the top
-// right, with a confirm step, because the overlay is opened mid-race too. A
-// subclass, so the SDK's dialog is untouched.
-//
-// The same window has "Check for updates" (below "Quit game"): one request to
-// GitHub when it is pressed, the answer below it, and when a newer release
-// exists, on Windows "Quit and update" (after a question: the game ends and
-// starts again on the set-up window's Updates page, which downloads and
-// installs with the game not running), elsewhere "Open release page" and the
-// page's address.
-//
-// On a gamepad the quit window is one more pane of the dialog's LB / RB round
-// (after categories, settings and the bottom buttons), and B backs out of the
-// confirm step before it closes the overlay.
-class DaytonaSettingsDialog : public rex::ui::SettingsDialog {
-public:
-    DaytonaSettingsDialog(rex::ui::ImGuiDrawer* drawer, std::filesystem::path config_path,
-                          std::function<void()> quit, recomp::update::Config updater,
-                          std::function<bool()> quit_and_update)
-        : SettingsDialog(drawer, std::move(config_path)),
-          quit_(std::move(quit)),
-          updater_(std::move(updater)),
-          quit_and_update_(std::move(quit_and_update)) {
-        SetExtraPanes(1);
-    }
-    ~DaytonaSettingsDialog() override { g_overlay_text_entry.store(false, std::memory_order_release); }
-
-    // The force-feedback settings of the Steering wheel section, above the tests:
-    // the SDK's cvars (sdl_wheel.cpp), changed with - / + buttons and a check box
-    // so a pad alone can set them, and live (the effects are updated in place).
-    // The same cvars are also rows of the Input list, with their labels from
-    // OverlayCvarLabel.
-    static void DrawForceFeedbackSettings(const std::function<void()>& item_drawn) {
-        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
-                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
-        if (!ImGui::BeginTable("##dt_ff_settings", 2, kFlags)) return;
-        ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-        ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
-        const auto label = [](const char* text, const char* tip) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(text);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-            ImGui::TableNextColumn();
-        };
-        const auto stepper = [&](const char* id, const char* text, const char* tip, const char* cvar, int low,
-                                 int high, int step, int fallback) {
-            if (rex::cvar::GetFlagInfo(cvar) == nullptr) return;
-            ImGui::PushID(id);
-            label(text, tip);
-            const int value = rex::cvar::Query<int32_t>(cvar);
-            const auto set = [cvar, low, high](int v) {
-                rex::cvar::SetFlagByName(cvar, std::to_string(std::clamp(v, low, high)));
-            };
-            // Down / up to the next multiple of the step, so an odd value set by
-            // hand in daytona.ini comes back onto the steps.
-            if (ImGui::SmallButton(" - ")) set(value % step != 0 ? value - value % step : value - step);
-            item_drawn();
-            ImGui::SameLine();
-            ImGui::Text("%3d %%", value);
-            ImGui::SameLine();
-            if (ImGui::SmallButton(" + ")) set(value - value % step + step);
-            item_drawn();
-            if (value != fallback) {
-                ImGui::SameLine();
-                ImGui::TextDisabled("(usual %d %%)", fallback);
-            }
-            ImGui::PopID();
-        };
-        stepper("strength", "Force feedback strength", "Every force, in percent of what the game asks for.",
-                "wheel_force_feedback_strength", 0, 400, 10, 100);
-        stepper("centring", "Centring spring strength",
-                "The centring spring alone, on top of the strength above. 0 = no centring spring; "
-                "collisions keep their push.",
-                "wheel_force_feedback_centring", 0, 200, 10, 100);
-        stepper("dead_zone", "Centre dead zone",
-                "Percent of the wheel's travel either side of the middle where the centring spring "
-                "does not pull.",
-                "wheel_force_feedback_dead_zone", 0, 25, 1, 0);
-        if (rex::cvar::GetFlagInfo("wheel_force_feedback_light_steering") != nullptr) {
-            label("Light steering while driving",
-                  "The lighter steering the game asks for while driving. Off = the wheel keeps its own "
-                  "weight, which may calm a strong wheel that swings from side to side.");
-            bool light = rex::cvar::Query<bool>("wheel_force_feedback_light_steering");
-            if (ImGui::Checkbox("##dt_ff_light", &light)) {
-                rex::cvar::SetFlagByName("wheel_force_feedback_light_steering", light ? "true" : "false");
-            }
-            item_drawn();
-        }
-        ImGui::EndTable();
-    }
-
-    // The force-feedback test rows of the Steering wheel section: buttons that
-    // make the wheel play one known force (InputSystem::WheelFFTest), so a tester
-    // can say what the wheel really did. The SDK makes each test an effect of
-    // its own beside the game's, at the strength setting, logs what it sent and
-    // what the wheel answered, and removes it when its time is up. Without a
-    // wheel, or with one that has no force feedback, one line says so.
-    static void DrawForceFeedbackTests(rex::input::InputSystem* input,
-                                       const std::function<void()>& item_drawn) {
-        using rex::input::WheelFFTestKind;
-        constexpr uint32_t kUser = rex::input::kWheelUserIndex;
-        const ImVec4 kPrompt(1.0f, 0.85f, 0.3f, 1.0f);
-        const ImVec4 disabled = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-        const auto wrapped = [](const ImVec4& color, const std::string& text) {
-            ImGui::PushStyleColor(ImGuiCol_Text, color);
-            ImGui::TextWrapped("%s", text.c_str());
-            ImGui::PopStyleColor();
-        };
-        ImGui::Spacing();
-        ImGui::TextDisabled("Force feedback (settings and tests)");
-        rex::input::WheelFFTestInfo ff;
-        if (input == nullptr || !input->GetWheelFFTestInfo(kUser, &ff)) {
-            wrapped(disabled, "No steering wheel: there is no force feedback to test.");
-            return;
-        }
-        if (!ff.available) {
-            wrapped(disabled, ff.why_not + " There is nothing to test.");
-            return;
-        }
-        wrapped(disabled, "This wheel offers: " + ff.effects);
-        DrawForceFeedbackSettings(item_drawn);
-        wrapped(disabled, "Centring spring: for 3 seconds the wheel should pull back to the middle and resist "
-                          "being turned. Push left / right: the rim should turn that way for 1 second. At the "
-                          "strength setting (" + std::to_string(ff.strength_percent) +
-                              " %); the spring also at the centring strength and dead zone above.");
-        if (!ff.enabled) {
-            wrapped(kPrompt, "Force feedback is switched off (Wheel force feedback): the tests send nothing.");
-        }
-        if (ff.flip_push) {
-            wrapped(kPrompt, "Turn collision push around is on: the two pushes are turned around as well.");
-        }
-        // The buttons on one line where they fit, else on the next.
-        const float right_edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-        bool first = true;
-        // (No tooltips: the line above says what each does, and a tooltip would
-        // cover the answer below while the pad's cursor is on a button.)
-        const auto button = [&](const char* label, WheelFFTestKind kind) {
-            if (!first) {
-                const ImGuiStyle& style = ImGui::GetStyle();
-                const float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;
-                if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right_edge) ImGui::SameLine();
-            }
-            first = false;
-            if (ImGui::SmallButton(label)) input->WheelFFTest(kUser, kind);
-            item_drawn();
-        };
-        ImGui::PushID("##dt_ff_test");
-        button("Centring spring", WheelFFTestKind::kSpring);
-        button("Push left", WheelFFTestKind::kPushLeft);    // the rim should turn to the left
-        button("Push right", WheelFFTestKind::kPushRight);
-        button("Stop", WheelFFTestKind::kStop);
-        ImGui::PopID();
-        if (ff.playing) {
-            const char* names[] = {"Centring spring", "Push left", "Push right", "Stop"};
-            const int kind = std::clamp(static_cast<int>(ff.playing_kind), 0, 3);
-            wrapped(kPrompt, std::string("Playing: ") + names[kind] + ", " +
-                                 std::to_string(int(std::ceil(ff.seconds_left))) + " s left.");
-        }
-        if (!ff.last.empty()) wrapped(kPrompt, ff.last);
-    }
-
-    // F4 > Debug: what a tester is asked for when reporting a problem, in one
-    // place and without editing daytona.ini: the log switches, where the log
-    // is, a mark to find a moment in it by. The switches are ordinary settings
-    // ("Save to config" keeps them, "Reset all to defaults" clears them).
-    static void DrawDebugSection(const std::function<void()>& item_drawn) {
-        ImGui::SeparatorText("Debug");
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("For reporting a problem. Switch on what you were asked for, play until it "
-                            "happens, then attach the newest file from the logs folder to your report.");
-        ImGui::PopTextWrapPos();
-
-        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
-                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
-        if (ImGui::BeginTable("##dt_debug", 2, kFlags)) {
-            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
-            const auto toggle = [&](const char* id, const char* text, const char* tip, const char* cvar) {
-                if (rex::cvar::GetFlagInfo(cvar) == nullptr) return;
-                ImGui::PushID(id);
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(text);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-                ImGui::TableNextColumn();
-                bool on = rex::cvar::Query<bool>(cvar);
-                if (ImGui::Checkbox("##on", &on)) {
-                    rex::cvar::SetFlagByName(cvar, on ? "true" : "false");
-                    REXLOG_WARN("debug: {} switched {} in the settings", cvar, on ? "on" : "off");
-                }
-                item_drawn();
-                if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
-                    ImGui::SameLine();
-                    ImGui::TextDisabled("%s", tip);
-                }
-                ImGui::PopID();
-            };
-            toggle("wheel", "Wheel log",
-                   "the wheel's axes and buttons, and every force the game sends it", "wheel_log");
-            toggle("stick", "Stick log",
-                   "what the game makes of the stick, and what the stick settings did", "stick_log");
-            ImGui::EndTable();
-        }
-
-        ImGui::Spacing();
-        static std::string note;
-        static int marks = 0;
-        const bool has_log = !g_shown_logs_dir.empty();
-        if (!has_log) {
-            ImGui::TextDisabled("Where this run's log file is could not be worked out.");
-        } else {
-            ImGui::Text("This run's log: %s", g_shown_log_name.empty() ? "(the newest file)"
-                                                                     : g_shown_log_name.c_str());
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("in %s", rex::path_to_utf8(g_shown_logs_dir).c_str());
-            ImGui::PopTextWrapPos();
-        }
-        if (ImGui::Button("Mark the log")) {
-            ++marks;
-            REXLOG_WARN("===== mark {} (pressed on the Debug page of the settings) =====", marks);
-            note = "Mark " + std::to_string(marks) + " written to the log.";
-        }
-        item_drawn();
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Writes a numbered line into the log, to find this moment by.");
-        }
-        // No file manager from the Deck's Gaming Mode: it would open behind the game.
-        static const bool gaming_mode = std::getenv("SteamGamepadUI") != nullptr;
-        if (has_log && !gaming_mode) {
-            ImGui::SameLine();
-            if (ImGui::Button("Open the logs folder")) {
-                note = recomp::update::OpenFolder(g_shown_logs_dir) ? "Logs folder opened."
-                                                                      : "The logs folder could not be opened.";
-            }
-            item_drawn();
-        }
-        if (!note.empty()) ImGui::TextDisabled("%s", note.c_str());
-    }
-
-    // F4 > Input > Steering wheel (see wheel_ui above), handed to the SDK as a
-    // section of the dialog (SetSettingsOverlaySection). A member only for the
-    // dialog's FocusLastItem.
-    static void DrawWheelSection(const std::function<void()>& item_drawn) {
-        using namespace wheel_ui;
-        g_section_drawn = std::chrono::steady_clock::now();
-        using rex::input::WheelCaptureKind;
-        using rex::input::WheelCaptureStatus;
-        constexpr uint32_t kUser = rex::input::kWheelUserIndex;
-        constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingStretchProp |
-                                           ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
-        const ImVec4 kPrompt(1.0f, 0.85f, 0.3f, 1.0f);
-        const ImVec4 kHeld(0.45f, 1.0f, 0.45f, 1.0f);
-        const auto wrapped = [](const ImVec4& color, const std::string& text) {
-            ImGui::PushStyleColor(ImGuiCol_Text, color);
-            ImGui::TextWrapped("%s", text.c_str());
-            ImGui::PopStyleColor();
-        };
-
-        ImGui::SeparatorText("Steering wheel");
-        rex::input::InputSystem* input = Input();
-        rex::input::WheelSetupInfo info;
-        if (input == nullptr || !input->GetWheelSetupInfo(kUser, &info)) {
-            g_state.target.clear();
-            g_state.cancel_pending = false;
-            // The dry run (DT_WHEEL_PROBE): a wheel with no device, so nothing to set
-            // up, but the force-feedback tests run and are logged.
-            rex::input::WheelFFTestInfo ff;
-            if (input != nullptr && input->GetWheelFFTestInfo(kUser, &ff) && ff.dry_run) {
-                wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
-                        "Dry run (DT_WHEEL_PROBE): a wheel with no device behind it. There is nothing to "
-                        "set up; the force-feedback tests below are written to the log only.");
-                DrawForceFeedbackTests(input, item_drawn);
-                return;
-            }
-            wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
-                    rex::cvar::Query<bool>("wheel")
-                        ? "No steering wheel found. Plug it in and start the game again to set it up here."
-                        : "The steering wheel is switched off (Steering wheel, under Input). Switch it "
-                          "on, then start the game again with the wheel plugged in.");
-            return;
-        }
-        const auto now = std::chrono::steady_clock::now();
-
-        // The capture, once a frame: Escape cancels at once, B after a moment
-        // (CancelFromPad), and the SDK gives up by itself after 8 seconds.
-        float seconds_left = 0.0f;
-        if (Capturing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) StopCapture("Cancelled.");
-        if (Capturing()) {
-            rex::input::WheelCaptureResult result;
-            input->WheelCapturePoll(kUser, &result);
-            const auto finish = [](std::string message) {
-                g_state.message = std::move(message);
-                g_state.focus_assign = g_state.by_pad ? g_state.target : std::string();
-                g_state.target.clear();
-                g_state.cancel_pending = false;
-                g_state.quiet_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
-            };
-            const std::string where =
-                result.on_wheel ? std::string()
-                                : " on " + DeviceText(result.vendor, result.product, result.device_name);
-            if (result.status == WheelCaptureStatus::kWaiting) {
-                seconds_left = result.seconds_left;
-            } else if (result.status == WheelCaptureStatus::kDone) {
-                const Axis* axis = nullptr;
-                for (const Axis& a : kAxes) {
-                    if (g_state.target == a.id) axis = &a;
-                }
-                if (axis != nullptr) {
-                    rex::cvar::SetFlagByName(axis->cvar, result.setting);
-                    std::string text = std::string(axis->label) + ": axis " + std::to_string(result.index);
-                    if (result.direction < 0) text += ", reversed";
-                    if (result.half) text += ", from the centre";
-                    finish(text + where + ".");
-                } else {
-                    // Whatever this name and this button had before goes.
-                    std::string taken;
-                    for (const auto& [name, value] : ParseButtons(info.buttons_map)) {
-                        if (name != g_state.target && Lower(value) == Lower(result.setting)) {
-                            taken += std::string(taken.empty() ? "" : ", ") + ButtonLabel(name);
-                        }
-                    }
-                    rex::cvar::SetFlagByName("wheel_buttons",
-                                             WithButton(info.buttons_map, g_state.target, result.setting));
-                    std::string text = std::string(ButtonLabel(g_state.target)) + ": button " +
-                                       std::to_string(result.index) + where;
-                    if (!taken.empty()) text += " (taken from " + taken + ")";
-                    finish(text + ".");
-                }
-            } else if (result.status == WheelCaptureStatus::kNotReleased) {
-                finish("The pedal did not come back. Let go of it, press Assign, then press it down once "
-                       "and let go.");
-            } else if (result.status == WheelCaptureStatus::kOwnDpad) {
-                finish("That is the wheel's own D-pad: it is the D-pad already, nothing to assign.");
-            } else if (result.status == WheelCaptureStatus::kTimedOut) {
-                finish("Nothing was pressed in 8 seconds; left as it was.");
-            } else {
-                finish("The wheel went away; left as it was.");
-            }
-            if (Capturing() && g_state.cancel_pending && now >= g_state.cancel_at) {
-                StopCapture("Cancelled.");
-            }
-        }
-        const auto start = [&](const char* target, WheelCaptureKind kind) {
-            if (now < g_state.quiet_until || Capturing()) return;   // the press that just ended one
-            if (input->WheelCaptureStart(kUser, kind)) {
-                g_state.target = target;
-                g_state.by_pad = ImGui::GetIO().NavVisible;
-                g_state.focus_cancel = g_state.by_pad;
-                g_state.message.clear();
-            } else {
-                g_state.message = "The wheel could not be watched.";
-            }
-        };
-        // While a capture runs: the prompt, the seconds left and Cancel.
-        const auto capture_cell = [&](const char* prompt) {
-            wrapped(kPrompt, std::string(prompt) + "...  " +
-                                 std::to_string(int(std::ceil(seconds_left))) + " s");
-            if (ImGui::SmallButton("Cancel")) StopCapture("Cancelled.");
-            if (g_state.focus_cancel) {
-                g_state.focus_cancel = false;
-                FocusLastItem();
-            }
-            ImGui::SameLine();
-            ImGui::TextDisabled("(B or Esc)");
-        };
-        // After a capture started from the pad, the cursor goes back to its Assign.
-        const auto assign_focus = [](const char* target) {
-            if (g_state.focus_assign == target) {
-                g_state.focus_assign.clear();
-                FocusLastItem();
-            }
-        };
-
-        ImGui::TextDisabled("%s", DeviceText(info.vendor, info.product, info.name).c_str());
-        if (!info.other_devices.empty()) {
-            std::string others;
-            for (const std::string& name : info.other_devices) others += (others.empty() ? "" : ", ") + name;
-            wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "Also watched while assigning: " + others);
-        }
-
-        if (ImGui::BeginTable("##dt_wheel_axes", 2, kFlags)) {
-            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
-            for (const Axis& axis : kAxes) {
-                const bool pedal = axis.kind == WheelCaptureKind::kPedal;
-                const rex::input::WheelAxisInfo& a = std::string_view(axis.id) == "steer" ? info.steering_axis
-                                                     : std::string_view(axis.id) == "accel"
-                                                         ? info.accelerator_axis
-                                                         : info.brake_axis;
-                ImGui::PushID(axis.id);
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(axis.label);
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Assign, then %s. Auto puts it back to the usual axis.",
-                                      pedal ? "press the pedal all the way down" : "turn the wheel to the right");
-                }
-                ImGui::TableNextColumn();
-                if (g_state.target == axis.id) {
-                    capture_cell(axis.prompt);
-                } else {
-                    if (ImGui::SmallButton("Assign")) start(axis.id, axis.kind);
-                    item_drawn();
-                    assign_focus(axis.id);
-                    if (!a.automatic) {
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton("Auto")) rex::cvar::SetFlagByName(axis.cvar, "auto");
-                    }
-                    ImGui::SameLine();
-                    ImGui::TextWrapped("%s", DescribeAxis(a, pedal).c_str());
-                }
-                ImGui::PopID();
-            }
-            // What the game reads now, so a pedal can be seen to work.
-            const auto bar = [](const char* label, float fraction, const char* text) {
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("%s", label);
-                ImGui::TableNextColumn();
-                ImGui::ProgressBar(std::clamp(fraction, 0.0f, 1.0f), ImVec2(-FLT_MIN, 0.0f), text);
-            };
-            char text[32];
-            std::snprintf(text, sizeof(text), "%+d %%", int(std::lround(info.steering * 100.0f)));
-            bar("  steering now", (info.steering + 1.0f) * 0.5f, text);
-            std::snprintf(text, sizeof(text), "%d %%", int(std::lround(info.accelerator * 100.0f)));
-            bar("  accelerator now", info.accelerator, text);
-            std::snprintf(text, sizeof(text), "%d %%", int(std::lround(info.brake * 100.0f)));
-            bar("  brake now", info.brake, text);
-            ImGui::EndTable();
-        }
-        // A pedal on auto whose axis does not rest at an end: most often two
-        // pedals sharing one axis (a wheel's "Combined" pedal setting), which
-        // auto cannot read. Say what to do where the player is looking.
-        if ((info.accelerator_axis.automatic && info.accelerator_axis.centre_guess) ||
-            (info.brake_axis.automatic && info.brake_axis.centre_guess)) {
-            wrapped(kPrompt,
-                    "A pedal on auto does not rest at an end of its axis, so it may read half pressed. If "
-                    "both pedals share one axis (\"Combined\" in Thrustmaster's control panel), set them "
-                    "to \"Separate\" there; or press Assign beside each pedal, then press it down once "
-                    "and let go.");
-        }
-        if (!g_state.message.empty()) wrapped(kPrompt, g_state.message);
-
-        DrawForceFeedbackTests(input, item_drawn);
-
-        ImGui::Spacing();
-        ImGui::TextDisabled("%s", info.buttons_auto ? "Buttons (auto: the usual layout)" : "Buttons");
-        if (ImGui::BeginTable("##dt_wheel_buttons", 2, kFlags)) {
-            ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-            ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
-            const auto pairs = ParseButtons(info.buttons_map);
-            for (const auto& [name, label] : kButtonRows) {
-                std::string value;   // "button 0 on 044F:B660, button 2 on 044F:B660"
-                for (const auto& [n, v] : pairs) {
-                    if (n != name) continue;
-                    const size_t slash = v.find('/');
-                    value += (!value.empty() ? ", button " : "button ") +
-                             (slash == std::string::npos ? v : v.substr(slash + 1) + " on " + v.substr(0, slash));
-                }
-                const auto slot = std::find(rex::input::kWheelButtonNames.begin(),
-                                            rex::input::kWheelButtonNames.end(), name);
-                const bool held = slot != rex::input::kWheelButtonNames.end() &&
-                                  (info.names_held >> (slot - rex::input::kWheelButtonNames.begin()) & 1u);
-                ImGui::PushID(name);
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(label);
-                if (held) {
-                    ImGui::SameLine();
-                    ImGui::TextColored(kHeld, "held");
-                }
-                ImGui::TableNextColumn();
-                if (g_state.target == name) {
-                    capture_cell("Press the button on the wheel");
-                } else {
-                    if (ImGui::SmallButton("Assign")) start(name, WheelCaptureKind::kButton);
-                    item_drawn();
-                    assign_focus(name);
-                    if (!value.empty()) {
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton("Clear")) {
-                            rex::cvar::SetFlagByName("wheel_buttons", WithButton(info.buttons_map, name, ""));
-                        }
-                    }
-                    ImGui::SameLine();
-                    if (value.empty()) {
-                        ImGui::TextDisabled("not set");
-                    } else {
-                        ImGui::TextWrapped("%s", value.c_str());
-                    }
-                }
-                ImGui::PopID();
-            }
-            ImGui::EndTable();
-        }
-        if (!info.buttons_auto) {
-            if (ImGui::SmallButton("All buttons to auto")) rex::cvar::SetFlagByName("wheel_buttons", "auto");
-            ImGui::SameLine();
-        }
-        ImGui::TextDisabled("Held on the wheel now: %s", info.raw_held.empty() ? "none" : info.raw_held.c_str());
-    }
-
-protected:
-    static constexpr int kQuitPane = kPaneCount;
-
-    bool OnGamepadBack() override {
-        // B while the wheel section waits for a pedal or a button cancels that.
-        if (wheel_ui::Capturing()) {
-            wheel_ui::CancelFromPad();
-            return true;
-        }
-        if (confirm_ == Confirm::kNone) return false;
-        focus_target_ = confirm_ == Confirm::kUpdate ? FocusTarget::kUpdateAction : FocusTarget::kQuitButton;
-        confirm_ = Confirm::kNone;
-        focus_button_ = true;
-        return true;
-    }
-
-    // What a newer release offers here: Windows installs it (through the
-    // Updates page of a new start), the other systems only show the page.
-#ifdef _WIN32
-    static constexpr bool kInstallsUpdates = true;
-    static constexpr const char* kUpdateAction = "Quit and update";
-#else
-    static constexpr bool kInstallsUpdates = false;
-    static constexpr const char* kUpdateAction = "Open release page";
-#endif
-
-    // "Check for updates": one request, unless one is already on its way.
-    void StartUpdateCheck() {
-        using namespace ingame_update;
-        if (g_check.valid()) return;
-        g_answered = false;
-        REXLOG_WARN("overlay: Check for updates pressed -- asking GitHub for the newest release");
-        g_check = recomp::update::Check(updater_);
-    }
-
-    // The check's answer, a line of help after it, and what a newer release
-    // offers. Wrapped at the window's column width.
-    void DrawUpdateStatus(const ImVec2& button_size, bool focus_action) {
-        using namespace ingame_update;
-        using Status = recomp::update::Release::Status;
-        if (g_check.valid() && g_check.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            g_answer = g_check.get();
-            g_answered = true;
-            REXLOG_WARN("overlay: update check: {}", g_answer.message);
-        }
-        const float wrap = ImGui::GetCursorPosX() + button_size.x;
-        const auto wrapped = [wrap](const ImVec4* color, const std::string& text) {
-            ImGui::PushTextWrapPos(wrap);
-            if (color) ImGui::PushStyleColor(ImGuiCol_Text, *color);
-            ImGui::TextWrapped("%s", text.c_str());
-            if (color) ImGui::PopStyleColor();
-            ImGui::PopTextWrapPos();
-        };
-        if (g_check.valid()) {
-            const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-            wrapped(&dim, "Asking GitHub for the newest release...");
-            return;
-        }
-        if (!g_answered) return;
-        const ImVec4 kNewer(0.45f, 1.0f, 0.45f, 1.0f);
-        const ImVec4 kFailed(1.0f, 0.85f, 0.3f, 1.0f);
-        if (g_answer.status == Status::kUpToDate) {
-            wrapped(nullptr, g_answer.message);
-            return;
-        }
-        if (g_answer.status == Status::kError) {
-            wrapped(&kFailed, g_answer.message);
-            if (g_answer.message.rfind("Could not check", 0) == 0) {
-                const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-                wrapped(&dim, "Check the internet connection and try again.");
-            }
-            return;
-        }
-        wrapped(&kNewer, g_answer.message);
-        if (kInstallsUpdates) {
-            if (ImGui::Button(kUpdateAction, button_size)) {
-                confirm_ = Confirm::kUpdate;
-                focus_button_ = true;
-            }
-            if (focus_action) FocusLastItem();
-        } else {
-#if defined(__APPLE__)
-            const char* how = "Get the new Daytona.app from the release page:";
-#else
-            const char* how = "Get the new .AppImage from the release page and put it where this one is:";
-#endif
-            wrapped(nullptr, how);
-            const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-            wrapped(&dim, g_answer.page_url);
-            if (ImGui::Button(kUpdateAction, button_size)) {
-                const bool opened = recomp::update::OpenInBrowser(updater_, g_answer.page_url);
-                REXLOG_WARN("overlay: update check: the release page {} {}", g_answer.page_url,
-                            opened ? "was handed to the browser" : "could not be opened");
-                if (!opened) {
-                    g_answer.status = Status::kError;
-                    g_answer.message = "Could not open a browser: " + g_answer.page_url;
-                }
-            }
-            if (focus_action) FocusLastItem();
-        }
-    }
-
-    void OnDraw(ImGuiIO& io) override {
-        g_overlay_text_entry.store(io.WantTextInput, std::memory_order_release);
-        // Same font and layout unit as the settings dialog beside it.
-        ImFont* font = PickSettingsFont(io.DisplaySize.y);
-        const float scale = font ? font->LegacySize / 10.0f
-                                 : float(rex::cvar::Query<double>("overlay_scale"));
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
-
-        // This window sits in the viewport's top right corner, beside the dialog.
-        // With large text in a small window (a 1280x720 window at "Larger", a
-        // Steam Deck) the dialog wants the whole width and the two would lie on
-        // top of each other: then this window is the button alone (its two
-        // lines of help move to the button's tooltip) and the dialog leaves
-        // that much of the width free. Decided from the dialog's own size
-        // before it is fitted, so at the sizes where both fit nothing changes.
-        static constexpr const char* kHelp[] = {"Pad: LB / RB come round to these buttons,",
-                                                "or hold Start+Back for 3 s"};
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const float margin = 8.0f * scale;
-        bool compact = false;
-        if (font) {
-            const auto width = [&](const char* text) {
-                return font->CalcTextSizeA(font->LegacySize, FLT_MAX, 0.0f, text).x;
-            };
-            const float button = std::max({width("Quit game"), width("Check for updates"), width(kUpdateAction)}) +
-                                 style.FramePadding.x * 2.0f;
-            const float full = std::max({button, width(kHelp[0]), width(kHelp[1])}) +
-                               style.WindowPadding.x * 2.0f;
-            const float dialog_right = (kNaturalMargin + kNaturalWidth) * scale;
-            compact = dialog_right + full + margin > viewport->WorkSize.x;
-            SetReservedRight(compact ? button + style.WindowPadding.x * 2.0f + margin * 1.5f : 0.0f);
-        }
-
-        SettingsDialog::OnDraw(io);
-
-        if (font) ImGui::PushFont(font, font->LegacySize);
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - margin,
-                                       viewport->WorkPos.y + margin),
-                                ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-        ImGui::SetNextWindowBgAlpha(0.85f);
-        // Not focused as it appears: it opens with the settings dialog, and the
-        // gamepad's cursor must start there, not on "Quit game".
-        if (!ImGui::Begin("Quit##daytona", nullptr,
-                          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
-                              ImGuiWindowFlags_AlwaysAutoResize |
-                              ImGuiWindowFlags_NoSavedSettings |
-                              ImGuiWindowFlags_NoFocusOnAppearing)) {
-            ImGui::End();
-            if (font) ImGui::PopFont();
-            return;
-        }
-        if (!font) ImGui::SetWindowFontScale(scale);
-        if (ImGui::IsWindowFocused()) MarkPaneFocused(kQuitPane);
-        // The cursor goes to this window's button when LB / RB came round to
-        // it, and follows the confirm step when that was reached with the pad.
-        bool focus = TakePaneFocusRequest(kQuitPane);
-        if (focus) focus_target_ = FocusTarget::kQuitButton;
-        if (focus_button_) {
-            focus_button_ = false;
-            focus = focus || io.NavVisible;
-        }
-        // The column the buttons and the answer of the update check share: the
-        // widest button, or the two lines of help when they are shown.
-        const auto text_w = [](const char* text) { return ImGui::CalcTextSize(text).x; };
-        float column = std::max({text_w("Quit game"), text_w("Check for updates"), text_w(kUpdateAction)}) +
-                       style.FramePadding.x * 2.0f;
-        if (!compact) column = std::max({column, text_w(kHelp[0]), text_w(kHelp[1])});
-        const ImVec2 button_size(column, 0.0f);
-        if (confirm_ == Confirm::kNone) {
-            if (ImGui::Button("Quit game", button_size)) {
-                confirm_ = Confirm::kQuit;
-                focus_button_ = true;
-            }
-            if (focus && focus_target_ == FocusTarget::kQuitButton) FocusLastItem();
-            if (!compact) {
-                ImGui::TextDisabled("%s", kHelp[0]);
-                ImGui::TextDisabled("%s", kHelp[1]);
-            } else if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s\n%s", kHelp[0], kHelp[1]);
-            }
-            ImGui::Spacing();
-            if (daytona::launcher::UpdatesByLauncher()) {
-                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
-                ImGui::TextDisabled("%s", daytona::launcher::kUpdatesByLauncher);
-                ImGui::PopTextWrapPos();
-            } else {
-                if (ImGui::Button("Check for updates", button_size)) StartUpdateCheck();
-                if (focus && focus_target_ == FocusTarget::kCheckButton) FocusLastItem();
-                DrawUpdateStatus(button_size, focus && focus_target_ == FocusTarget::kUpdateAction);
-            }
-        } else if (confirm_ == Confirm::kQuit) {
-            ImGui::TextUnformatted("Quit Daytona USA?");
-            if (ImGui::Button("Quit")) quit_();
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                confirm_ = Confirm::kNone;
-                focus_target_ = FocusTarget::kQuitButton;
-                focus_button_ = true;
-            }
-            if (focus) FocusLastItem();   // on Cancel: a second A must not quit
-        } else {
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
-            ImGui::TextWrapped("Quit Daytona USA and open the Updates page?");
-            ImGui::PopTextWrapPos();
-            if (!update_failed_.empty()) {
-                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + column);
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.3f, 1.0f));
-                ImGui::TextWrapped("%s", update_failed_.c_str());
-                ImGui::PopStyleColor();
-                ImGui::PopTextWrapPos();
-            }
-            if (ImGui::Button("Quit")) {
-                REXLOG_WARN("overlay: Quit and update accepted -- starting the Updates page, then quitting");
-                if (!quit_and_update_ || !quit_and_update_()) {
-                    update_failed_ = "The game could not be started again. Quit, then start it with --update.";
-                }
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                confirm_ = Confirm::kNone;
-                focus_target_ = FocusTarget::kUpdateAction;
-                focus_button_ = true;
-                update_failed_.clear();
-            }
-            if (focus) FocusLastItem();   // on Cancel: a second A must not quit
-        }
-        ImGui::End();
-        if (font) ImGui::PopFont();
-    }
-
-private:
-    enum class Confirm { kNone, kQuit, kUpdate };
-    enum class FocusTarget { kQuitButton, kCheckButton, kUpdateAction };
-    std::function<void()> quit_;
-    recomp::update::Config updater_;
-    std::function<bool()> quit_and_update_;
-    Confirm confirm_ = Confirm::kNone;
-    bool focus_button_ = false;   // the window's buttons changed: the cursor follows
-    FocusTarget focus_target_ = FocusTarget::kQuitButton;   // where it lands then
-    std::string update_failed_;   // the new program could not be started
 };
 
 }  // namespace
@@ -3434,7 +1694,6 @@ public:
         dt_plume::SetOverlayPrepare(nullptr);
         dt_plume::SetImGuiDrawer(nullptr);
         g_pad_claim_drawer.store(nullptr);
-        rex::ui::UnregisterBind("bind_settings");
         rex::ui::UnregisterBind("bind_achievements");
         // The game's Achievements entry calls back into `this` (OnPostSetup); a
         // kernel that outlived the app would call a dead object (2026-12-18).
@@ -3442,11 +1701,6 @@ public:
             if (rex::system::KernelState* kernel = rt->kernel_state()) kernel->set_show_achievements_ui({});
         }
         settings_menu_.reset();   // after that callback, before the drawer its dialog is on
-        // A list still open owns itself; nothing draws it any more, so it goes
-        // here, before the drawer it is registered with (a member).
-        delete achievements_list_;
-        achievements_list_ = nullptr;
-        g_achievements_open.store(false);
     }
 
 protected:
@@ -3478,11 +1732,9 @@ protected:
                 }
             }
         }
-        // Leave config_path at the SDK default (<exe_dir>/daytona.ini) so the
-        // "Save to config" overlay and any auto-loaded cvars use .ini, matching
-        // the sibling recomps -- no .toml.
-        // Remembered for the settings dialog, which is app-owned here (see the
-        // overlay block): its "Save to config" writes the same file.
+        // Leave config_path at the SDK default (<exe_dir>/daytona.ini) so any
+        // auto-loaded cvars use .ini, matching the sibling recomps -- no .toml.
+        // Remembered for the settings menu, which writes the same file.
         overlay_config_path_ = paths.config_path.empty() ? base_dir / "daytona.ini"
                                                          : paths.config_path;
         paths.cache_root = base_dir / "cache";
@@ -3801,7 +2053,7 @@ protected:
             REXLOG_WARN("daytona.ini: [Wheel] force_feedback_reverse = {} is ignored: it was retired on "
                         "2026-12-14. A collision now pushes the way force_feedback_reverse = true did (the "
                         "first real wheel to report, a Thrustmaster T300RS, needed that); "
-                        "force_feedback_flip_push = true turns it around. Save to config renames the line.",
+                        "force_feedback_flip_push = true turns it around.",
                         g_ini_retired_reverse);
         }
 
@@ -3809,6 +2061,12 @@ protected:
         if (g_native_renderer && g_ini_old_menu_asked) {
             REXLOG_WARN("daytona.ini: [Display] settings_menu = old does nothing any more: the old settings screen "
                         "is gone, F4 opens the new one");
+        }
+        // The emulated renderer has no settings screen (NoSettingsScreen): the SDK's line of keys, made as soon as its
+        // drawer is there, would offer one. OnCreateDialogs shows what is left of it.
+        if (!g_native_renderer) {
+            sdk_key_line_ = ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) != std::optional<bool>(false);
+            SetCvarBool("show_startup_hints", false);
         }
         // The frame-rate mode ([Display] refresh_rate) paces off the native renderer's vblank.
         dt_fps_blend::SetNativeRenderer(g_native_renderer);
@@ -3959,13 +2217,44 @@ protected:
     // the app builds its own drawer and passes AddOverlayFonts to it directly).
     void OnConfigureFonts(ImFontAtlas* atlas) override { AddOverlayFonts(atlas); }
 
+    // Called where the SDK has the overlay, so not under the native renderer: right after it registered its keys.
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+        NoSettingsScreen(drawer);
         if (ini_settings_.debug_overlay) {
             debug_dialog_ = std::make_unique<DaytonaDebugDialog>(drawer);
         }
     }
 
-    bool OnSaveSettings() override { return SaveDaytonaIni(overlay_config_path_); }
+    // The SDK's own unlock notice, for a drawer of its own: not here. (The settings menu shows the unlocks:
+    // UpdateAchievementsUi.) The unlock itself, its line in the log and its file do not depend on it.
+    std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog() override {
+        return nullptr;
+    }
+
+    // Where the SDK has the overlay (--gpu_plugin=xenos, the builders' reference) it brings its own settings dialog
+    // and achievements list. This port has one settings screen, the menu of dt_menu.h, and that needs the native
+    // renderer: here F4 and F7 only say so in the log, once. The settings are what daytona.ini says.
+    void NoSettingsScreen(rex::ui::ImGuiDrawer* drawer) {
+        REXLOG_WARN("settings: only the native renderer has the settings screen, the achievements list and the unlock "
+                    "notice; this run goes by daytona.ini");
+        for (const char* bind : {"bind_settings", "bind_achievements"}) {
+            const std::string key = rex::cvar::GetFlagByName(bind);
+            rex::ui::UnregisterBind(bind);
+            rex::cvar::UnregisterFlag(bind);   // (a second one of the same name would be refused)
+            rex::ui::RegisterBind(bind, key, "Not with this renderer", [] {
+                static std::atomic<bool> said{false};
+                if (!said.exchange(true)) {
+                    REXLOG_WARN("settings: a key for the settings or the achievements was pressed, and does nothing: "
+                                "only the native renderer has them");
+                }
+            });
+        }
+        if (!sdk_key_line_) return;
+        std::string console = rex::cvar::GetFlagByName("bind_console");
+        if (console == "Backtick") console = "`";
+        rex::ui::ToastDialog::Show(drawer, rex::cvar::GetFlagByName("bind_fullscreen") + " - Fullscreen  |  " + console +
+                                               " - Debug Console");
+    }
 
     // Quit the way the title-bar close button does (OnClosing). Callable from
     // any thread: the overlay button runs on the render thread, the pad hold
@@ -3981,7 +2270,7 @@ protected:
         });
     }
 
-    // The window's close button or Alt+F4, with the new settings menu open: its changes are kept, as when it closes.
+    // The window's close button or Alt+F4, with the settings menu open: its changes are kept, as when it closes.
     // (RequestClose does not come by here. Nor does a Windows shutdown or log-off, which ends the program where it
     // stands: an exchange of the files that this cuts off is put right at the next start.)
     bool OnWindowCloseRequested() override {
@@ -4050,118 +2339,11 @@ protected:
         return false;
     }
 
-    // The Start+Select chord: open/close the settings overlay, and quit when
-    // it is held for kChordQuitHold. On every system since v1.2.3; before that
-    // an SDL event watch in OnPostSetup did it on Linux and macOS, which read
-    // pad events only, so the keyboard's Start and Back keys made no chord
-    // there while the input system still held them back from the game.
-    //
-    // On Windows a watch cannot do it: daytona.exe and rexruntime.dll each link their own static
-    // copy of SDL3 (the exe imports no SDL_ symbol from the DLL), the window
-    // and the pads live in the DLL's copy, and a watch registered from here
-    // lands on the exe's copy, which never sees an event. v1.1.8 to v1.1.10
-    // shipped that way, so the chord did nothing on Windows (GitHub issue #12).
-    //
-    // So the chord is read where the game reads its pads: the SDK's input
-    // system. Called from the overlay's pre-draw hook (render thread, once a
-    // present) and throttled to kChordPoll, which is far below a deliberate
-    // two-button press and keeps the cost to a few locked reads a second.
-    //
-    // Two things follow from reading the MERGED state rather than SDL events:
-    //  - the keyboard's Start and Back keys (Return and Tab by default) make
-    //    the same chord, because the keyboard driver is merged into user 0;
-    //  - the keyboard/mouse driver hands out its mouse movement once per read,
-    //    so with mnk_mouse_capture on a read from here would eat movement meant
-    //    for the game. The chord is not read then; F4 still works.
-    //
-    // The RAW state is read (GetRawState): while the overlay is open it has
-    // the gamepads and the game reads an untouched pad, but the chord must
-    // still close it and the 3 s hold must still quit.
-    void PollPadChord() {
-        using clock = std::chrono::steady_clock;
-        constexpr auto kChordPoll = std::chrono::milliseconds(50);
-        constexpr auto kChordQuitHold = std::chrono::milliseconds(3000);
-        const auto now = clock::now();
-        if (now - chord_last_poll_ < kChordPoll) return;
-        chord_last_poll_ = now;
-        if (rex::cvar::Query<bool>("mnk_mouse_capture")) return;
-        rex::Runtime* rt = runtime();
-        auto* input =
-            rt ? static_cast<rex::input::InputSystem*>(rt->input_system()) : nullptr;
-        if (input == nullptr) return;
-
-        constexpr uint16_t kChord =
-            rex::input::X_INPUT_GAMEPAD_START | rex::input::X_INPUT_GAMEPAD_BACK;
-        bool down = false;
-        for (uint32_t user = 0; user < 4 && !down; ++user) {
-            rex::input::X_INPUT_STATE state = {};
-            // 0 is X_ERROR_SUCCESS; the macro itself only expands inside rex::.
-            if (input->GetRawState(user, &state) != 0) continue;
-            const uint16_t buttons = state.gamepad.buttons;
-            // Once, for a log that has to say how far a press got (#12).
-            if (buttons != 0 && !chord_button_seen_) {
-                chord_button_seen_ = true;
-                REXLOG_WARN("input: first button press read through the SDK input system "
-                            "(user {})", user);
-            }
-            down = (buttons & kChord) == kChord;
-        }
-
-        if (!down) {
-            chord_down_ = false;
-            return;
-        }
-        if (!chord_down_) {
-            chord_down_ = true;   // edge-trigger: once per chord press
-            chord_quit_sent_ = false;
-            chord_since_ = now;
-            const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
-            REXLOG_WARN("input: Start+Back chord -- settings overlay toggle requested ({} "
-                        "pending); holding it 3 s quits",
-                        pending);
-            return;
-        }
-        if (!chord_quit_sent_ && now - chord_since_ >= kChordQuitHold) {
-            chord_quit_sent_ = true;
-            RequestQuit("Start+Back held");
-        }
-    }
-
     void OnPostSetup() override {
         daytona_debug::SetStage(daytona_debug::AppStage::kPostSetup);
         // The music folder's songs in place of the game's own: the game's files are mounted
         // by now and the game has not started, so nothing has opened them yet.
         if (rex::Runtime* rt = runtime()) dt_music::Apply(rt->file_system());
-        // The settings dialog draws with the overlay font (see "The overlay's
-        // font"); the fonts themselves are added when a drawer is created.
-        rex::ui::SetSettingsOverlayFontPicker(&PickSettingsFont);
-        // What the dialog lists, and this port's own Display rows (see "The F4
-        // overlay, tidied for a player").
-        rex::ui::SetSettingsOverlayHiddenCvars(&OverlayHidesCvar);
-        rex::ui::SetSettingsOverlayAdvancedCvars(&OverlayCvarIsAdvanced);
-        rex::ui::SetSettingsOverlayCvarLabels(&OverlayCvarLabel);
-        rex::ui::SetSettingsOverlayKeybindSharing(&OverlayKeybindsMayShare);
-        rex::ui::SetSettingsOverlayDisplayRows(&DrawOverlayDisplayRows);
-        // F4 > Input > Steering wheel: the wheel set up by pressing (wheel_ui).
-        rex::ui::SetSettingsOverlaySection("Input/Steering wheel",
-                                           &DaytonaSettingsDialog::DrawWheelSection);
-        // F4 > Debug: the log switches and the log file, for a report.
-        rex::ui::SetSettingsOverlaySection("Debug", &DaytonaSettingsDialog::DrawDebugSection);
-        // "Reset all to defaults" also resets the rows that are not SDK cvars
-        // (settings text size, frame rate, aspect ratio, HUD position, internal
-        // resolution), to what a new daytona.ini has.
-        rex::ui::SetSettingsOverlayResetHandler([] {
-            wheel_ui::StopCapture("");   // the wheel settings it would write were just reset
-            const NativeIniSettings fresh = NewFileNativeSettings();
-            const bool rate_changed = g_ini_picked.rate != fresh.rate;
-            g_ini_picked = fresh;
-            dt_aspect::SetHudPosition(g_ini_picked.hud);
-            // The shape and the resolution apply at once too (native renderer).
-            dt_aspect::SetLive(g_ini_picked.aspect);
-            if (dt_plume::Enabled()) dt_plume::SetInternalResolutionScale(uint32_t(g_ini_picked.scale));
-            // The frame rate applies at once, as when it is picked in its row.
-            if (rate_changed) dt_fps_blend::Set(g_ini_picked.rate);
-        });
         // Keyboard input is handled by the SDK's built-in MnK driver, with this
         // port's own default keys (SetKeyboardDefaults; all rebindable via the
         // keybind_* cvars). We intentionally do
@@ -4185,7 +2367,7 @@ protected:
         AttachRendererToWindow();
 
         // The GPU plugin is loaded by now, so its cvars exist if it has them; where
-        // it brought no "vsync", the settings' VSync box gets one of the port's own.
+        // it brought no "vsync", there is one of the port's own.
         RegisterNativeVsyncSetting();
         // The GPU plugin is loaded by now, so its cvars exist if it has them.
         // Under plume OnPreSetup has already said these keys do nothing.
@@ -4196,32 +2378,6 @@ protected:
             }
         }
 
-        // What every setting is as the game starts: "Save to config" keeps only what
-        // changes from here on (g_cvar_baseline).
-        TakeCvarBaseline();
-
-        // DT_SAVE_INI=1: do what the overlay "Save to config" button does, once,
-        // at boot. Lets an unattended run prove the save round trip against the
-        // real cvars without a click (see DT_OVERLAY_OPEN below).
-        if (const char* save = std::getenv("DT_SAVE_INI"); save && save[0] == '1') {
-            // DT_SAVE_PICK=<aspect>,<scale>: as if those were picked in the
-            // overlay's Display rows first ("21:9,2").
-            if (const char* pick = std::getenv("DT_SAVE_PICK")) {
-                const std::string_view text(pick);
-                const size_t comma = text.find(',');
-                g_ini_picked.aspect = Trim(text.substr(0, comma));
-                if (comma != std::string_view::npos) {
-                    if (auto n = ParseInt(text.substr(comma + 1))) {
-                        g_ini_picked.scale = ClampInt(*n, 0, 8);   // 0 = window
-                        if (*n >= 1 && rex::cvar::GetFlagInfo("resolution_scale") != nullptr) {
-                            rex::cvar::SetFlagByName("resolution_scale", std::to_string(*n));
-                        }
-                    }
-                }
-            }
-            SaveDaytonaIni(overlay_config_path_);
-        }
-
         // The overlay. The SDK stands up its ImGui stack in exactly two modes:
         // presenter mode (a graphics provider draws it) and fully-headless
         // detached mode (config.graphics == nullptr). Under plume there is a
@@ -4229,46 +2385,24 @@ protected:
         // but declines presentation -- and in that state the SDK creates
         // NEITHER the drawer NOR the F4 bind. That is why F4 "did nothing":
         // there was no bind registered at all. So the app owns the whole
-        // stack: its own ImGuiDrawer + the renderer's ImmediateDrawer, its own
-        // settings dialog, its own binds; dt_plume composites it every present.
+        // stack: its own ImGuiDrawer + the renderer's ImmediateDrawer, the
+        // settings menu, its own binds; dt_plume composites it every present.
         if (imgui_drawer() == nullptr) {
             // (Already made when the set-up window was shown first.)
             EnsureOverlayStack();
-            // The dialog list is mutated on the RENDER thread (pre-draw hook),
-            // never in the key callback: AddDialog/RemoveDialog from the UI
-            // thread would race the Draw that iterates the list. The bind just
-            // counts requests; parity decides open vs close, so a double-press
-            // between two presents nets out instead of desyncing.
             fullscreen_saved_ = rex::cvar::GetFlagByName("fullscreen");
-            // While the settings dialog is up it is navigated with the gamepad
-            // (the drawer feeds the pads to ImGui), so the game must not see
-            // them: its gamepad drivers answer "untouched" for as long as the
-            // drawer says a dialog has the pads. The keyboard driver is not
-            // asked, so the keyboard plays on as before. (The SDK does this
-            // itself for a drawer of its own; this one is the app's.)
+            // While a dialog of the drawer has the pads (ImGuiDialog::WantsGamepadNavigation), or the settings
+            // menu is open, the game must not see them; the menu has the keyboard and the mouse too. A key or
+            // button still held when it closes stays hidden from the game until let go. (The SDK asks a
+            // drawer of its own itself; this one is the app's.)
             if (rex::Runtime* rt = runtime()) {
                 if (auto* input = static_cast<rex::input::InputSystem*>(rt->input_system())) {
                     g_pad_claim_drawer.store(overlay_imgui_.get());
-                    // With [Display] menu_pauses_game the game is held while a screen
-                    // is up, and every device is the screen's: the pads, and the
-                    // keyboard and mouse too (dt_freeze.h). A key or button still held
-                    // when the game carries on stays hidden from it until let go.
                     input->SetGamepadsClaimedCallback([] {
                         const rex::ui::ImGuiDrawer* drawer = g_pad_claim_drawer.load();
-                        return (drawer != nullptr && drawer->HasGamepadNavigation()) ||
-                               dt_freeze::InputClaimed() || dt_menu::InputClaimed();
+                        return (drawer != nullptr && drawer->HasGamepadNavigation()) || dt_menu::InputClaimed();
                     });
-                    // (The new settings menu has every device for as long as it is open,
-                    // held game or not; the old one leaves the keyboard to the game.)
-                    input->SetKeyboardClaimedCallback(
-                        [] { return dt_freeze::InputClaimed() || dt_menu::InputClaimed(); });
-                    // The Achievements list takes every device, keyboard and
-                    // wheel included (see g_achievements_open).
-                    input->SetActiveCallback([] {
-                        if (g_overlay_text_entry.load(std::memory_order_acquire)) return false;
-                        return !g_achievements_open.load(std::memory_order_acquire) ||
-                               t_achievements_poll;
-                    });
+                    input->SetKeyboardClaimedCallback([] { return dt_menu::InputClaimed(); });
                 }
                 // ── Achievements ─────────────────────────────────────────
                 // The SDK keeps the achievements (the list from the player's
@@ -4278,145 +2412,65 @@ protected:
                 // So the game's Achievements entry (XamShowAchievementsUI) found
                 // "no host UI registered", answered success and never sent the
                 // "closed" notice: the Main Menu froze, which is why this port
-                // had a stand-in for the call from August 2026. Here the same
-                // SDK dialogs are put on this port's overlay. The game asks on
-                // its own thread; the list is made by the pre-draw hook, like
-                // every dialog of this overlay (UpdateAchievementsUi). With the
-                // new settings menu the list is a page of that instead.
+                // had a stand-in for the call from August 2026. Here the list is a
+                // page of the settings menu.
                 if (rex::system::KernelState* kernel = rt->kernel_state()) {
-                    kernel->set_show_achievements_ui(
-                        [this](uint32_t, std::function<void()> on_closed) {
-                            if (settings_menu_) {
-                                return settings_menu_->ShowAchievementsForGame(std::move(on_closed));
-                            }
-                            std::lock_guard<std::mutex> lock(achievements_mutex_);
-                            if (achievements_asked_ || g_achievements_open.load()) {
-                                return false;   // already up: the SDK reports it closed
-                            }
-                            achievements_asked_ = true;
-                            achievements_on_closed_ = std::move(on_closed);
-                            // From this moment, not from the next present: the
-                            // press that chose the menu entry is still held.
-                            g_achievements_open.store(true, std::memory_order_release);
-                            REXLOG_WARN("achievements: the game asked for the list");
-                            return true;
-                        });
+                    kernel->set_show_achievements_ui([this](uint32_t, std::function<void()> on_closed) {
+                        return settings_menu_->ShowAchievementsForGame(std::move(on_closed));
+                    });
                 }
             }
             rex::ui::RegisterBind("bind_achievements", "F7", "Toggle achievements overlay", [this] {
                 achievements_key_requests_.fetch_add(1);
             });
-            // The chord is read by PollPadChord, from this overlay's pre-draw hook.
+            // (The menu reads the chord itself.)
             ReserveSettingsChord();
-            chord_polled_ = true;
+            own_overlay_ = true;
             dt_stick::RefreshSettings();   // what daytona.ini said, before the game's first frame
             MakeSettingsMenu();
             dt_plume::SetOverlayPreDraw([this] {
                 dt_stick::RefreshSettings();     // a change on the settings screen, at once
-                wheel_ui::AbandonIfLeft();       // an Assign whose page is no longer shown
                 ShowStartupHint();
                 UpdateAchievementsUi();
                 SendOverlayNoticeIfRace();
-                SendOverlayGoneIfDue();
-                UpdateFreeze();
                 RefreshDisplay();
-                // F11 is remembered for the next start without a "Save to
-                // config": only that one line of daytona.ini is written, when
-                // the window really went into or out of fullscreen in this run.
-                // (The setting alone changing, as "Reset all to defaults" does,
-                // waits for "Save to config" like every other setting.)
+                // F11 is remembered for the next start: only that one line of
+                // daytona.ini is written, when the window really went into or
+                // out of fullscreen in this run.
                 if (std::string now = rex::cvar::GetFlagByName("fullscreen");
                     now != fullscreen_saved_ && window() != nullptr &&
                     ParseBool(now) == std::optional<bool>(window()->IsFullscreen())) {
                     fullscreen_saved_ = std::move(now);
-                    // (A change made in the new settings menu is written when that closes.)
-                    if (!settings_menu_ || !settings_menu_->ChangedFullscreen(fullscreen_saved_)) {
+                    // (A change made in the settings menu is written when that closes.)
+                    if (!settings_menu_->ChangedFullscreen(fullscreen_saved_)) {
                         SaveDaytonaIniKey(overlay_config_path_, "display", "fullscreen",
                                           fullscreen_saved_);
                     }
                 }
-                // The new settings menu reads its own key and pad shortcuts, opens and
-                // closes. Nothing below is for it: that is the old dialog's.
-                if (settings_menu_) {
-                    settings_menu_->Frame();
-                    return;
-                }
-                // Before the toggle count is read below, so a chord press
-                // opens the dialog on this same present.
-                PollPadChord();
-                // (Until 2026-12-07 this hook also stamped overlay_scale onto
-                // the settings dialog's child windows, because the SDK set it
-                // on the outer window only. The dialog now pushes the overlay
-                // font instead, which the child panes inherit.)
-                const int toggles = overlay_toggle_requests_.exchange(0);
-                if (toggles == 0) return;
-                // Logged at warn (the default level), like the lines in the
-                // bind and the pad watch below: GitHub issue #12 could not be
-                // diagnosed because nothing between a key press and this
-                // point wrote to the log. A toggle is a rare, deliberate act.
-                if ((toggles & 1) == 0) {
-                    REXLOG_WARN("overlay: {} toggle requests since the last present cancel out -- "
-                                "settings dialog stays {}",
-                                toggles, overlay_settings_ ? "open" : "closed");
-                    return;
-                }
-                REXLOG_WARN("overlay: {} toggle request(s) -- settings dialog {}", toggles,
-                            overlay_settings_ ? "closing" : "opening");
-                if (overlay_settings_) {
-                    overlay_settings_.reset();
-                    NoteOverlayScreen(false);
-                } else {
-                    NoteOverlayScreen(true);
-                    overlay_settings_ = std::make_unique<DaytonaSettingsDialog>(
-                        overlay_imgui_.get(), overlay_config_path_,
-                        [this] { RequestQuit("overlay button"); }, UpdaterConfig(), [this] {
-                            // F4 > Check for updates > Quit and update (Windows): the
-                            // new start opens the set-up window's Updates page, which
-                            // installs with this game gone.
-                            if (!daytona::launcher::RestartOnUpdatePage(UpdaterConfig())) return false;
-                            RequestQuit("overlay: quit and update");
-                            return true;
-                        });
-                    overlay_settings_->SetSaveHandler([this] {
-                        std::string why;
-                        if (SaveDaytonaIni(overlay_config_path_, &why)) {
-                            overlay_settings_->SetSaveNotice("Saved", false);
-                        } else {
-                            overlay_settings_->SetSaveNotice("NOT saved: " + why, true);
-                        }
-                    });
-                    // B on a gamepad, with nothing left to back out of: one
-                    // more toggle request, taken at the next present like F4's.
-                    overlay_settings_->SetCloseHandler([this] {
-                        const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
-                        REXLOG_WARN("overlay: closed from the gamepad (B) ({} pending for the "
-                                    "next present)",
-                                    pending);
-                    });
-                }
-                UpdateFreeze();   // on this same present
+                // The settings menu reads its own key and pad shortcuts, opens and closes.
+                settings_menu_->Frame();
             });
-            // (The new menu's key is F4 in every game that has it, and is not changed.)
-            if (!settings_menu_) {
-                rex::ui::RegisterBind("bind_settings", "F4", "Toggle settings overlay", [this] {
-                    const int pending = overlay_toggle_requests_.fetch_add(1) + 1;
-                    REXLOG_WARN("overlay: settings bind fired ({} pending for the next present)",
-                                pending);
-                });
-            }
-            // DT_OVERLAY_OPEN=1: open the settings dialog at boot. Unattended
+            // DT_OVERLAY_OPEN=1: open the settings menu at boot. Unattended
             // drills verify the overlay from a screenshot without injecting a
             // keypress -- focus-stealing is exactly what modern Windows (and
             // this project's own input-injection rules) refuse.
             if (const char* open = std::getenv("DT_OVERLAY_OPEN"); open && open[0] == '1') {
-                if (settings_menu_) settings_menu_->RequestOpen();
-                else overlay_toggle_requests_.fetch_add(1);
+                settings_menu_->RequestOpen();
+            }
+        } else if (rex::Runtime* rt = runtime()) {
+            // The SDK's list for the game's own Achievements entry goes with the others (NoSettingsScreen): the
+            // game is told at once that it was closed.
+            if (rex::system::KernelState* kernel = rt->kernel_state()) {
+                kernel->set_show_achievements_ui([](uint32_t, std::function<void()>) {
+                    REXLOG_WARN("achievements: the game asked for the list, which only the native renderer has");
+                    return false;
+                });
             }
         }
 
-        // One line for the log: the key each window-level bind (settings, fullscreen)
+        // One line for the log: the key each window-level bind (achievements, fullscreen)
         // answers to in this run, read back from the bind itself. These binds are
-        // registered late (the fullscreen one with the window, the settings one just
+        // registered late (the fullscreen one with the window, the achievements one just
         // above), after daytona.ini and the command line were read, and take a saved
         // key from the SDK's store of values for settings that did not exist yet; this
         // line is how a log shows that the saved key arrived. A name the key table does
@@ -4473,7 +2527,7 @@ protected:
                             rex::ui::KeyEvent e(window(), rex::ui::ParseVirtualKey(name), 1, repeat, false,
                                                 false, false, false);
                             // Through the listener interface, as the window calls it: the
-                            // new settings menu is in front of the binds and keeps its key.
+                            // settings menu is in front of the binds and keeps its key.
                             if (settings_menu_) settings_menu_->TapKey(e, last);
                             if (e.is_handled()) {
                                 REXLOG_WARN("DT_KEY_TEST: {} was {}; the settings menu took it", name,
@@ -4489,29 +2543,19 @@ protected:
             }).detach();
         }
 
-        // Start+Select opens settings on a pad, because a Deck in Game Mode
-        // has no F4. Gamepad button events are already in SDL's queue (the
-        // SDK's input driver is SDL); the watch synthesizes an F4 key press
-        // down the normal event path, so the SDK's own keybind does the rest.
-        // An event watch, not a hook: watches see events without eating them,
-        // so the guest still gets Start and Select as normal buttons.
-        //
-        // Holding the chord for kQuitHoldMs quits (GitHub issue #5), from
-        // before the overlay could be navigated with a pad and kept as the
-        // way out that needs no menu. A one-shot SDL timer measures the hold, because no
+        // What reached SDL, for the log, on Linux and macOS (the log lines below).
+        // And where the SDK owns the overlay (--gpu_plugin=xenos): Start+Back held
+        // for kQuitHoldMs quits (GitHub issue #5). With this port's own overlay the
+        // settings menu does that. A one-shot SDL timer measures the hold, because no
         // event arrives while two buttons are simply held; releasing either
-        // button (or losing the pad) cancels it.
+        // button (or losing the pad) cancels it. An event watch, not a hook:
+        // watches see events without eating them.
         //
         // Not on Windows: there this file's SDL is a second copy that never
         // sees an event, so the watch would be dead code and its log lines
-        // would never print. PollPadChord() does the job instead.
-        //
-        // Since v1.2.3 the watch only acts on the chord when the SDK owns the
-        // overlay (--gpu_plugin=xenos): with this port's own overlay
-        // PollPadChord reads it, as on Windows, and the watch is left with
-        // its log lines.
+        // would never print.
 #ifndef _WIN32
-        if (!chord_polled_) ReserveSettingsChord();
+        if (!own_overlay_) ReserveSettingsChord();
         SDL_AddEventWatch(
             [](void* userdata, SDL_Event* e) -> bool {
                 static constexpr Uint32 kQuitHoldMs = 3000;
@@ -4575,29 +2619,13 @@ protected:
                         REXLOG_WARN("input: first Back (Select) press seen on a pad");
                     }
                 }
-                if (static_cast<DaytonaApp*>(userdata)->chord_polled_) return true;
+                if (static_cast<DaytonaApp*>(userdata)->own_overlay_) return true;
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
                 if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
                 if (start_down && back_down) {
                     if (!fired) {
                         fired = true;   // edge-trigger: once per chord press
-                        SDL_Event key = {};
-                        key.key.scancode = SDL_SCANCODE_F4;
-                        key.key.key = SDLK_F4;
-                        if (SDL_Window* const* w = SDL_GetWindows(nullptr)) {
-                            if (w[0] != nullptr) key.key.windowID = SDL_GetWindowID(w[0]);
-                        }
-                        REXLOG_WARN("input: Start+Back chord on a pad -- sending F4 to window id "
-                                    "{}; holding it 3 s quits",
-                                    key.key.windowID);
-                        key.type = SDL_EVENT_KEY_DOWN;
-                        key.key.down = true;
-                        if (!SDL_PushEvent(&key)) {
-                            REXLOG_WARN("input: the chord's F4 was not queued: {}", SDL_GetError());
-                        }
-                        key.type = SDL_EVENT_KEY_UP;
-                        key.key.down = false;
-                        SDL_PushEvent(&key);
+                        REXLOG_WARN("input: Start+Back on a pad; holding it 3 s quits");
                         quit_timer = SDL_AddTimer(
                             kQuitHoldMs,
                             [](void* app, SDL_TimerID, Uint32) -> Uint32 {
@@ -4621,7 +2649,7 @@ protected:
         ArmQuitAfter();
     }
 
-    // Start+Back belongs to the settings overlay, so the game must not act on a
+    // Start+Back belongs to the settings menu, so the game must not act on a
     // Start or a Back that turns out to be half of it (seen: Back, a frame or two
     // ahead of Start, took the Main Menu back to the title screen). The SDK's
     // input system holds those two buttons back from the game for 58 ms: when
@@ -4707,8 +2735,6 @@ protected:
             dt_aspect::SetWindowSize(w->GetActualPhysicalWidth(), w->GetActualPhysicalHeight());
             // For `refresh_rate = display`: the rate of the display the window opened on.
             dt_fps_blend::ReadDisplayRate(w->GetNativeWindowHandle());
-            // For the settings' text size: the size of that display.
-            ReadShownDisplay();
             // The screen the first swapchain is made for: a move after this is one, also before the game runs.
             TellRendererTheScreen();
         }
@@ -4731,33 +2757,24 @@ protected:
         }
         // So are saves this start does not use.
         if (const std::string saves = dt_data_folder::StartHint(); !saves.empty()) {
-            trouble += (trouble.empty() ? "" : "\n") + saves +
-                       (settings_menu_ ? "\n(what to do: Settings, Debug, at the end)" : "\n(the log says what to do)");
+            trouble += (trouble.empty() ? "" : "\n") + saves + "\n(what to do: Settings, Debug, at the end)";
         }
         if (ParseBool(rex::cvar::GetFlagByName("show_startup_hints")) == std::optional<bool>(false)) {
             if (!trouble.empty()) DtStartupHint::Show(overlay_imgui_.get(), std::move(trouble));
             return;
         }
-        std::string text;
-        const auto add = [&text](const char* bind, const char* also, const char* what, const char* fixed = "") {
-            const std::string key = rex::cvar::GetFlagInfo(bind) != nullptr
-                                        ? rex::cvar::GetFlagByName(bind)
-                                        : std::string(fixed);
-            std::string keys = key;
-            if (also != nullptr) keys += keys.empty() ? also : std::string(" or ") + also;
-            if (keys.empty()) return;
-            if (!text.empty()) text += "  |  ";
-            text += keys + " - " + what;
+        std::string text = "F4 or Start+Select - Settings";
+        const auto add = [&text](const char* bind, const char* what) {
+            const std::string key = rex::cvar::GetFlagByName(bind);
+            if (!key.empty()) text += "  |  " + key + " - " + what;
         };
-        add("bind_settings", "Start+Select", "Settings", settings_menu_ ? "F4" : "");
-        add("bind_fullscreen", nullptr, "Fullscreen");
-        add("bind_achievements", nullptr, "Achievements");
-        if (!trouble.empty()) text += (text.empty() ? "" : "\n") + trouble;
+        add("bind_fullscreen", "Fullscreen");
+        add("bind_achievements", "Achievements");
+        if (!trouble.empty()) text += "\n" + trouble;
         DtStartupHint::Show(overlay_imgui_.get(), std::move(text));
     }
 
-    // A screen of this port's own is up over the game, or gone again: the F4
-    // settings, or the Achievements list opened by its key. During a race the
+    // The settings menu is up over the game, or gone again. During a race the
     // game is sent the console's "a system screen is up" notice (XN_SYS_UI, what
     // the Xbox guide sends), and pauses for it as it does for the guide: its own
     // PAUSE menu is there when the screen goes, and Resume carries on. Until
@@ -4771,7 +2788,7 @@ protected:
     // moved it on to the "saving content" notice (seen in the first test).
     // Counted, so two screens at once send one "up" and one "gone".
     // DT_NO_OVERLAY_PAUSE=1: as before. Called from the overlay's pre-draw hook
-    // and the dialogs' draw (render thread).
+    // (render thread).
     void NoteOverlayScreen(bool open) {
         static const bool off = [] {
             const char* v = std::getenv("DT_NO_OVERLAY_PAUSE");
@@ -4782,42 +2799,11 @@ protected:
         // "up" and its "gone" always meet.
         if (open) {
             ++overlay_screens_open_;
-            overlay_gone_pending_ = false;   // the game still has its "up": it stays paused
             SendOverlayNoticeIfRace();
         } else if (overlay_screens_open_ > 0 && --overlay_screens_open_ == 0 && overlay_notice_sent_) {
-            if (dt_freeze::Enabled()) {
-                // The game was held since the screen opened and has not run a frame
-                // to read the "up" yet: "gone" follows once it has (SendOverlayGoneIfDue),
-                // so it lands on its own pause screen as it does without the hold.
-                overlay_gone_pending_ = true;
-                return;
-            }
             overlay_notice_sent_ = false;
             PostOverlayNotice(false);
         }
-    }
-
-    // The deferred "gone" of NoteOverlayScreen: a few of the game's frames after it
-    // carried on. From the pre-draw hook.
-    void SendOverlayGoneIfDue() {
-        if (!overlay_gone_pending_ || dt_freeze::Holding()) return;
-        static constexpr uint32_t kFramesAfterResume = 6;
-        if (dt_freeze::FramesSinceResume() < kFramesAfterResume) return;
-        overlay_gone_pending_ = false;
-        overlay_notice_sent_ = false;
-        PostOverlayNotice(false);
-        REXLOG_WARN("overlay: the game ran {} frames since it carried on -- it is told the system screen "
-                    "is gone",
-                    dt_freeze::FramesSinceResume());
-    }
-
-    // [Display] menu_pauses_game: the game is held while one of this port's
-    // screens is up (dt_freeze.h). From the pre-draw hook, on every present,
-    // and right after the settings open or close.
-    void UpdateFreeze() {
-        const bool up = overlay_settings_ != nullptr || achievements_list_ != nullptr ||
-                        g_achievements_open.load(std::memory_order_acquire);
-        dt_freeze::SetPaused(up);
     }
 
     // Sends the "a system screen is up / gone" notice from the UI thread. The
@@ -4885,18 +2871,14 @@ protected:
 
 
     // Achievements on this port's overlay (see "Achievements" in OnPostSetup):
-    // the "unlocked" toast, and the list when the game's menu entry or F7 asked
-    // for it. From the pre-draw hook, so the dialog list only changes there.
+    // the "unlocked" notice, and the list when F7 asked for it. Both are the
+    // settings menu's. From the pre-draw hook.
     void UpdateAchievementsUi() {
         rex::Runtime* rt = runtime();
         rex::system::KernelState* kernel = rt != nullptr ? rt->kernel_state() : nullptr;
         if (kernel == nullptr || overlay_imgui_ == nullptr || overlay_immediate_ == nullptr) return;
 
-        // Unlocks arrive on the game's threads and wait in the inbox. The notice
-        // dialog only exists while there is something to show: a dialog that
-        // stayed registered would make the overlay build an ImGui frame for
-        // every picture and take the window's key and mouse events for the
-        // whole session, on another thread than the one that draws.
+        // Unlocks arrive on the game's threads and wait in the inbox.
         if (!achievements_inbox_) {
             achievements_inbox_ = std::make_shared<AchievementInbox>();
             kernel->achievements().RegisterNotificationCallback(
@@ -4911,7 +2893,7 @@ protected:
             unlocked.swap(achievements_inbox_->events);
         }
 
-        // DT_ACH_TOAST_TEST=<seconds>: show the "unlocked" toast for the first
+        // DT_ACH_TOAST_TEST=<seconds>: show the "unlocked" notice for the first
         // achievement of the list that many seconds after the first picture, to look at
         // it. Nothing is unlocked or saved.
         if (!toast_test_done_) {
@@ -4936,24 +2918,7 @@ protected:
             }
         }
 
-        if (settings_menu_) {   // its own notice, in the same place
-            if (!unlocked.empty()) settings_menu_->ShowUnlocked(std::move(unlocked));
-        } else {
-            const auto now = std::chrono::steady_clock::now();
-            if (!unlocked.empty()) {
-                if (!achievements_toast_) {
-                    achievements_toast_ = std::make_unique<DtAchievementToast>(
-                        overlay_imgui_.get(), overlay_immediate_.get(), rt);
-                }
-                for (const auto& event : unlocked) achievements_toast_->Push(event);
-                // The SDK shows each for 4.5 s, one after the other.
-                achievements_toast_until_ = std::max(achievements_toast_until_, now) +
-                                            std::chrono::seconds(5) * int(unlocked.size()) +
-                                            std::chrono::seconds(1);
-            } else if (achievements_toast_ && now >= achievements_toast_until_) {
-                achievements_toast_.reset();
-            }
-        }
+        if (!unlocked.empty()) settings_menu_->ShowUnlocked(std::move(unlocked));
 
         // DT_ACH_KEY_SCRIPT="60 74": the achievements key (F7) as if pressed that
         // many seconds after the first picture, for runs that may not send keys.
@@ -4980,83 +2945,8 @@ protected:
             }
         }
 
-        const bool key = (achievements_key_requests_.exchange(0) & 1) != 0;
-        if (settings_menu_) {   // the list is one of its pages; it runs right after this
-            if (key) settings_menu_->ToggleAchievements();
-            return;
-        }
-        if (achievements_list_ != nullptr) {
-            // F7 again: the list closes itself after this picture and tells
-            // the game, as when B is pressed.
-            if (key) achievements_list_->Dismiss();
-            return;
-        }
-        bool asked;
-        {
-            std::lock_guard<std::mutex> lock(achievements_mutex_);
-            asked = achievements_asked_;
-        }
-        if (!asked && !key) return;
-
-        g_achievements_open.store(true, std::memory_order_release);
-        // Opened by the key: the game is told a system screen is up, as the SDK
-        // tells it itself when the list was the game's own request.
-        achievements_noted_ = !asked;
-        if (achievements_noted_) NoteOverlayScreen(true);
-        auto* list = new DtAchievementsList(overlay_imgui_.get(), overlay_immediate_.get(), rt,
-                                            &kernel->achievements());
-        list->EnableSystemUiMode(
-            [this](uint16_t* buttons, int16_t* thumb_ly) {
-                rex::Runtime* runtime_now = runtime();
-                auto* input = runtime_now != nullptr
-                                  ? static_cast<rex::input::InputSystem*>(runtime_now->input_system())
-                                  : nullptr;
-                if (input == nullptr) return false;
-                // Any pad may drive the list, as any pad could have opened it.
-                bool any = false;
-                uint16_t all_buttons = 0;
-                int16_t strongest = 0;
-                t_achievements_poll = true;
-                for (uint32_t user = 0; user < 4; ++user) {
-                    rex::input::X_INPUT_STATE state = {};
-                    // The raw read: what is held, without the Start+Back
-                    // hold-back, which belongs to what the game is told (a
-                    // second reader would make it replay Start to the game
-                    // after the list closed, and the game opened it again).
-                    if (input->GetRawState(user, &state) != 0) continue;
-                    any = true;
-                    all_buttons |= static_cast<uint16_t>(state.gamepad.buttons);
-                    const int16_t ly = static_cast<int16_t>(state.gamepad.thumb_ly);
-                    if (std::abs(int(ly)) > std::abs(int(strongest))) strongest = ly;
-                }
-                t_achievements_poll = false;
-                *buttons = all_buttons;
-                *thumb_ly = strongest;
-                return any;
-            },
-            [this] {
-                std::function<void()> on_closed;
-                {
-                    std::lock_guard<std::mutex> lock(achievements_mutex_);
-                    on_closed = std::move(achievements_on_closed_);
-                    achievements_on_closed_ = nullptr;
-                    achievements_asked_ = false;
-                }
-                achievements_list_ = nullptr;
-                g_achievements_open.store(false, std::memory_order_release);
-                REXLOG_WARN("achievements: the list closed{}",
-                            on_closed ? "; the game is told" : "");
-                // The SDK's "closed" broadcasts to the game, which takes the
-                // kernel's global lock: from the UI thread, not here under the
-                // renderer's mutex (see PostOverlayNotice, 2026-12-18).
-                if (on_closed) app_context().CallInUIThreadDeferred(std::move(on_closed));
-                if (achievements_noted_) {
-                    achievements_noted_ = false;
-                    NoteOverlayScreen(false);
-                }
-            });
-        achievements_list_ = list;
-        REXLOG_WARN("achievements: the list opened ({})", asked ? "the game's menu" : "F7");
+        // The list is a page of the menu, whose own turn comes right after this.
+        if ((achievements_key_requests_.exchange(0) & 1) != 0) settings_menu_->ToggleAchievements();
     }
 
     // The app-owned overlay stack of the native renderer (see "The overlay" in
@@ -5070,7 +2960,7 @@ protected:
         dt_plume::SetImGuiDrawer(overlay_imgui_.get());
     }
 
-    // The new settings menu (dt_menu.h) on that stack. From OnPostSetup, once every setting has its value.
+    // The settings menu (dt_menu.h) on that stack. From OnPostSetup, once every setting has its value.
     void MakeSettingsMenu() {
         dt_menu::Host host;
         host.settings.file.path = overlay_config_path_;
@@ -5232,44 +3122,24 @@ private:
     // member, so destroyed after all of these).
     std::unique_ptr<rex::ui::ImmediateDrawer> overlay_immediate_;
     std::unique_ptr<rex::ui::ImGuiDrawer> overlay_imgui_;
-    std::unique_ptr<rex::ui::SettingsDialog> overlay_settings_;
-    std::unique_ptr<rex::ui::AchievementIconCache> achievement_icons_;   // the unlock notice's pictures (new menu)
+    std::unique_ptr<rex::ui::AchievementIconCache> achievement_icons_;   // the unlock notice's pictures
     std::unique_ptr<dt_menu::GameMenu> settings_menu_;
-    std::atomic<int> overlay_toggle_requests_{0};
-    // Achievements (UpdateAchievementsUi). The list owns itself while it is up
-    // and is only touched from the pre-draw hook; what the game asked for is
-    // handed over under the mutex.
+    // Achievements (UpdateAchievementsUi).
     struct AchievementInbox {
         std::mutex mutex;
         std::vector<rex::system::AchievementEvent> events;
     };
     std::shared_ptr<AchievementInbox> achievements_inbox_;
-    std::unique_ptr<rex::ui::AchievementToastDialog> achievements_toast_;
-    std::chrono::steady_clock::time_point achievements_toast_until_{};
-    DtAchievementsList* achievements_list_ = nullptr;
-    std::mutex achievements_mutex_;
-    bool achievements_asked_ = false;
-    std::function<void()> achievements_on_closed_;
-    bool achievements_noted_ = false;   // this list was announced by NoteOverlayScreen
     int overlay_screens_open_ = 0;      // NoteOverlayScreen's count (render thread only)
     bool overlay_notice_sent_ = false;  // the game was told "up" and is owed "gone"
-    bool overlay_gone_pending_ = false; // that "gone", waiting for the game to run after a hold
     static constexpr uint32_t kSystemUiNotice = 0x9;   // XN_SYS_UI
     std::chrono::steady_clock::time_point display_asked_{};   // RefreshDisplay
     std::atomic<int> achievements_key_requests_{0};
     bool startup_hint_done_ = false;
     bool toast_test_done_ = false;
-    // PollPadChord's state. Only touched from the overlay's pre-draw hook,
-    // which more than one thread runs over a session but never two at once
-    // (the same assumption the dialog list above rests on).
-    std::chrono::steady_clock::time_point chord_last_poll_{};
-    std::chrono::steady_clock::time_point chord_since_{};
-    bool chord_down_ = false;
-    bool chord_quit_sent_ = false;
-    bool chord_button_seen_ = false;
-    // Set once in OnPostSetup when this port's own overlay (and so
-    // PollPadChord) is in use; read by the SDL event watch.
-    bool chord_polled_ = false;
+    // Set once in OnPostSetup when this port's own overlay is in use; read by the SDL event watch.
+    bool own_overlay_ = false;
+    bool sdk_key_line_ = false;   // the SDK's line of keys was wanted (OnPreSetup, for OnCreateDialogs)
     std::filesystem::path overlay_config_path_;
     std::string fullscreen_saved_;   // the fullscreen cvar as daytona.ini last had it from this run
     std::unique_ptr<DaytonaDebugDialog> debug_dialog_;
