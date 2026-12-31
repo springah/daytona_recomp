@@ -19,6 +19,8 @@ per-platform build and packaging notes.
 
 - **After the last "Remove" in the set-up window the cursor goes to a button.** With a pad or the keyboard no button had it
   until you pressed a direction.
+- **Taking an old `gpu_plugin = xenos` line out of `daytona.ini` leaves the ends of all other lines as they are.** A file with
+  both kinds, Windows' and Linux', came out with one kind.
 
 ## v1.3.4 — 2026-12-31
 

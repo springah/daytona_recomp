@@ -1379,22 +1379,24 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
                 rex::path_to_utf8(path));
 }
 
-// Takes the lines of one setting out of the settings above the first [Section]; every other line stays as it is.
-// False when there was none, or the file could not be read or written.
+// Takes the lines of one setting out of the settings above the first [Section]; every other line stays as it is, with
+// the line end it has. False when there was none, or the file could not be read or written.
 bool DropFlatIniLine(const std::filesystem::path& path, std::string_view name) {
     std::lock_guard<std::mutex> file_lock(pmenu::rexglue::IniFileMutex());
-    std::vector<std::string> lines;
-    bool crlf = false;
+    std::string old_text, new_text;
     bool exists = false;
-    if (!ReadIniLines(path, lines, crlf, exists, nullptr) || !exists) return false;
+    if (!pmenu::rexglue::ReadWholeFile(path, old_text, exists) || !exists) return false;
     bool in_section = false;
-    const size_t dropped = std::erase_if(lines, [&](const std::string& raw) {
-        const std::string text = Trim(raw);
+    for (size_t at = 0, next = 0; at < old_text.size(); at = next) {
+        const size_t end = old_text.find('\n', at);
+        next = end == std::string::npos ? old_text.size() : end + 1;
+        const std::string text = Trim(std::string_view(old_text).substr(at, next - at));
         in_section = in_section || text.starts_with('[');
-        return !in_section && !text.starts_with('#') && !text.starts_with(';') &&
-               Trim(std::string_view(text).substr(0, text.find('='))) == name;
-    });
-    return dropped != 0 && ReplaceTextFile(path, lines, crlf, nullptr);
+        const bool dropped = !in_section && !text.starts_with('#') && !text.starts_with(';') &&
+                             Trim(std::string_view(text).substr(0, text.find('='))) == name;
+        if (!dropped) new_text.append(old_text, at, next - at);
+    }
+    return new_text.size() != old_text.size() && ReplaceTextFile(path, new_text, nullptr);
 }
 
 class DaytonaDebugDialog : public rex::ui::ImGuiDialog {
