@@ -265,8 +265,8 @@ SETTINGS AND LOGS
   place). In a race it goes to its own pause menu, which is
   there when you close the settings; Resume carries on.
 
-  Text too small? "Menu text size" on the Debug page (Normal, Large, Larger;
-  settings_text_size under [Display]) makes it bigger at once.
+  Text too small or too big? "Menu text size" on the Debug page (Tiny, Small,
+  Normal, Large; settings_text_size under [Display]) changes it at once.
 
   F11 switches between fullscreen and a window, and the game starts the same
   way next time. F7 opens the menu on the achievements. For ten seconds

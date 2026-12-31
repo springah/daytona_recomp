@@ -134,8 +134,8 @@ SETTINGS
   releases are named: never a pre-release or a version with a suffix such as
   -rc1.
 
-  Text too small? "Menu text size" on the Debug page (Normal, Large, Larger;
-  settings_text_size under [Display]) makes it bigger at once.
+  Text too small or too big? "Menu text size" on the Debug page (Tiny, Small,
+  Normal, Large; settings_text_size under [Display]) changes it at once.
 
   V-Sync off does not do what it says everywhere: under gamescope, for one,
   there is no picture that tears. The game then takes the nearest there is,

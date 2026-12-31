@@ -57,6 +57,11 @@ per-platform build and packaging notes.
   always stay in sight: a page that is too long scrolls above them. A long path in the list is shortened in the middle, so
   that its "Remove" button stays there, and the sentence that RecompLauncher does the updates is shown whole, under the
   buttons. The pages and what they do are as before.
+- **"Menu text size" (F4, Debug) has two smaller sizes, Tiny and Small,** below Normal. Large is as before. Larger is gone: a
+  `daytona.ini` that says `larger` gets Large, and the line stays as it is until you pick another size. With Tiny and Small
+  the rows of the menu are lower too, and a notice is as wide as its text size asks for.
+- **The list of achievements (F7) shows each one's picture,** dimmed while it is locked, and a box with a green tick in place
+  of `[x]`.
 - The help of "Menu text size" says what it is for: this menu, the notices and the set-up window. The comment in a new
   `daytona.ini` says the same.
 - **The old settings screen is gone.** `settings_menu = old` under `[Display]` brought back the one of v1.2.16 for a while.

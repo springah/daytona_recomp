@@ -613,10 +613,10 @@ NativeIniSettings NewFileNativeSettings() {
 }
 
 // [Display] settings_text_size as the file or a test switch spells it -> one of
-// the three names; anything else is normal.
+// the menu's four words: tiny, small, normal, large. "larger", which there was up
+// to v1.3.3, is large; anything else is normal.
 std::string SettingsTextSizeName(std::string_view text) {
-    const std::string name = Lower(Trim(text));
-    return name == "large" || name == "larger" ? name : std::string("normal");
+    return pmenu::text_size_word(pmenu::text_size_of(Lower(Trim(text))));
 }
 bool g_native_renderer = false;   // set in OnPreSetup
 
@@ -675,7 +675,7 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# (Native renderer only.)\n"
         << refresh_line
         << "# The size of the text in the F4 settings, the notices and the set-up window:\n"
-        << "# normal, large or larger (\"Menu text size\" on the Debug page of F4).\n"
+        << "# tiny, small, normal or large (\"Menu text size\" on the Debug page of F4).\n"
         << "settings_text_size = normal\n"
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
@@ -1188,7 +1188,7 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (auto it = values.find("display.settings_text_size"); it != values.end()) {
         g_ini_picked.text_size = SettingsTextSizeName(it->second);
     }
-    // DT_SETTINGS_TEXT_SIZE=larger (or large, normal): the same for one run, for tests.
+    // DT_SETTINGS_TEXT_SIZE=large (or tiny, small, normal): the same for one run, for tests.
     if (const char* v = std::getenv("DT_SETTINGS_TEXT_SIZE"); v && *v) {
         g_ini_picked.text_size = SettingsTextSizeName(v);
     }
