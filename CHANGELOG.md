@@ -53,6 +53,8 @@ per-platform build and packaging notes.
   messages have its dark box and thin blue line. The line of keys is as long on the screen as before, ten seconds.
 - **The menu, the notices and the set-up window have another font,** Noto Sans in place of Roboto. The letters are as large as
   before.
+- The help of "Menu text size" says what it is for: this menu, the notices and the set-up window. The comment in a new
+  `daytona.ini` says the same.
 - **The old settings screen is gone.** `settings_menu = old` under `[Display]` brought back the one of v1.2.16 for a while.
   The line does nothing any more and may stay in your `daytona.ini`: F4 opens the menu, and one line in the log says so. All
   your other settings stay as they are. `menu_pauses_game`, which only that screen had, went with it.

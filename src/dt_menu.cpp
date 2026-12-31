@@ -11,6 +11,7 @@
 #include "launcher/launcher_dialog.h"   // UpdatesByLauncher
 
 #include <ports_menu_rexglue/achievements_page.h>
+#include <ports_menu_rexglue/common_settings.h>
 #include <ports_menu_rexglue/input_reader.h>
 #include <ports_menu_rexglue/keys_page.h>
 #include <ports_menu_rexglue/updates_page.h>
@@ -109,25 +110,19 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
         std::vector<Row> rows = SettingRows({"fullscreen", "window_size", "monitor", "vsync", "frame_rate",
                                              "internal_resolution", "antialiasing", "aspect_ratio",
                                              "hud_position"});
-        // The emulated renderer does what the game asks for, whatever the setting.
-        if (!dt_plume::Enabled()) {
-            rows.erase(rows.begin() + 6);
-        } else if (const uint32_t samples = dt_plume::AntialiasingSteppedDownTo(); samples != 0) {
-            // The graphics card could not do what the row above it asks for.
-            rows.insert(rows.begin() + 7, Row::text("Antialiasing now", [samples] {
-                return samples == 1 ? std::string("Off: not possible here") : std::to_string(samples) + "x: no more is possible here";
-            }));
+        if (!dt_plume::Enabled()) {   // without the native renderer the game gets what it asks for, whatever the setting
+            std::erase_if(rows, [](const Row& row) { return row.setting_id == "antialiasing"; });
         }
-        // The tick is not always what the screen can do: off under gamescope, on where there is no mailbox mode.
-        const char* now = nullptr;
-        switch (dt_plume::WhatVsyncGives()) {
-            case dt_plume::VsyncGives::kWhatItSays: break;
-            case dt_plume::VsyncGives::kOffNoTearing: now = "No wait, but this screen never tears"; break;
-            case dt_plume::VsyncGives::kOffWaiting: now = "Still on: this screen always waits"; break;
-            case dt_plume::VsyncGives::kOnMayTear: now = "May tear on this screen"; break;
-            case dt_plume::VsyncGives::kOnWaiting: now = "Waits for the screen"; break;
-        }
-        if (now != nullptr) rows.insert(rows.begin() + 4, Row::text("V-Sync now", [now] { return std::string(now); }));
+        // Where the graphics card or the screen cannot do what the row says, one under it says what it is now.
+        shared::AddAntialiasingNow(rows, dt_plume::AntialiasingSteppedDownTo());
+        using Mine = dt_plume::VsyncGives;
+        using Theirs = shared::VsyncGives;
+        static_assert(int(Mine::kWhatItSays) == int(Theirs::WhatItSays));
+        static_assert(int(Mine::kOffNoTearing) == int(Theirs::OffNoTearing));
+        static_assert(int(Mine::kOffWaiting) == int(Theirs::OffWaiting));
+        static_assert(int(Mine::kOnMayTear) == int(Theirs::OnMayTear));
+        static_assert(int(Mine::kOnWaiting) == int(Theirs::OnWaiting));
+        shared::AddVsyncNow(rows, static_cast<Theirs>(dt_plume::WhatVsyncGives()));
         return rows;
     });
     menu.add_category("Sound", [&menu] {

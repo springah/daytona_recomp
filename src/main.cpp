@@ -674,8 +674,8 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# monitor). Or a number, 61 to 480. The HUD still moves 60 times a second.\n"
         << "# (Native renderer only.)\n"
         << refresh_line
-        << "# The size of the text in the F4 settings: normal, large or larger (\"Menu\n"
-        << "# text size\" on their Debug page).\n"
+        << "# The size of the text in the F4 settings, the notices and the set-up window:\n"
+        << "# normal, large or larger (\"Menu text size\" on the Debug page of F4).\n"
         << "settings_text_size = normal\n"
         << "# true shows the keys worth knowing (settings, fullscreen, achievements) for\n"
         << "# ten seconds when the game starts.\n"
