@@ -63,8 +63,8 @@ per-platform build and packaging notes.
   The line does nothing any more and may stay in your `daytona.ini`: F4 opens the menu, and one line in the log says so. All
   your other settings stay as they are. `menu_pauses_game`, which only that screen had, went with it.
 - **The released program has only its own renderer.** The emulated one, which `--gpu_plugin=xenos` switched to, is not in it
-  any more. A shortcut or command that still has that switch gets a message that says so, and exit code 1: take the switch
-  out. A line `gpu_plugin = xenos`, which versions up to v1.2.12 could leave in `daytona.ini`, does no harm: it is taken out
+  any more. A shortcut or command that still has that switch starts the game all the same, with its own renderer, and one
+  line in the log says so; the switch can be left out. A line `gpu_plugin = xenos`, which versions up to v1.2.12 could leave in `daytona.ini`, does no harm: it is taken out
   and the game starts. The program is smaller by that.
 - For those who build it: the emulated renderer is still there as the reference for pictures, in a build configured with
   `-DDT_EMULATED_GPU=ON`; both stage scripts refuse such a build. With it there is no settings screen, no achievements list

@@ -1994,12 +1994,18 @@ protected:
 
 #ifndef DT_EMULATED_GPU
         if (config.gpu_plugin == "xenos") {
-            if (xenos_asked_now_) EndWithoutEmulatedRenderer();
-            // Up to v1.2.12 "Save to config" could keep the switch of one start in the file for good.
-            const bool gone = DropFlatIniLine(overlay_config_path_, "gpu_plugin");
-            REXLOG_WARN("daytona.ini: gpu_plugin = xenos, kept there by an older version, is ignored{}: the emulated "
-                        "renderer is not part of this program any more, the native renderer draws the game",
-                        gone ? " and was taken out" : "");
+            if (xenos_asked_now_) {
+                // An old shortcut may still ask for the emulated renderer. The SDK would refuse to start; the game
+                // can be played all the same, so it is, and the log says how.
+                REXLOG_WARN("--gpu_plugin=xenos: the emulated renderer is not in this build. The game is drawn by its "
+                            "native renderer, as without --gpu_plugin=xenos, which can be left out");
+            } else {
+                // Up to v1.2.12 "Save to config" could keep the switch of one start in the file for good.
+                const bool gone = DropFlatIniLine(overlay_config_path_, "gpu_plugin");
+                REXLOG_WARN("daytona.ini: gpu_plugin = xenos, kept there by an older version, is ignored{}: the emulated "
+                            "renderer is not part of this program any more, the native renderer draws the game",
+                            gone ? " and was taken out" : "");
+            }
             SetCvar("gpu_plugin", "");
             config.gpu_plugin = "plume";
         }
@@ -2163,20 +2169,6 @@ protected:
 #endif
 #endif
     }
-
-#ifndef DT_EMULATED_GPU
-    // --gpu_plugin=xenos in a build without that renderer (CMakeLists.txt, DT_EMULATED_GPU): the SDK would speak of a
-    // plugin that failed to load. An old shortcut or note may still have the switch, so this says what to do.
-    [[noreturn]] static void EndWithoutEmulatedRenderer() {
-        const std::string text =
-            "The game was started with --gpu_plugin=xenos. That switched to the emulated renderer, which is no longer "
-            "part of this program.\n\nTake --gpu_plugin=xenos out of the shortcut or command that starts the game. It "
-            "then starts with its own renderer; your settings and saves stay as they are.";
-        REXLOG_ERROR("--gpu_plugin=xenos: the emulated renderer is not in this build; the program ends (code 1)");
-        rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, text);
-        rex::FlushAndEndProcess(1);
-    }
-#endif
 
     // The SDK's own ImGui drawer (--gpu_plugin=xenos; under the native renderer
     // the app builds its own drawer and passes AddOverlayFonts to it directly).

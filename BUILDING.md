@@ -239,8 +239,8 @@ no settings screen then: F4 and F7 do nothing, and the settings are what `dayton
 
 CMake remembers the option: go back with `-DDT_EMULATED_GPU=OFF` and build again. Build
 with `cmake --build`: `build.ps1` may set the folder up afresh, and the option is off
-then (the configure step says so when it is on). In a build without it `--gpu_plugin=xenos` ends
-the start with a message and exit code 1. A line `gpu_plugin = xenos` in `daytona.ini`, which
+then (the configure step says so when it is on). In a build without it `--gpu_plugin=xenos`
+changes nothing: the native renderer draws, and the log says so. A line `gpu_plugin = xenos` in `daytona.ini`, which
 versions up to v1.2.12 could leave there, is taken out, and the native renderer draws.
 `scripts/stage_release.ps1` and `scripts/stage_appimage.sh` refuse a build that has it on.
 
