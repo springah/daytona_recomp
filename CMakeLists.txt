@@ -125,7 +125,10 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.4: a damaged game file is said on the screen on Linux too, the set-up
 # window refuses a damaged or unreadable folder, message boxes carry the game's
 # name, a disc read error has a message, and saves are replaced more safely.
-project(daytona VERSION 1.3.4 LANGUAGES C CXX)
+# 1.3.5: the set-up window no longer stops answering where a picture takes long
+# and no longer uses more and more memory, room and write access are looked at
+# before the game is unpacked, and your own songs are as loud as the game's.
+project(daytona VERSION 1.3.5 LANGUAGES C CXX)
 
 # A preset names the compiler "clang++", and from the second configure on the cache has that bare name in place of the
 # full path that CMake found for it. build.ps1 takes that for another compiler and sets the folder up afresh, and every

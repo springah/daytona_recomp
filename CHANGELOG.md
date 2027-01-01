@@ -6,10 +6,16 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## v1.3.5 — unreleased
+## v1.3.5 — 2027-01-02
+
+Windows, Steam Deck / Linux and macOS.
 
 **New**
 
+- **The macOS version is back.** Every release has a file for macOS again; v1.3.4 got one some hours after the other two. It
+  needs macOS 26.4 or newer and Apple Silicon, and the app now states that (v1.3.4's stated macOS 13). `RUN.txt` says what is
+  different on a Mac: no message when a game file is damaged or a folder cannot be written to, a picture that may tear, and
+  updates you put in place yourself.
 - **A folder that cannot be written, or a drive with too little room, is said before your game is unpacked.** Both the set-up
   window and `--prepare` (what RecompLauncher uses) look first, name the folder, and leave everything as it was. The window
   knew about the room already; a folder it may not write to was told in the system's own words, and `--prepare` stopped
