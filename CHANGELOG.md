@@ -17,6 +17,10 @@ per-platform build and packaging notes.
 
 **Fixed**
 
+- **The set-up window no longer stops answering on some PCs.** Where one picture of it took 16 milliseconds or longer to
+  draw and show (a graphics driver that makes every picture wait for a 60 Hz screen, a slow or busy PC), the window took no
+  click and no key, Windows called it "not responding", and its memory grew for as long as it stayed open. It now gives the
+  window a turn at its own events between two pictures.
 - **After the last "Remove" in the set-up window the cursor goes to a button.** With a pad or the keyboard no button had it
   until you pressed a direction.
 - **Taking an old `gpu_plugin = xenos` line out of `daytona.ini` leaves the ends of all other lines as they are.** A file with

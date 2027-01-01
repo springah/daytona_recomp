@@ -3022,19 +3022,37 @@ protected:
     // presenter does this job. (A function that re-posts itself would not do:
     // the UI loop runs its queue until it is empty and would never get back
     // to the window's own events.)
+    //
+    // For the same reason the next tick is asked for only after the last one
+    // has ENDED and the window has had a moment of its own. A tick that was
+    // asked for while one still ran stood in the queue when that one came
+    // back, so where one frame took as long as the asking's period (a display
+    // the driver makes every present wait for, a slow or busy PC) the UI loop
+    // never found its queue empty: the window took no click and no key and
+    // was "not responding", and the wake-up events nobody took out piled up.
     void StartSetupFrames() {
         if (setup_frames_thread_.joinable()) return;
         setup_frames_stop_.store(false);
         setup_frames_active_ = true;
         setup_frames_thread_ = std::thread([this] {
+            using clock = std::chrono::steady_clock;
+            constexpr auto kPeriod = std::chrono::milliseconds(16);   // about sixty a second
+            constexpr auto kRest = std::chrono::milliseconds(4);      // the window's own turn
+            auto last_asked = clock::now() - kPeriod;
             while (!setup_frames_stop_.load()) {
-                if (!setup_tick_queued_.exchange(true)) {
+                const auto now = clock::now();
+                const clock::time_point ended{clock::duration(setup_tick_ended_.load())};
+                if (!setup_tick_queued_.load() && now - last_asked >= kPeriod && now - ended >= kRest) {
+                    setup_tick_queued_.store(true);
+                    last_asked = now;
                     app_context().CallInUIThreadDeferred([this] {
-                        setup_tick_queued_.store(false);
                         SetupTick();
+                        // In this order: the time first, so that nothing is asked for between the two.
+                        setup_tick_ended_.store(clock::now().time_since_epoch().count());
+                        setup_tick_queued_.store(false);
                     });
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
         });
     }
@@ -3150,7 +3168,8 @@ private:
     std::unique_ptr<daytona::launcher::LauncherDialog::Env> setup_env_;
     std::thread setup_frames_thread_;
     std::atomic<bool> setup_frames_stop_{false};
-    std::atomic<bool> setup_tick_queued_{false};
+    std::atomic<bool> setup_tick_queued_{false};   // a tick is asked for or running
+    std::atomic<std::chrono::steady_clock::rep> setup_tick_ended_{0};   // when the last one came back
     bool damage_shown_ = false;          // EndIfDamageShown; UI thread only
     bool setup_frames_active_ = false;   // UI thread only
     int setup_frames_failed_ = 0;
