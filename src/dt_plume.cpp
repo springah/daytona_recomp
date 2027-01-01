@@ -8234,6 +8234,12 @@ bool PresentOverlayOnlyLocked() {
     g_upload_cmd->setScissors(&sc, 1);
     g_upload_cmd->clearColor(0, plume::RenderColor(0.05f, 0.06f, 0.08f, 1.0f));
     if (g_imgui_predraw) g_imgui_predraw();
+    // What the overlay's drawer uploads for this picture (BeginDrawBatch) goes
+    // onto g_frame_buffers. A guest frame's EndFrame empties that list; no guest
+    // frame runs while the set-up window is up, so this picture's own are freed
+    // below, once its commands are through. They were kept until the game
+    // drew: some 25 MB for every second the set-up window stayed open.
+    const size_t buffers_before = g_frame_buffers.size();
     g_imgui_cmd = g_upload_cmd.get();
     g_imgui_rt_w = uint32_t(dst_w);
     g_imgui_rt_h = uint32_t(dst_h);
@@ -8251,6 +8257,12 @@ bool PresentOverlayOnlyLocked() {
         g_queue->executeCommandLists(lists, 1, waits, 1, signals, 1, g_upload_fence.get());
     }
     g_queue->waitForCommandFence(g_upload_fence.get());
+    // The fence has signalled: nothing reads this picture's uploads any more.
+    // Only those: what stood on the list before belongs to whoever put it there.
+    if (g_frame_buffers.size() > buffers_before) {
+        g_frame_buffers.erase(g_frame_buffers.begin() + std::ptrdiff_t(buffers_before),
+                              g_frame_buffers.end());
+    }
     {
         plume::RenderCommandSemaphore* waits[] = {g_render_sem.get()};
         g_swapchain->present(swap_index, waits, 1);

@@ -19,8 +19,11 @@ per-platform build and packaging notes.
 
 - **The set-up window no longer stops answering on some PCs.** Where one picture of it took 16 milliseconds or longer to
   draw and show (a graphics driver that makes every picture wait for a 60 Hz screen, a slow or busy PC), the window took no
-  click and no key, Windows called it "not responding", and its memory grew for as long as it stayed open. It now gives the
-  window a turn at its own events between two pictures.
+  click and no key and Windows called it "not responding". It now gives the window a turn at its own events between two
+  pictures.
+- **The set-up window no longer uses more and more memory while it is open.** It kept what it had drawn each picture with
+  until the game started: about 25 MB for every second, some 3 GB after two minutes. Left open long enough it could use up
+  the PC's memory.
 - **After the last "Remove" in the set-up window the cursor goes to a button.** With a pad or the keyboard no button had it
   until you pressed a direction.
 - **Taking an old `gpu_plugin = xenos` line out of `daytona.ini` leaves the ends of all other lines as they are.** A file with
