@@ -121,6 +121,10 @@ cmake --build thirdparty/rexglue-sdk/out/build/win-amd64 --config Release --targ
 #    automatically, falling back to a ../rexglue-sdk sibling build)
 ```
 
+On Linux the preset is `linux-amd64`, on a Mac `mac-arm64`. On a Mac put Homebrew's LLVM
+first in `PATH` before the first line, as the SDK's preset takes the plain `clang` and
+refuses Apple's: `export PATH=/opt/homebrew/opt/llvm/bin:$PATH`.
+
 ### 3. Regenerate the recompiled code
 
 ```sh

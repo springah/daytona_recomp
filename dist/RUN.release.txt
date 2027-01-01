@@ -1,5 +1,5 @@
 Daytona USA (recompiled) - public build
-Xbox 360 / XBLA (2011) statically recompiled for PC and Steam Deck / Linux. No
+Xbox 360 / XBLA (2011) recompiled for PC, Steam Deck / Linux and macOS. No
 game data is included - no content package, no game executable, no textures,
 no audio; you must own the game and supply your own copy. This build does
 contain the game's own program code, recompiled, so it is only for people who
@@ -47,8 +47,8 @@ REQUIREMENTS
 
 macOS AND STEAM DECK / LINUX
   The sections above are written for the Windows zip; the other bundles (the
-  Linux AppImage, and the macOS app up to v1.2.7) work the same way with
-  these differences:
+  Linux AppImage and the macOS app) work the same way with these
+  differences:
   - The set-up window opens on these systems too, with less in it: there are
     no file dialogs and archives are not opened. Type or paste the path of
     your package (or of a folder it was unpacked to) into its box and press
@@ -56,8 +56,9 @@ macOS AND STEAM DECK / LINUX
     page of the F4 settings) only says whether a newer release exists, shows
     its page's address and opens that page in your browser; you put the new
     download in place yourself.
-  - macOS: the macOS version is on hold. v1.2.7 is the last build for it;
-    newer versions are Windows and Linux only. Its bundle is Daytona.app.
+  - macOS: needs macOS 26.4 or newer and Apple Silicon. Its bundle is
+    Daytona.app. Move the app out of the Downloads folder in Finder before
+    you open it: opened from there it may end at once without a word.
     The game is kept INSIDE the app, in Contents/MacOS/assets: the set-up
     window's Install puts it there. By
     hand: right-click Daytona.app -> Show Package Contents, and put assets/
@@ -67,6 +68,10 @@ macOS AND STEAM DECK / LINUX
     Logs and daytona.ini are in Contents/MacOS too. The app is ad-hoc
     signed, not notarized: if macOS refuses to open it, right-click -> Open
     once, or allow it under System Settings -> Privacy & Security.
+    On a Mac there is no message when the program ends because its folder
+    cannot be written to (exit code 20), a game file is missing or damaged
+    (23), or the game has a disc read error (24): the log or the error
+    output says why. The picture may tear, also with V-Sync on.
   - Steam Deck / Linux: the download is one file, an AppImage, and it has
     its own help text: start it with --readme. Your game, settings, saves
     and logs live in a folder named daytona-data beside it. From a terminal,

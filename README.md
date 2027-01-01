@@ -2,12 +2,12 @@
 
 ![A race on the beginner course in a 21:9 window](docs/race-21x9.jpg)
 
-**Daytona USA** (Xbox 360 / XBLA, 2011) recompiled to run natively on Windows
-and Steam Deck / Linux, built on the
+**Daytona USA** (Xbox 360 / XBLA, 2011) recompiled to run natively on Windows,
+Steam Deck / Linux and macOS, built on the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk). The whole game is drawn
 by a native renderer (D3D12 or Vulkan) instead of GPU emulation. No game files
-are included: you bring your own copy. The macOS version is on hold; v1.2.7 is
-its last build.
+are included: you bring your own copy. The macOS version needs macOS 26.4 or
+newer and Apple Silicon.
 
 > **Looking for a new maintainer.** This port is a hobby and I would like to
 > hand it on, for all its systems or any one of them: see
@@ -20,10 +20,10 @@ its last build.
 
 <a href="https://recomplauncher.com/game/daytona-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-1. Download the Windows zip or the Steam Deck / Linux AppImage from
+1. Download the Windows zip, the Steam Deck / Linux AppImage or the macOS zip from
    [Releases](https://github.com/springah/daytona_recomp/releases). The newest
    one is [**v1.3.4**](https://github.com/springah/daytona_recomp/releases/tag/v1.3.4).
-2. Start `daytona.exe` or the AppImage.
+2. Start `daytona.exe`, the AppImage or `Daytona.app`.
 3. Add your own Daytona USA XBLA package: a set-up window asks for it and
    unpacks it.
 

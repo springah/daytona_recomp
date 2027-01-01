@@ -9,7 +9,7 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 |----|-------|--------|
 | Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.3.4 (SDK v0.9.3.1 + 131 changes, D3D12, one `daytona.exe`) |
 | Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.3.4 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; on a Steam Deck start it in Desktop Mode, or add it to Steam as a non-Steam game to start it in Game Mode) |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.2.7, the newest macOS build: the macOS version is on hold since v1.2.8 (Vulkan over MoltenVK) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.3.4 (Vulkan over MoltenVK; needs macOS 26.4 or newer; no macOS build was made from v1.2.8 to v1.3.3) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC
@@ -122,8 +122,14 @@ such a program.
   unresolved library. A `.commit.txt` beside the file names the commit, as on
   Windows. Rule 5 below. For a release, build it as "The Linux
   AppImage for older systems" below says, so the file also starts on older systems.
-- **macOS:** as rule 8 below. On hold since v1.2.8: releases are the Windows
-  zip and the Linux AppImage only.
+- **macOS:** build the `mac-arm64-release` preset in a git clone on an Apple Silicon
+  Mac, then run `mac-build/build_app.sh` with `SKIP_ASSETS=1` and its paths set (`BUILD`,
+  `SDK`, `ICON_SRC`, `APP`; it deletes an app that is already at `APP`). The zip holds
+  `Daytona.app` and, beside it, `RUN.txt`, `extract_game.py`, `recomplauncher.json`, the
+  notices and MoltenVK's licence. Rule 8 below. macOS 26.4 is the oldest system it is
+  built for (the preset's `CMAKE_OSX_DEPLOYMENT_TARGET`): the SDK uses a function of
+  the system's C++ library that is there from 26.4 on. `build_app.sh` and
+  `recomplauncher.json` name the same version.
 
 ### The Linux AppImage for older systems (Ubuntu 22.04 userland)
 
@@ -181,7 +187,7 @@ the commit check). Everything it makes lives in `~/dt-jammy`:
 
 One SemVer tag per release; per-OS bundles are named
 `Daytona-USA-PC-vX.Y.Z.zip`, `Daytona-USA-Deck-vX.Y.Z-x86_64.AppImage`
-(`-Linux-x64.AppImage` up to v1.2.6, a `.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip` (up to v1.2.7). No game content goes into a bundle or a tag,
+(`-Linux-x64.AppImage` up to v1.2.6, a `.tar.gz` up to v1.1.10), `Daytona-USA-macOS-vX.Y.Z.zip` (up to v1.2.7, and from v1.3.4 on). No game content goes into a bundle or a tag,
 ever.
 
 Each tag gets a **GitHub Release with the per-OS bundles attached** (from v1.1.4

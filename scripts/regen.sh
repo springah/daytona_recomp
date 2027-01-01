@@ -25,6 +25,7 @@ if [ -z "${REXGLUE:-}" ]; then
     thirdparty/rexglue-sdk/out/win-amd64/Release/rexglue.exe \
     thirdparty/rexglue-sdk/out/linux-amd64/rexglue \
     thirdparty/rexglue-sdk/out/linux-amd64/Release/rexglue \
+    thirdparty/rexglue-sdk/out/mac-arm64/Release/rexglue \
     ../rexglue-sdk/out/win-amd64/rexglue.exe \
     ../rexglue-sdk/out/win-amd64/Release/rexglue.exe \
     ../rexglue-sdk/out/linux-amd64/rexglue \

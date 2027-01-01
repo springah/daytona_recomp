@@ -7,7 +7,7 @@ set -euo pipefail
 PROJ="${PROJ:-$HOME/Desktop/projects}"
 # Single-config Ninja preset (mac-arm64-release) -> binaries at the build-dir root.
 BUILD="${BUILD:-$PROJ/daytona_recomp/out/build/mac-arm64-release}"
-# The VENDORED SDK -- its runtime dylibs land in $SDK/out/mac-arm64[/Release].
+# The VENDORED SDK -- its runtime dylibs land in $SDK/out/mac-arm64.
 # Deliberately NOT ${REXSDK_DIR}: that env var still points login shells at
 # the external ~/Desktop/projects/rexglue-sdk checkout (the stock port's
 # arrangement), which after the 08-09 vendoring is a STALE June tree --
@@ -22,13 +22,15 @@ ICON_SRC="${ICON_SRC:-$PROJ/daytona_recomp/src/daytona.ico}"
 VER="${VER:-$(sed -n 's/^project(daytona VERSION \([0-9.]*\).*/\1/p' "$PROJ/daytona_recomp/CMakeLists.txt")}"
 C="$APP/Contents"
 
-# Copy a file from the first place it exists (build dir or SDK out dir).
+# Copy a file from the first place it exists (build dir or SDK out dir). Never from
+# out/mac-arm64/Release: that is the code generator's own build (BUILDING.md step 2),
+# which has this machine's paths in it.
 copy_first() {
   local name="$1" dest="$2" c
-  for c in "$BUILD/$name" "$SDK/out/mac-arm64/Release/$name" "$SDK/out/mac-arm64/$name"; do
+  for c in "$BUILD/$name" "$SDK/out/mac-arm64/$name"; do
     if [ -f "$c" ]; then cp "$c" "$dest"; return 0; fi
   done
-  echo "  ERROR: $name not found in \$BUILD or \$SDK/out/mac-arm64[/Release]" >&2; return 1
+  echo "  ERROR: $name not found in \$BUILD or \$SDK/out/mac-arm64" >&2; return 1
 }
 
 echo "[1/7] fresh bundle skeleton"
@@ -94,7 +96,7 @@ cat > "$C/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
     <key>CFBundleShortVersionString</key>    <string>${VER}</string>
     <key>CFBundleVersion</key>               <string>${VER}</string>
-    <key>LSMinimumSystemVersion</key>        <string>13.0</string>
+    <key>LSMinimumSystemVersion</key>        <string>26.4</string>
     <key>NSHighResolutionCapable</key>       <true/>
     <key>LSApplicationCategoryType</key>     <string>public.app-category.games</string>
 </dict>
