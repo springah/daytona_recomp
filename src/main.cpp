@@ -1694,7 +1694,8 @@ public:
 
     ~DaytonaApp() override {
         start_wait_.Stop();
-        // The set-up window's pictures are shown with what goes below; they end first.
+        // These pictures are shown with what goes below; they end first.
+        checking_.Stop();
         setup_frames_.Stop();
         // Detach from the renderer BEFORE the overlay members destruct: it
         // holds raw pointers to them (the drawer, and `this` inside the
@@ -1884,16 +1885,31 @@ protected:
             case Found::kNewer:
                 why.newer_version = true;
                 return OpenSetup(defaults, std::move(resume), std::move(why));
-            case Found::kWaiting:
+            case Found::kWaiting: {
                 // The UI thread stays free: the window can be closed meanwhile (the SDK's `resume` does nothing then).
                 REXLOG_WARN("update check at start: waiting for the answer before the game starts");
-                start_wait_.Start(app_context(), [this, defaults, resume = std::move(resume), why = std::move(why)] {
-                    if (start_check_.Look() == Found::kWaiting) return;
-                    start_wait_.Stop();
-                    // (It does not wait any more, so this is the last time round.)
+                auto waiting = [this] { return start_check_.Look() == Found::kWaiting; };
+                // (It does not wait any more by then, so this is the last time round.)
+                auto done = [this, defaults, resume = std::move(resume), why = std::move(why)] {
                     if (const auto paths = GoStraightIn(defaults, resume, why)) resume(*paths);
-                });
+                };
+                if (rex::ui::ImGuiDrawer* const drawer = OwnFramesDrawer()) {
+                    // A wait that is long enough to be noticed says what it is for ("Checking for updates...").
+                    pmenu::rexglue::CheckingOptions options;
+                    options.text_size = pmenu::text_size_of(g_ini_picked.text_size);
+                    options.pick_font = &PickNoticeFont;
+                    checking_.Start(app_context(), drawer, std::move(waiting), [this] { return ShowOwnFrame(); },
+                                    std::move(done), std::move(options));
+                } else {
+                    // A developer's start with the emulated renderer: it waits without a word.
+                    start_wait_.Start(app_context(), [this, waiting, done = std::move(done)] {
+                        if (waiting()) return;
+                        start_wait_.Stop();
+                        done();
+                    });
+                }
                 return std::nullopt;
+            }
             default:
                 break;
         }
@@ -1902,6 +1918,21 @@ protected:
         (void)why;
 #endif
         return defaults;
+    }
+
+    // Under the native renderer the app owns the overlay and nothing presents before the game runs, so this app shows the
+    // pictures itself until then (checking_, setup_frames_), each with ShowOwnFrame. This is the drawer for them. Null with
+    // the emulated renderer, where the SDK has a drawer and a presenter that repaints by itself.
+    rex::ui::ImGuiDrawer* OwnFramesDrawer() {
+        if (imgui_drawer() != nullptr || !g_native_renderer) return nullptr;
+        AttachRendererToWindow();
+        EnsureOverlayStack();
+        return overlay_imgui_.get();
+    }
+
+    bool ShowOwnFrame() {
+        RefreshDisplay();   // the game's own hook for it is not there yet
+        return dt_plume::PresentOverlayOnly();
     }
 
     // Opens the set-up window. Returns the paths instead when there is nothing to draw it on.
@@ -1914,16 +1945,10 @@ protected:
         const bool game_missing = why.game_missing, damage_on_page = why.damage_on_page;
         const std::optional<dt_game_files::Refusal>& damaged = why.damaged;
 
-        // Who draws it. With the emulated renderer the SDK has a drawer and a presenter that
-        // repaints by itself. Under the native renderer the app owns the overlay and nothing
-        // presents before the game runs, so this app shows the pictures itself (setup_frames_).
-        rex::ui::ImGuiDrawer* drawer = imgui_drawer();
-        const bool own_frames = drawer == nullptr && g_native_renderer;
-        if (own_frames) {
-            AttachRendererToWindow();
-            EnsureOverlayStack();
-            drawer = overlay_imgui_.get();
-        }
+        // Who draws it: this app (setup_frames_), or the SDK.
+        rex::ui::ImGuiDrawer* drawer = OwnFramesDrawer();
+        const bool own_frames = drawer != nullptr;
+        if (!own_frames) drawer = imgui_drawer();
         // (DT_UPDATE_BOXES=1: a test of the message-box route, as if there were no set-up window. RECOMP_NO_BOXES with it.)
         if (update_asked && pmenu::update::BoxesOff() && std::getenv("DT_UPDATE_BOXES") != nullptr) UpdateByMessageBoxes();
         if (drawer == nullptr) {
@@ -2040,11 +2065,7 @@ protected:
             // The dialog is made by the first picture that gets on screen (the font atlas is
             // uploaded by a picture with no dialog in it; see dt_plume::PresentOverlayOnly).
             setup_frames_.Start(
-                app_context(), drawer, std::move(host),
-                [this] {
-                    RefreshDisplay();   // the game's own hook for it is not there yet
-                    return dt_plume::PresentOverlayOnly();
-                },
+                app_context(), drawer, std::move(host), [this] { return ShowOwnFrame(); },
                 // Five seconds without a picture (X11 shows a window late; or there is no device at all): on the old
                 // way, where the SDK says what is missing.
                 [this, update_asked](pmenu::SetupHost&& unused) {
@@ -3275,9 +3296,10 @@ private:
     pmenu::rexglue::SetupFrames setup_frames_;
 
     // AskForNewerVersion: the one question of this start, why there is none, and who looks for the answer while the start
-    // waits for it.
+    // waits for it: checking_ with pictures, as setup_frames_ (and below the drawer like those), start_wait_ without.
     pmenu::update::StartCheck start_check_;
     std::string no_start_check_;
+    pmenu::rexglue::CheckingFrames checking_;
     rex::ui::UiTicker start_wait_;
     bool damage_shown_ = false;   // EndIfDamageShown; UI thread only
 };
