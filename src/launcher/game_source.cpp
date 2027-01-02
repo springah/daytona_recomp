@@ -17,13 +17,13 @@
 #include <system_error>
 
 #include <ports_menu/setup_pages.h>
+#include <ports_menu_files/sha1.h>
+#include <ports_menu_files/tar_extract.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 
 #include "dt_game_files.h"
 #include "dt_prepare.h"
-#include "launcher/sha1.h"
-#include "launcher/tar_extract.h"
 
 namespace fs = std::filesystem;
 
@@ -68,6 +68,10 @@ std::string OneLine(std::string s) {
 
 using dt_prepare::FreeBytes;
 using dt_prepare::kSpareBytes;
+using pmenu::files::Sha1;
+using pmenu::files::TarAvailable;
+using pmenu::files::TarExtract;
+using pmenu::files::TarListBytes;
 
 bool SamePlace(const fs::path& a, const fs::path& b) {
   std::error_code ec;

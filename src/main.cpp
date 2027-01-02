@@ -23,8 +23,6 @@
 #include "launcher/program_start.h"
 #include "launcher/setup_host.h"
 
-#include "update/self_update.h"
-
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/graphics/flags.h>
@@ -45,6 +43,7 @@
 #include <rex/ui/overlay/toast_overlay.h>
 #include <ports_menu/fonts.h>
 #include <ports_menu/ports_menu.h>
+#include <ports_menu_files/self_update.h>
 #include <ports_menu_rexglue/ini_edit.h>
 #include <ports_menu_rexglue/setup_dialog.h>
 #include <imgui.h>
@@ -1506,7 +1505,7 @@ REXCVAR_DEFINE_BOOL(update, false, "Daytona",
 // a launch that fails puts no box on the screen of an unattended run (RECOMP_NO_BOXES). It has logged the text already.
 namespace rex {
 void ShowOrLogMessageBox(SimpleMessageBoxType type, std::string_view message) {
-    if (recomp::update::BoxesOff()) {
+    if (pmenu::update::BoxesOff()) {
         REXLOG_WARN("message box (not shown): {}", message);
         return;
     }
@@ -1571,13 +1570,13 @@ public:
         return std::unique_ptr<DaytonaApp>(new DaytonaApp(ctx, "daytona", PPCImageConfig));
     }
 
-    // The updater shared with the sibling ports (src/update/self_update.h): the first start after an update checks the
+    // The updater shared with the sibling ports (ports_menu_files/self_update.h): the first start after an update checks the
     // files and removes the old ones, and one after an update that was cut off puts the old version back. Before
     // anything reads or writes beside the exe. Does not return when this start must not go on. The log file is not
     // open yet: what there is to say waits in g_update_notes, and goes to stderr when the program ends here.
     static void FinishUpdate() {
 #ifdef _WIN32
-        namespace update = recomp::update;
+        namespace update = pmenu::update;
         const std::filesystem::path folder = rex::filesystem::GetExecutableFolder();
         const update::Recovery found = update::FinishInterrupted(UpdaterConfig(), folder);
         if (!found.log.empty()) g_update_notes.push_back(found.log);
@@ -1615,15 +1614,15 @@ public:
     // few plain message boxes, then the program ends (the new one was started, or nothing was
     // changed). Never returns.
     [[noreturn]] static void UpdateByMessageBoxes() {
-        recomp::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder(),
-                                  daytona::launcher::SetupArguments());
+        pmenu::update::RunPrompt(UpdaterConfig(), rex::filesystem::GetExecutableFolder(),
+                                 daytona::launcher::SetupArguments());
         rex::FlushAndEndProcess(0);   // a graphics driver may be in the process (stubs.cpp, LaunchTitle)
     }
 
     // Which repository and bundle the updater asks about (--update, and the set-up window's
     // Updates page).
-    static recomp::update::Config UpdaterConfig() {
-        recomp::update::Config updater;
+    static pmenu::update::Config UpdaterConfig() {
+        pmenu::update::Config updater;
         updater.owner = "springah";
         updater.repo = "daytona_recomp";
         updater.product = "daytona_recomp";
@@ -1780,7 +1779,7 @@ protected:
         // error output, which nobody sees in Gaming Mode, so there the set-up window opens and shows the
         // same, with its own words for what to do (not in a run nobody watches: BoxesOff).
 #if defined(__linux__)
-        const bool damage_on_page = !recomp::update::BoxesOff();
+        const bool damage_on_page = !pmenu::update::BoxesOff();
 #else
         const bool damage_on_page = false;
 #endif
@@ -1802,7 +1801,7 @@ protected:
             drawer = overlay_imgui_.get();
         }
         // (DT_UPDATE_BOXES=1: a test of the message-box route, as if there were no set-up window. RECOMP_NO_BOXES with it.)
-        if (update_asked && recomp::update::BoxesOff() && std::getenv("DT_UPDATE_BOXES") != nullptr) UpdateByMessageBoxes();
+        if (update_asked && pmenu::update::BoxesOff() && std::getenv("DT_UPDATE_BOXES") != nullptr) UpdateByMessageBoxes();
         if (drawer == nullptr) {
             if (damaged) dt_game_files::EndWith(*damaged);
             if (update_asked) UpdateByMessageBoxes();
@@ -2311,21 +2310,21 @@ protected:
     // pages, every time in this order, will_close and exchange: each of their answers but GoesOn is given once.
     bool MayEnd() {
         using clock = std::chrono::steady_clock;
-        const bool held = recomp::update::HoldExit();
+        const bool held = pmenu::update::HoldExit();
         auto exchange = pmenu::SetupExchange::None;
         if (auto* pages = SetupPagesUp()) {
             pages->will_close(true);
             exchange = pages->exchange();
         }
         if (exchange == pmenu::SetupExchange::Failed) {
-            if (held) recomp::update::ReleaseExit();
+            if (held) pmenu::update::ReleaseExit();
             REXLOG_WARN("update: the install failed; the window stays open to say so");
             end_asked_ = {};
             return false;
         }
         if (exchange == pmenu::SetupExchange::Done) REXLOG_WARN("update: the files are in place; closing now");
         if (held && exchange != pmenu::SetupExchange::GoesOn) return true;
-        if (held) recomp::update::ReleaseExit();   // the exchange is over, but the pages have not taken the answer yet
+        if (held) pmenu::update::ReleaseExit();   // the exchange is over, but the pages have not taken the answer yet
         if (end_asked_ == clock::time_point{}) {
             end_asked_ = clock::now();
             REXLOG_WARN("update: asked to close while the files are being exchanged; waiting for that");

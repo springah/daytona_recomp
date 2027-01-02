@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The update install (src/update/), checked unattended on Windows, above all when it goes wrong.
+"""The update install (the ports_menu library's, files/), checked unattended on Windows, above all when it goes wrong.
 
     python scripts/update_check.py --cur <daytona.exe> --new <one that calls itself 9.9.9> --game <folder with default.xex>
                                    [--third <one that calls itself 8.8.8>] [--out <folder>] [--only B,C] [--broken]

@@ -21,8 +21,8 @@
 #pragma once
 
 #include "dt_menu_settings.h"
-#include "update/self_update.h"
 
+#include <ports_menu_files/self_update.h>
 #include <ports_menu_rexglue/overlay_menu.h>
 
 #include <filesystem>
@@ -40,7 +40,7 @@ struct Host {
     pmenu::rexglue::OverlayHost overlay;
     SettingsHost settings;
     std::function<rex::system::AchievementManager*()> achievements;   // null while no game runs
-    recomp::update::Config updater;
+    pmenu::update::Config updater;
     // Ends the game and opens the set-up window's Updates page, which downloads and installs (Windows only); false when
     // the program could not be started again, and the game goes on.
     std::function<bool()> quit_and_update;

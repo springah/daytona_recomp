@@ -66,7 +66,8 @@ port is made for: its `default.xex` is known by the SHA-1 in
 one. `--daytona_setup` opens the window even with a game in place;
 `--daytona_setup_source=<path>` installs from that path with no clicks and then
 plays (`--daytona_setup_no_copy` to play it in place instead);
-`--update` opens it on its Updates page (`src/update/`, Windows).
+`--update` opens it on its Updates page (Windows; the updater is in the `ports_menu`
+library, `files/`).
 
 The package this tree was prepared against: title/media `XA-2845`, media ID
 `3CA562D4`, 240058368 bytes, sha256
@@ -146,13 +147,14 @@ cmake --build out/build/win-amd64-release --target daytona
 ```
 
 The in-game settings menu is the [ports_menu](https://github.com/springah/ports_menu)
-library, a submodule at `thirdparty/ports_menu` (now `e255e59`). A clone made with
+library, a submodule at `thirdparty/ports_menu` (now `cab7c1c`). A clone made with
 `--recurse-submodules` has it; for an older one, `git submodule update --init
 --recursive` brings it. To build against a copy elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
 the SDK builds. Its second part, `ports_menu_rexglue` (folder `rexglue/`), has what any
-game on this SDK needs around the menu, the set-up window among it; `src/dt_menu*` has
-this game's settings, pages and words.
+game on this SDK needs around the menu, the set-up window among it. Its third part,
+`ports_menu_files` (folder `files/`), has the updater, the system's file dialog, the
+reader for archives and SHA-1. `src/dt_menu*` has this game's settings, pages and words.
 
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
@@ -282,11 +284,11 @@ game's first picture. A key row that waits takes a `DT_MENU_SCRIPT` or a
 `DT_KEY_TEST` key, not a `MNK_KEY_SCRIPT` one. `DT_ACH_KEY_SCRIPT="60 74"` presses
 the achievements key and `DT_ACH_TOAST_TEST=60` shows the unlock notice; for the
 Updates page `RECOMP_UPDATE_TEST_URL=http://127.0.0.1:<port>` stands in for GitHub
-(`src/update/self_update.h`).
+(`ports_menu_files/self_update.h` in the `ports_menu` library).
 
-The update install (`src/update/`, shared with the sibling ports: keep the copies
-identical) has a check of its own, on Windows, in a scratch folder and against a
-stand-in for GitHub:
+The update install (in the `ports_menu` library, `files/`, which has tests of its own
+without a game) has a check with the real game, on Windows, in a scratch folder and
+against a stand-in for GitHub:
 
 ```sh
 python scripts/update_check.py --cur <daytona.exe> --new <a build that calls itself 9.9.9> --game <folder with default.xex>

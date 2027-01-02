@@ -5,6 +5,7 @@
  */
 #include "launcher/setup_host.h"
 
+#include <ports_menu_files/file_picker.h>
 #include <rex/logging.h>
 
 #include <chrono>
@@ -17,7 +18,6 @@
 #include <vector>
 
 #include "dt_game_files.h"
-#include "launcher/file_picker.h"
 #include "launcher/program_start.h"
 
 namespace daytona::launcher {
@@ -38,7 +38,7 @@ constexpr bool kOnWindows = false;
 // it downloads; quit: "Quit" while the files are being exchanged.
 bool TestPresses(const char* button) {
   static const std::string wanted = [] {
-    const char* v = recomp::update::HasStandIn() ? std::getenv("DT_UPDATE_AUTO") : nullptr;
+    const char* v = pmenu::update::HasStandIn() ? std::getenv("DT_UPDATE_AUTO") : nullptr;
     return "," + std::string(v != nullptr ? v : "") + ",";
   }();
   return wanted.find("," + std::string(button) + ",") != std::string::npos;
@@ -46,12 +46,12 @@ bool TestPresses(const char* button) {
 
 // The updater works on threads of its own and answers through futures; the pages ask once a picture. UI thread only.
 struct Updater {
-  recomp::update::Config config;
+  pmenu::update::Config config;
   std::filesystem::path exe_dir;
-  std::future<recomp::update::Release> asked;
-  recomp::update::Release release;  // the last answer: the install needs its addresses
-  std::future<recomp::update::InstallResult> installing;
-  std::shared_ptr<recomp::update::Progress> progress;
+  std::future<pmenu::update::Release> asked;
+  pmenu::update::Release release;  // the last answer: the install needs its addresses
+  std::future<pmenu::update::InstallResult> installing;
+  std::shared_ptr<pmenu::update::Progress> progress;
   std::optional<std::chrono::steady_clock::time_point> ready;  // DT_UPDATE_LATE
 };
 
@@ -60,8 +60,8 @@ bool Ready(const std::future<T>& answer) {
   return answer.valid() && answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
-pmenu::SetupRelease ReleaseOf(const recomp::update::Release& from) {
-  using Status = recomp::update::Release::Status;
+pmenu::SetupRelease ReleaseOf(const pmenu::update::Release& from) {
+  using Status = pmenu::update::Release::Status;
   using State = pmenu::SetupRelease::State;
   pmenu::SetupRelease to;
   to.state = from.status == Status::kNewer      ? State::Newer
@@ -74,7 +74,7 @@ pmenu::SetupRelease ReleaseOf(const recomp::update::Release& from) {
   return to;
 }
 
-pmenu::SetupUpdateStep StepOf(recomp::update::Progress& progress) {
+pmenu::SetupUpdateStep StepOf(pmenu::update::Progress& progress) {
   using Stage = pmenu::SetupUpdateStep::Stage;
   pmenu::SetupUpdateStep step;
   {
@@ -101,7 +101,7 @@ pmenu::SetupUpdates UpdatesOf(const SetupPlaces& at) {
   }
   to.installs = kOnWindows;
   // The only thing here that asks the network, and the pages call it only when the player wants to know.
-  to.check = [updater] { updater->asked = recomp::update::Check(updater->config); };
+  to.check = [updater] { updater->asked = pmenu::update::Check(updater->config); };
   to.checked = [updater](pmenu::SetupRelease& answer) {
     if (!Ready(updater->asked)) {
       return false;
@@ -111,10 +111,10 @@ pmenu::SetupUpdates UpdatesOf(const SetupPlaces& at) {
     return true;
   };
   to.install = [updater](const pmenu::SetupRelease&) {
-    updater->progress = std::make_shared<recomp::update::Progress>();
+    updater->progress = std::make_shared<pmenu::update::Progress>();
     updater->ready.reset();
     updater->installing =
-        recomp::update::DownloadAndInstall(updater->config, updater->release, updater->exe_dir, updater->progress);
+        pmenu::update::DownloadAndInstall(updater->config, updater->release, updater->exe_dir, updater->progress);
   };
   to.step = [updater] { return updater->progress ? StepOf(*updater->progress) : pmenu::SetupUpdateStep{}; };
   to.cancel = [updater] {
@@ -128,7 +128,7 @@ pmenu::SetupUpdates UpdatesOf(const SetupPlaces& at) {
     }
     // DT_UPDATE_LATE=<seconds> (test runs, and only with a stand-in for GitHub): the result is taken that much later, as by a
     // window that stood still meanwhile.
-    if (const char* v = std::getenv("DT_UPDATE_LATE"); v != nullptr && recomp::update::HasStandIn()) {
+    if (const char* v = std::getenv("DT_UPDATE_LATE"); v != nullptr && pmenu::update::HasStandIn()) {
       const auto now = std::chrono::steady_clock::now();
       if (!updater->ready) {
         updater->ready = now;
@@ -137,20 +137,20 @@ pmenu::SetupUpdates UpdatesOf(const SetupPlaces& at) {
         return false;
       }
     }
-    const recomp::update::InstallResult result = updater->installing.get();
+    const pmenu::update::InstallResult result = updater->installing.get();
     updater->progress.reset();
     answer.ok = result.ok;
     answer.message = result.message;
     return true;
   };
-  to.files_changed = [updater] { return recomp::update::Waiting(updater->exe_dir); };
+  to.files_changed = [updater] { return pmenu::update::Waiting(updater->exe_dir); };
   to.restart = [updater](std::string* why) {
 #ifdef _WIN32
     ForgetTestScripts();
 #endif
-    return recomp::update::Relaunch(updater->config, updater->exe_dir, SetupArguments(), why);
+    return pmenu::update::Relaunch(updater->config, updater->exe_dir, SetupArguments(), why);
   };
-  to.open_page = [updater](const std::string& url) { return recomp::update::OpenInBrowser(updater->config, url); };
+  to.open_page = [updater](const std::string& url) { return pmenu::update::OpenInBrowser(updater->config, url); };
   return to;
 }
 
@@ -250,11 +250,12 @@ pmenu::SetupHost MakeSetupHost(const SetupPlaces& at) {
 
   host.opens_archives = kOnWindows;
   if (kOnWindows) {
-    const auto picker = std::make_shared<FilePicker>();
+    const auto picker = std::make_shared<pmenu::files::FilePicker>();
     host.choose = [picker, window = at.native_window](bool folder, const std::string& title) {
       picker->Open(window, folder, title);
     };
     host.chosen = [picker](std::filesystem::path& chosen, std::string& error) {
+      using pmenu::files::PickState;
       switch (picker->Poll(chosen, error)) {
         case PickState::kPending:
           return pmenu::SetupChoice::Waiting;

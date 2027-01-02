@@ -5,10 +5,10 @@
  */
 #pragma once
 
+#include <ports_menu_files/self_update.h>
+
 #include <string>
 #include <vector>
-
-#include "update/self_update.h"
 
 namespace daytona::launcher {
 
@@ -22,7 +22,7 @@ inline constexpr const char* kUpdatesByLauncher =
 // Updates page (the in-game "Check for updates" hands the install over to it: the install replaces the exe, which
 // cannot happen in the running game). The caller quits right after a true. Windows only: false elsewhere, and when
 // the program could not be started.
-bool RestartOnUpdatePage(const recomp::update::Config& updater);
+bool RestartOnUpdatePage(const pmenu::update::Config& updater);
 
 // The arguments that opened the set-up window (update::Relaunch, `without`): the updated program goes on without them.
 const std::vector<std::string>& SetupArguments();

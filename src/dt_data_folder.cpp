@@ -3,7 +3,7 @@
 #include "dt_data_folder.h"
 
 #include "dt_music_internal.h"    // PathText
-#include "update/self_update.h"   // BoxesOff
+#include <ports_menu_files/self_update.h>   // BoxesOff
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -204,7 +204,7 @@ fs::path LeaveNote(const std::string& text) {
     std::fprintf(stderr, "error: %s\n", flat.c_str());
     std::fflush(stderr);
 #ifdef _WIN32
-    if (!recomp::update::BoxesOff()) {
+    if (!pmenu::update::BoxesOff()) {
         MessageBoxW(nullptr, rex::to_path(text).wstring().c_str(), rex::to_path(kGame).wstring().c_str(),
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     }

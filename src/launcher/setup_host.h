@@ -4,18 +4,18 @@
  *
  * The window's pages are the ports' shared ones (ports_menu/setup_pages.h) and know no game: a pmenu::SetupHost tells
  * them the words that are this port's own, how its game files are read (game_source.h), how the system's file dialog is
- * opened (file_picker.h) and how the updater is asked (update/self_update.h). MakeSetupHost fills in all that needs
+ * opened and how the updater is asked (both the library's, ports_menu_files/). MakeSetupHost fills in all that needs
  * nothing of the app; why the window is up, and what "Play", "Quit" and the rest do, main.cpp adds.
  */
 #pragma once
 
 #include <ports_menu/setup_pages.h>
+#include <ports_menu_files/self_update.h>
 
 #include <filesystem>
 #include <string>
 
 #include "launcher/game_source.h"
-#include "update/self_update.h"
 
 namespace daytona::launcher {
 
@@ -26,7 +26,7 @@ struct SetupPlaces {
   std::filesystem::path game_root;    // the game data root the program would start with
   void* native_window = nullptr;      // for the file dialogs' parent
   std::string version;
-  recomp::update::Config updater;     // which repository and bundle the Updates page asks about
+  pmenu::update::Config updater;      // which repository and bundle the Updates page asks about
   GamedataScan gamedata;              // gamedata\ as it is when the window opens
 };
 

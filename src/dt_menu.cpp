@@ -46,8 +46,8 @@ constexpr bool kInstallsUpdates = false;
 constexpr const char* kUpdateByHand = "Get the new .AppImage from the release page and put it where this one is:";
 #endif
 
-shared::UpdateAnswer AnswerOf(const recomp::update::Release& release) {
-    using From = recomp::update::Release::Status;
+shared::UpdateAnswer AnswerOf(const pmenu::update::Release& release) {
+    using From = pmenu::update::Release::Status;
     using To = shared::UpdateAnswer::Status;
     shared::UpdateAnswer answer;
     answer.status = release.status == From::kNewer      ? To::Newer
@@ -61,7 +61,7 @@ shared::UpdateAnswer AnswerOf(const recomp::update::Release& release) {
     return answer;
 }
 
-// The Updates page, on the updater the set-up window has too (src/update/self_update.h). Nothing asks the network by
+// The Updates page, on the updater the set-up window has too (ports_menu_files/self_update.h). Nothing asks the network by
 // itself: only the "Check now" button does.
 shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
     shared::UpdatesHost page;
@@ -69,7 +69,7 @@ shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
     page.service = "GitHub";
     page.check = [updater = host.updater] {
         const auto on_its_way =
-            std::make_shared<std::future<recomp::update::Release>>(recomp::update::Check(updater));
+            std::make_shared<std::future<pmenu::update::Release>>(pmenu::update::Check(updater));
         return [on_its_way](shared::UpdateAnswer& answer) {
             if (on_its_way->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
             answer = AnswerOf(on_its_way->get());
@@ -92,7 +92,7 @@ shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
     page.by_hand = kUpdateByHand;
     if (!shared::SteamGamingMode()) {   // a browser would open behind the game there
         page.open_page = [updater = host.updater](const std::string& url) {
-            return recomp::update::OpenInBrowser(updater, url);
+            return pmenu::update::OpenInBrowser(updater, url);
         };
     }
     page.pretend = shared::ScriptedRun();
@@ -165,7 +165,7 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
                                              "log_level", "wheel_log", "stick_log"});
         rows.push_back(owner->MarkLogRow());
         if (!shared::SteamGamingMode() && !logs_dir.empty()) {   // no file manager behind the game either
-            rows.push_back(owner->LogFolderRow(log_name, [logs_dir] { return recomp::update::OpenFolder(logs_dir); }));
+            rows.push_back(owner->LogFolderRow(log_name, [logs_dir] { return pmenu::update::OpenFolder(logs_dir); }));
         }
         rows.push_back(owner->ResetAllRow());
         // Only for who may wonder where his settings and saves are.

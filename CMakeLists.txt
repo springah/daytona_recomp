@@ -211,8 +211,6 @@ include(generated/rexglue.cmake)
 # by rexglue_setup_target below).
 set(DAYTONA_SOURCES
     src/main.cpp
-    # Shared between the recomp ports (names no game): check for a newer release, download it, put it in place.
-    src/update/self_update.cpp
     # Where everything the game writes goes: --data_root, a launcher's variable, or neither.
     src/dt_data_folder.cpp
     # The first thing a start does: no path of 260 bytes or more reaches the graphics driver.
@@ -225,13 +223,11 @@ set(DAYTONA_SOURCES
     src/dt_prepare.cpp
     # The set-up window (the sibling ports' launcher): first-run install of the player's own game files, inside
     # daytona.exe. Shown when the game data root holds no default.xex.
-    src/launcher/file_picker.cpp
     src/launcher/game_source.cpp
     # What the settings menu and main.cpp share with it: the restart on its Updates page, RecompLauncher, a message box.
     src/launcher/program_start.cpp
     # What the window's pages (ports_menu's) are told of this game.
     src/launcher/setup_host.cpp
-    src/launcher/tar_extract.cpp
     src/stubs.cpp
     # Steering wheel: the game's wheel reader, fed from the SDK's wheel (SDL).
     src/dt_wheel.cpp
@@ -330,10 +326,12 @@ set(PMENU_BUILD_TESTHOST OFF CACHE BOOL "" FORCE)
 set(PMENU_REXGLUE_TARGETS rex::runtime CACHE STRING "The SDK" FORCE)
 set(PMENU_REXGLUE_WHEEL ON CACHE BOOL "Its steering wheel pages" FORCE)
 set(PMENU_REXGLUE_SETUP ON CACHE BOOL "Its set-up window" FORCE)
+# Its third part (ports_menu_files): the updater, the system's file dialog, the archive reader and SHA-1.
+set(PMENU_BUILD_FILES ON CACHE BOOL "Its updater and file helpers" FORCE)
 add_subdirectory("${DAYTONA_PORTS_MENU_DIR}" "${CMAKE_BINARY_DIR}/ports_menu" EXCLUDE_FROM_ALL)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     # As for the other sources (see the path maps above), for a copy outside this tree.
-    foreach(part ports_menu ports_menu_rexglue)
+    foreach(part ports_menu ports_menu_rexglue ports_menu_files)
         target_compile_options(${part} PRIVATE "-ffile-prefix-map=${DAYTONA_PORTS_MENU_DIR}=./ports_menu")
     endforeach()
 endif()
@@ -508,13 +506,13 @@ endif()
 
 # plume. Linked but inert unless DT_PLUME is set in the environment -- see
 # src/dt_plume.cpp.
-target_link_libraries(daytona PRIVATE plume smolv ports_menu_rexglue ports_menu)
+target_link_libraries(daytona PRIVATE plume smolv ports_menu_rexglue ports_menu ports_menu_files)
 
-# src/update/self_update.cpp includes "update/self_update.h"; on Windows it uses WinHTTP for the download, BCrypt for
-# its SHA-256 and the shell to open a page.
+# On Windows src/dt_image_list.cpp asks the shell for the player's folders. (What the updater needs, WinHTTP and BCrypt,
+# ports_menu_files brings itself.)
 target_include_directories(daytona PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 if(WIN32)
-    target_link_libraries(daytona PRIVATE winhttp bcrypt shell32)
+    target_link_libraries(daytona PRIVATE shell32 ole32)
 endif()
 
 # X11, for plume's Vulkan backend.

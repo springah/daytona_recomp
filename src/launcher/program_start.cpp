@@ -35,13 +35,13 @@ bool UpdatesByLauncher() {
   return by;
 }
 
-bool RestartOnUpdatePage(const recomp::update::Config& updater) {
+bool RestartOnUpdatePage(const pmenu::update::Config& updater) {
 #ifdef _WIN32
   ForgetTestScripts();
   SetEnvironmentVariableW(L"DT_QUIT_AFTER", nullptr);
   // --data_root and the like stay as they were; what was said about the set-up window was for this run.
-  const bool started = recomp::update::Relaunch(updater, rex::filesystem::GetExecutableFolder(), SetupArguments(), nullptr,
-                                                {"--update"});
+  const bool started = pmenu::update::Relaunch(updater, rex::filesystem::GetExecutableFolder(), SetupArguments(), nullptr,
+                                               {"--update"});
   REXLOG_WARN("update: {}", started ? "started the program again with --update"
                                     : "could not start the program again with --update");
   return started;
@@ -59,7 +59,7 @@ const std::vector<std::string>& SetupArguments() {
 
 void ShowMessage(const std::string& title, const std::string& text) {
 #ifdef _WIN32
-  if (recomp::update::BoxesOff()) {
+  if (pmenu::update::BoxesOff()) {
     std::fprintf(stderr, "message box (not shown): %s\n", text.c_str());
     std::fflush(stderr);
     return;
