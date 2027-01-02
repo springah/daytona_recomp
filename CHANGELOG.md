@@ -6,6 +6,48 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.3.7 — 2027-01-02
+
+Windows, Steam Deck / Linux and macOS.
+
+**New**
+
+- **The game looks for a newer version at every start.** It asks GitHub once and gives up after 3 seconds at most; without a
+  network, or when nothing newer is out, it just starts.
+  - On Windows the start waits for the answer, and when there is a newer version the game asks before it starts: "Yes,
+    update", "Not now" or "Skip this version". After a yes it downloads and installs the new version and starts it by itself.
+    "Not now" asks again at the next start. A skipped version is not asked about again, a newer one is.
+  - On a Steam Deck, other Linux systems and macOS nothing waits and nothing is installed. A line in the game says for ten
+    seconds that a newer version is out; the Updates page says where to get it.
+  - Nothing is installed without a yes. The question carries the game's name and version, and nothing about you or your PC;
+    GitHub sees your internet address, as with any web page.
+- **The check can be switched off:** "Check at every start" on the Updates page of the F4 settings, or
+  `check_at_start = false` under `[Updates]` in `daytona.ini`. The game then asks GitHub only when you press "Check for
+  updates" or "Check now", or start it with `--update`, as before. `skip_version` there holds the version you skipped.
+- **The version before is kept after an update on Windows,** in a folder `previous version` beside `daytona.exe`, if that can
+  be done. Until now it was gone once the new one had started. It is always one version, and never your game files, saved
+  games or `daytona.ini`. To go back you copy its files by hand: `RUN.txt` and the README have the steps.
+
+**Changed**
+
+- `RUN.txt` and the README no longer say that nothing is asked of the network unless you press a button. They say what is asked
+  at a start, and how to switch it off.
+- Started by RecompLauncher the game does not ask, because the launcher updates it. Nor does a run with a test switch that is
+  for runs nobody watches, `RECOMP_NO_BOXES` or `DT_QUIT_AFTER` for one; the log says why.
+
+**Fixed**
+
+- **After "Remove" on the last file in the set-up window the cursor no longer goes to "Install",** where another press began
+  that. It goes to the file before, or to "Add a file...".
+- **Setting a keyboard key back to its default cannot put one key on two rows any more.**
+- **Escape can be given to a control:** on a row that waits for a key, hold it for a second. A short press still cancels.
+- The outline of the chosen settings row is whole at the page's edges, and the buttons of the set-up window are no longer cut
+  for one picture after an update has replaced the files.
+- For those who build it: the updater, the file dialog, the reader for archives and SHA-1 come from the `ports_menu` library now
+  (`PMENU_BUILD_FILES`, which `CMakeLists.txt` switches on); `src/update/` is gone. The updater works as before. The SDK is
+  nine changes newer. `DT_UPDATE_AT_START=1` with a stand-in for GitHub makes an unattended run ask at its start
+  ([BUILDING.md](BUILDING.md)).
+
 ## v1.3.6 — 2027-01-02
 
 Windows, Steam Deck / Linux and macOS.
