@@ -23,7 +23,7 @@ The `*-arm64` presets are untested.
 All builds link the `thirdparty/rexglue-sdk` submodule, **pinned at a recorded
 commit** of the [springah/rexglue-sdk](https://github.com/springah/rexglue-sdk)
 fork of [rexglue/rexglue-sdk](https://github.com/rexglue/rexglue-sdk): its
-v0.9.3.1 tag plus 138 changes, at `c188d9d` (branch `unified/main`, the fork's one line for
+v0.9.3.1 tag plus 147 changes, at `3225dcb` (branch `unified/main`, the fork's one line for
 all its ports; `git log v0.9.3.1..HEAD` in the submodule lists them). It
 carries the fixes the earlier pin (`daytona/exit-fix`, v0.9.2) had: a clean
 exit after a failed launch and when the title quits itself, a new guest
@@ -45,12 +45,13 @@ and does not use them.) The later ones are mostly the
 overlay with a pad alone and the steering wheel work (assigning by pressing,
 force feedback settings and tests, the T300RS fixes and the pedal capture)
 and play on the home network (`net_lan`, off unless the app turns it on). The
-newest 50 are mostly about saves, file access, sound decoding, message boxes, the end
-of the program and the SDK's own tests; the last seven let the window's loop run only what
+newest 59 are mostly about saves, file access, sound decoding, message boxes, the end
+of the program and the SDK's own tests; seven of the last let the window's loop run only what
 was queued when it was woken, so that it gets back to the window's events, let a quit end
 although new work keeps being queued, mend files opened for reading and writing on macOS,
 and add a ticker for an app's own window (`UiTicker`), which times the set-up window's pictures.
-v1.3.6 is at the current pin; v1.3.5 and v1.3.4 were built at `3d0348f`, seven changes before it; v1.3.3 was built at `ad79de7`, 43 changes before it; v1.3.2 at `36e940c`, eight changes before that; v1.3.1 at `9db2a64`, 20 changes before that; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
+The nine after those are tests and comments, a log line for a wake-up of the loop that is refused, and very old and very far
+dates on Linux. v1.3.6 was built at `c188d9d`, nine changes before the current pin; v1.3.5 and v1.3.4 were built at `3d0348f`, seven changes before it; v1.3.3 was built at `ad79de7`, 43 changes before it; v1.3.2 at `36e940c`, eight changes before that; v1.3.1 at `9db2a64`, 20 changes before that; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.
@@ -165,7 +166,7 @@ the commit check). Everything it makes lives in `~/dt-jammy`:
 - Staging the same commit twice gives two files with different SHA-256 (the packing
   puts times in), with the same program inside; the Windows zip is no different. So
   the file that was tested is the one to publish, never one staged again.
-- The settings menu's library, `ports_menu` (now `cab7c1c`), is a submodule like
+- The settings menu's library, `ports_menu` (now `a8d4535`), is a submodule like
   the others. Only for a ref from before it was one the script fetches it from the
   network, from https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default
   `168cbf4`; `PORTS_MENU=<repository>` names another source).
