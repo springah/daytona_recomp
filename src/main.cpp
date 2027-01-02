@@ -3019,17 +3019,18 @@ protected:
     // frame about sixty times a second and the UI thread shows one
     // (dt_plume::PresentOverlayOnly). Everything the dialog does therefore
     // happens on the UI thread, as in the sibling ports, where the SDK's
-    // presenter does this job. (A function that re-posts itself would not do:
-    // the UI loop runs its queue until it is empty and would never get back
-    // to the window's own events.)
+    // presenter does this job.
     //
-    // For the same reason the next tick is asked for only after the last one
-    // has ENDED and the window has had a moment of its own. A tick that was
-    // asked for while one still ran stood in the queue when that one came
-    // back, so where one frame took as long as the asking's period (a display
-    // the driver makes every present wait for, a slow or busy PC) the UI loop
-    // never found its queue empty: the window took no click and no key and
-    // was "not responding", and the wake-up events nobody took out piled up.
+    // The next tick is asked for only after the last one has ENDED and the
+    // window has had a moment of its own. Up to v1.3.4 a tick was asked for
+    // while one still ran, and the SDK's UI loop then ran what was asked of it
+    // until nothing was left: where one frame took as long as the asking's
+    // period (a display the driver makes every present wait for, a slow or
+    // busy PC) it never found its queue empty, and the window took no click
+    // and no key and was "not responding". The SDK's window loop now runs
+    // only what was queued when it is woken, but closing the window and the
+    // quit still run the queue until it is empty, so this rule stays: it is
+    // what lets a close end.
     void StartSetupFrames() {
         if (setup_frames_thread_.joinable()) return;
         setup_frames_stop_.store(false);
