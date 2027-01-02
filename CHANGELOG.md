@@ -6,6 +6,27 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## v1.3.8 — 2027-01-02
+
+Windows, Steam Deck / Linux and macOS.
+
+**New**
+
+- **On Windows a start that waits for GitHub says so.** While the game waits for the answer whether a newer version is out, a
+  notice at the bottom right says "Checking for updates...", in the text size you chose for the menu. It comes only when the
+  answer takes longer than about half a second; a quicker one shows nothing. Until now the window was plain black for up to
+  3 seconds.
+
+**Changed**
+
+- While the start waits, the window has the dark background of the set-up window. It turns black when the game starts.
+- For those who build it or list it: the `ports_menu` library is newer (`191e825`). A `.recomp.json` at the root says what the
+  project is, in the open format that lists of recompilation projects read.
+
+**Fixed**
+
+- **On macOS the first pictures of a start are black.** They were flat magenta for a fraction of a second.
+
 ## v1.3.7 — 2027-01-02
 
 Windows, Steam Deck / Linux and macOS.

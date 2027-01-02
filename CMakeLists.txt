@@ -133,7 +133,9 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.7: the game looks for a newer version at every start and asks before it
 # installs one, the version before is kept, and the updater is the one the ports
 # share (ports_menu).
-project(daytona VERSION 1.3.7 LANGUAGES C CXX)
+# 1.3.8: a start that waits for GitHub's answer says so, and the first pictures on
+# macOS are black.
+project(daytona VERSION 1.3.8 LANGUAGES C CXX)
 
 # A preset names the compiler "clang++", and from the second configure on the cache has that bare name in place of the
 # full path that CMake found for it. build.ps1 takes that for another compiler and sets the folder up afresh, and every
