@@ -3040,9 +3040,10 @@ protected:
             constexpr auto kRest = std::chrono::milliseconds(4);      // the window's own turn
             auto last_asked = clock::now() - kPeriod;
             while (!setup_frames_stop_.load()) {
-                const auto now = clock::now();
+                const bool idle = !setup_tick_queued_.load();
                 const clock::time_point ended{clock::duration(setup_tick_ended_.load())};
-                if (!setup_tick_queued_.load() && now - last_asked >= kPeriod && now - ended >= kRest) {
+                const auto now = clock::now();
+                if (idle && now - last_asked >= kPeriod && now - ended >= kRest) {
                     setup_tick_queued_.store(true);
                     last_asked = now;
                     app_context().CallInUIThreadDeferred([this] {
