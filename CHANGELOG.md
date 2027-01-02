@@ -11,6 +11,8 @@ per-platform build and packaging notes.
 - The SDK is two changes newer: each time the window's loop is woken it runs only the work that was waiting then, so new work
   cannot keep the set-up window from answering.
 - The set-up window always gets its short rest between two pictures; now and then the next one was asked for too early.
+- On macOS, closing the window or pressing Cmd+Q no longer hangs when new work for the window keeps coming in.
+- The SDK is five more changes newer for this. Nothing else looks or works differently.
 
 ## v1.3.5 — 2027-01-02
 
