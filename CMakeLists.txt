@@ -326,6 +326,7 @@ set(PMENU_BUILD_TESTHOST OFF CACHE BOOL "" FORCE)
 # Its second part, for games on this SDK (ports_menu_rexglue): built because the SDK's target is named here.
 set(PMENU_REXGLUE_TARGETS rex::runtime CACHE STRING "The SDK" FORCE)
 set(PMENU_REXGLUE_WHEEL ON CACHE BOOL "Its steering wheel pages" FORCE)
+set(PMENU_REXGLUE_SETUP ON CACHE BOOL "Its set-up window" FORCE)
 add_subdirectory("${DAYTONA_PORTS_MENU_DIR}" "${CMAKE_BINARY_DIR}/ports_menu" EXCLUDE_FROM_ALL)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     # As for the other sources (see the path maps above), for a copy outside this tree.

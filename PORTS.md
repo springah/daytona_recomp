@@ -165,7 +165,7 @@ the commit check). Everything it makes lives in `~/dt-jammy`:
 - Staging the same commit twice gives two files with different SHA-256 (the packing
   puts times in), with the same program inside; the Windows zip is no different. So
   the file that was tested is the one to publish, never one staged again.
-- The settings menu's library, `ports_menu` (now `3c0ca5b`), is a submodule like
+- The settings menu's library, `ports_menu` (now `e255e59`), is a submodule like
   the others. Only for a ref from before it was one the script fetches it from the
   network, from https://github.com/springah/ports_menu at `PORTS_MENU_REF` (default
   `168cbf4`; `PORTS_MENU=<repository>` names another source).
