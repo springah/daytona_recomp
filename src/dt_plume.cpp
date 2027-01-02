@@ -6414,6 +6414,25 @@ bool BeginFrame() {
     };
     g_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, to_write, 2);
     g_cmd->setFramebuffer(g_pass_ms ? g_ms_framebuffer.get() : g_framebuffer.get());
+    if (!g_target_primed && g_resolve_mirror != nullptr) {
+        // The mirror is primed too, by way of the frame target (a plain texture cannot be
+        // cleared). The game's first pictures are the last resolved one drawn again, and it
+        // asks for that before it has drawn any: new memory reads as black on most systems
+        // and as magenta on macOS, and each of those pictures handed it on to the next.
+        g_cmd->clearColor(0, plume::RenderColor(0.0f, 0.0f, 0.0f, 0.0f));
+        const plume::RenderTextureBarrier to_copy[] = {
+            plume::RenderTextureBarrier(g_color_target.get(), plume::RenderTextureLayout::COPY_SOURCE),
+            plume::RenderTextureBarrier(g_resolve_mirror.get(), plume::RenderTextureLayout::COPY_DEST),
+        };
+        g_cmd->barriers(plume::RenderBarrierStage::COPY, nullptr, 0, to_copy, 2);
+        g_cmd->copyTexture(g_resolve_mirror.get(), g_color_target.get());
+        const plume::RenderTextureBarrier to_draw[] = {
+            plume::RenderTextureBarrier(g_color_target.get(), plume::RenderTextureLayout::COLOR_WRITE),
+            plume::RenderTextureBarrier(g_resolve_mirror.get(), plume::RenderTextureLayout::SHADER_READ),
+        };
+        g_cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, to_draw, 2);
+        g_cmd->setFramebuffer(g_framebuffer.get());
+    }
     if (g_last_endframe.time_since_epoch().count() == 0) {
         g_last_endframe = std::chrono::steady_clock::now();
     }
