@@ -7,9 +7,9 @@ live in [BUILDING.md](BUILDING.md); version history is in [CHANGELOG.md](CHANGEL
 
 | OS | Build | Status |
 |----|-------|--------|
-| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.3.5 (SDK v0.9.3.1 + 131 changes, D3D12, one `daytona.exe`) |
-| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.3.5 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; on a Steam Deck start it in Desktop Mode, or add it to Steam as a non-Steam game to start it in Game Mode) |
-| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.3.5 (Vulkan over MoltenVK; needs macOS 26.4 or newer; no macOS build was made from v1.2.8 to v1.3.3) |
+| Windows (x64) | `build.ps1` (one shot: tools, SDK CLI, extract, regen, build), or by hand the `win-amd64-release` preset (clang++ GNU driver, MSVC ABI) → `out/build/win-amd64-release` | v1.3.6 (SDK v0.9.3.1 + 131 changes, D3D12, one `daytona.exe`) |
+| Steam Deck / Linux (x64) | `linux-amd64-release` preset (any x64 Linux, WSL included) | v1.3.6 (Vulkan; one AppImage; built in an Ubuntu 22.04 userland under WSL with LLVM's libc++ shipped inside, so it needs glibc 2.35 or newer, from v1.2.7 on; v1.2.6 and earlier need glibc 2.43; on a Steam Deck start it in Desktop Mode, or add it to Steam as a non-Steam game to start it in Game Mode) |
+| macOS (arm64) | `mac-arm64-release` preset on an Apple Silicon Mac, bundled by `mac-build/build_app.sh` | v1.3.6 (Vulkan over MoltenVK; needs macOS 26.4 or newer; no macOS build was made from v1.2.8 to v1.3.3) |
 
 The `win-amd64-*` presets name `clang`/`clang++` with `-march=x86-64-v3` and
 target `x86_64-pc-windows-msvc`, so configure from a VS developer shell (MSVC
@@ -49,8 +49,8 @@ newest 50 are mostly about saves, file access, sound decoding, message boxes, th
 of the program and the SDK's own tests; the last seven let the window's loop run only what
 was queued when it was woken, so that it gets back to the window's events, let a quit end
 although new work keeps being queued, mend files opened for reading and writing on macOS,
-and add a ticker for an app's own window (`UiTicker`), which this port does not use yet.
-v1.3.5 and v1.3.4 were built at `3d0348f`, seven changes before the current pin; v1.3.3 was built at `ad79de7`, 43 changes before it; v1.3.2 at `36e940c`, eight changes before that; v1.3.1 at `9db2a64`, 20 changes before that; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
+and add a ticker for an app's own window (`UiTicker`), which times the set-up window's pictures.
+v1.3.6 is at the current pin; v1.3.5 and v1.3.4 were built at `3d0348f`, seven changes before it; v1.3.3 was built at `ad79de7`, 43 changes before it; v1.3.2 at `36e940c`, eight changes before that; v1.3.1 at `9db2a64`, 20 changes before that; v1.3.0 at `ccf0406`, two changes before that; v1.2.16 at `12540c60`, 11 changes before that; v1.2.15 at `4518dae6`, one change before that.
 Binaries stamp the SDK version they
 were built from. `cmake --preset win-amd64-release` resolves it with no
 flags or env vars; `-DREXSDK_DIR=<path>` overrides it with a live checkout.

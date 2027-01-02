@@ -128,7 +128,9 @@ cmake_minimum_required(VERSION 3.25)
 # 1.3.5: the set-up window no longer stops answering where a picture takes long
 # and no longer uses more and more memory, room and write access are looked at
 # before the game is unpacked, and your own songs are as loud as the game's.
-project(daytona VERSION 1.3.5 LANGUAGES C CXX)
+# 1.3.6: the set-up window is the one the ports share (ports_menu), with "Back"
+# while GitHub is being asked, and it keeps to the folder that was chosen.
+project(daytona VERSION 1.3.6 LANGUAGES C CXX)
 
 # A preset names the compiler "clang++", and from the second configure on the cache has that bare name in place of the
 # full path that CMake found for it. build.ps1 takes that for another compiler and sets the folder up afresh, and every

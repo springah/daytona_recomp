@@ -53,7 +53,8 @@ damaged or its `default.xex` is not the game's: then it unpacks the package agai
 kept, as `<folder>/game.before` (`game.before.2`, ... when that is taken).
 
 A player needs none of this: started with no game to play, `daytona` opens a
-set-up window (`src/launcher/`, the same design as the sibling ports) that takes
+set-up window (its pages are the `ports_menu` library's, shared with the sibling ports;
+`src/launcher/` has what they are told of this game) that takes
 the package, a zip / 7z / rar file holding it, or an unpacked folder, and
 installs it into `assets/` beside the executable (`<folder>/game` with
 `--data_root`; game files it replaces there are kept in a folder `game.before`
@@ -150,8 +151,8 @@ library, a submodule at `thirdparty/ports_menu` (now `e255e59`). A clone made wi
 --recursive` brings it. To build against a copy elsewhere, add
 `-DDAYTONA_PORTS_MENU_DIR=<path>` to the first line. The library uses the Dear ImGui
 the SDK builds. Its second part, `ports_menu_rexglue` (folder `rexglue/`), has what any
-game on this SDK needs around the menu; `src/dt_menu*` has this game's settings,
-pages and words.
+game on this SDK needs around the menu, the set-up window among it; `src/dt_menu*` has
+this game's settings, pages and words.
 
 The SDK defaults to the pinned `thirdparty/rexglue-sdk` submodule and is built
 from source as part of the daytona build; add `-DREXSDK_DIR=<path>` to build
@@ -374,6 +375,6 @@ docs/                   the README's screenshot
 generated/              codegen output (gitignored, regenerate via regen.sh)
 thirdparty/rexglue-sdk  ReXGlue SDK submodule, pinned at a recorded commit of the fork
 thirdparty/plume        plume rendering abstraction submodule
-thirdparty/ports_menu   in-game settings menu submodule, shared with sibling ports
+thirdparty/ports_menu   in-game settings menu and set-up window submodule, shared with sibling ports
 thirdparty/smol-v       SPIR-V compression (Vulkan path)
 ```

@@ -6,13 +6,33 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
-## Unreleased
+## v1.3.6 — 2027-01-02
 
-- The SDK is two changes newer: each time the window's loop is woken it runs only the work that was waiting then, so new work
-  cannot keep the set-up window from answering.
-- The set-up window always gets its short rest between two pictures; now and then the next one was asked for too early.
+Windows, Steam Deck / Linux and macOS.
+
+**Changed**
+
+- **The set-up window is now the one the sibling ports share.** It looks as before, with the same pages and, but for one
+  sentence, the same words. What is new in it is below. The settings menu and the game are as they were.
+- **The Updates page has "Back" while GitHub is being asked,** and "Play" when your game is there. Until now there was no
+  button until the answer came, which can take half a minute without a network. An answer that comes later waits on the page.
+- The Updates page says that an update replaces `daytona.exe` "and the files that came with it". It said "and the text files
+  beside it".
+
+**Fixed**
+
+- **"Add more files" after the first set-up leads to a page with "Play".** When the game was not there at the start, that
+  page had none, and the way back to the game was a new start.
+- **"Play" keeps to the folder you chose.** After "Play from where it is", adding something that held no game made "Play"
+  go back to the folder the program had started with.
+- **With a pad or the keyboard the list of files can be entered again after its last "Remove".** The cursor left it at once
+  every time.
+- **No page offers "Play" once an update has replaced the program's files.** Only the Updates page knew it.
+- **The set-up window answers also when new work for it keeps coming in,** and it always gets its short rest between two
+  pictures; now and then the next one was asked for too early.
 - On macOS, closing the window or pressing Cmd+Q no longer hangs when new work for the window keeps coming in.
-- The SDK is five more changes newer for this. Nothing else looks or works differently.
+- For those who build it: the SDK is seven changes newer, and the `ports_menu` library brings the set-up window's pages
+  (`PMENU_REXGLUE_SETUP`, which `CMakeLists.txt` switches on).
 
 ## v1.3.5 — 2027-01-02
 
