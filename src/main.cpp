@@ -1386,7 +1386,9 @@ void SaveDaytonaIniKey(const std::filesystem::path& path, std::string_view wante
             lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last_in_section) + 1, line);
         } else {
             lines.push_back("");
-            lines.push_back("[" + std::string(wanted_section) + "]");
+            std::string header(wanted_section);   // as the file's other ones: [Updates]
+            if (!header.empty()) header[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(header[0])));
+            lines.push_back("[" + header + "]");
             lines.push_back(line);
         }
     }
