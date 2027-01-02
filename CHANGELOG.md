@@ -6,6 +6,12 @@ private download share). The `v1.1.x` line is the native-renderer port; `v1.0.x`
 was the stock SDK-renderer port it grew out of. See [PORTS.md](PORTS.md) for the
 per-platform build and packaging notes.
 
+## Unreleased
+
+- The SDK is two changes newer: each time the window's loop is woken it runs only the work that was waiting then, so new work
+  cannot keep the set-up window from answering.
+- The set-up window always gets its short rest between two pictures; now and then the next one was asked for too early.
+
 ## v1.3.5 — 2027-01-02
 
 Windows, Steam Deck / Linux and macOS.
