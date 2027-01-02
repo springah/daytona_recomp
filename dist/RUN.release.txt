@@ -403,16 +403,20 @@ GOING BACK TO THE VERSION BEFORE (Windows)
   2. Open the folder "previous version". If daytona.exe is not in it, no
      version was kept: copy nothing. Get the older version from the Releases
      page and unpack that zip over the folder, every file except daytona.ini.
-  3. Copy everything in it over the files beside daytona.exe, subfolders too,
-     and let Windows replace the files that are there. Copy, do not move: the
-     folder stays as it is. _update_previous.txt can be left out.
+     Do not start the program inside the folder "previous version".
+  3. Copy everything in it except daytona.ini and the folders assets, cache,
+     logs and music, should any of them be there, over the files beside
+     daytona.exe, subfolders too, and let Windows replace the files that are
+     there. Copy, do not move: the folder stays as it is.
+     _update_previous.txt can be left out.
   4. Start the game.
   If the version you went back to asks at its start too (v1.3.7 and newer),
   it offers the newer version again. "Skip this version" stops that.
   Your game files, saved games and daytona.ini are not in that folder, and
-  copying does not touch them. What the newer version has changed in them
-  stays changed. Files that only the newer version brought stay beside the
-  program.
+  copying does not touch them. A daytona.ini is in it only if the program was
+  started there: leave that one where it is, or your own settings are replaced
+  by it. What the newer version has changed in your files stays changed. Files
+  that only the newer version brought stay beside the program.
   The folder holds one version, and the next update replaces it. You may
   delete it by hand while the game is closed. When a file is in use or the
   folder cannot be written to, there may be none, or still an older one; the

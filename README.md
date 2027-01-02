@@ -104,15 +104,20 @@ After an update the files it replaced are put in a folder `previous version` bes
 1. Start the new version once, if you have not, and close the game.
 2. Open the folder `previous version`. If `daytona.exe` is not in it, no version was kept:
    copy nothing, and get the older version from the
-   [Releases](https://github.com/springah/daytona_recomp/releases) page.
-3. Copy everything in it over the files beside `daytona.exe`, subfolders too, and let Windows
-   replace the files that are there. Copy, do not move. `_update_previous.txt` can be left out.
+   [Releases](https://github.com/springah/daytona_recomp/releases) page. Do not start the
+   program inside this folder.
+3. Copy everything in it except `daytona.ini` and the folders `assets`, `cache`, `logs` and
+   `music`, should any of them be there, over the files beside `daytona.exe`, subfolders too,
+   and let Windows replace the files that are there. Copy, do not move. `_update_previous.txt`
+   can be left out.
 4. Start the game. If that version asks at its start too (v1.3.7 and newer), it offers the
    newer version again; "Skip this version" stops that.
 
 Your game files, saved games and `daytona.ini` are not in that folder, and copying does not
-touch them. What the newer version has changed in them stays changed, and files that only the
-newer version brought stay beside the program. The folder holds one version: the next update
+touch them. A `daytona.ini` is in it only if the program was started there: leave that one
+where it is, or your own settings are replaced by it. What the newer version has changed in
+your files stays changed, and files that only the newer version brought stay beside the
+program. The folder holds one version: the next update
 replaces it. You may delete it while the game is closed.
 
 ## Build
