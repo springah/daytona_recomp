@@ -49,8 +49,9 @@ game's own program code, recompiled, and no game data. See [Legal](#legal).
 - A list of the game's achievements (F7)
 - A set-up window that takes your game package and unpacks it
 - One file to download: `daytona.exe` with no DLLs, or an AppImage
-- Update check: Windows downloads and installs, and puts itself right when that is
-  cut off; Linux opens the new version's page
+- Update check, at every start (it can be switched off) or when you press it: Windows
+  asks you, then downloads and installs, and puts itself right when that is cut off;
+  Steam Deck / Linux and macOS say where to get the new version. See [Updates](#updates)
 - Your own music, chosen in the settings menu, and the music of your own
   Dreamcast or Saturn disc image; see [docs/MUSIC.md](docs/MUSIC.md)
 - Experimental, off by default: local network play, a race against another PC or Steam
@@ -76,6 +77,43 @@ pause screen.
 beside `daytona.exe` or in the AppImage's `daytona-data` folder, with comments
 for most of them. The keyboard keys, Mute and Key steering ramp get a line there
 once you change them.
+
+## Updates
+
+At every start the game asks GitHub once whether a newer version is out, and gives up
+after 3 seconds at most. On Windows the start waits for the answer that long and no
+longer. It sends its own name and version and nothing about you or your PC; as with any
+visit to a web page, GitHub sees your internet address.
+
+- **Windows:** when there is one, the game asks before it starts: "Yes, update", "Not now"
+  or "Skip this version". Nothing is installed without a yes.
+- **Steam Deck / Linux and macOS:** nothing waits and nothing is installed. The game shows
+  a line for ten seconds; you get the new version from its page.
+- **To switch it off:** F4, Updates, "Check at every start", or `check_at_start = false`
+  under `[Updates]` in `daytona.ini`. The game then asks only when you press "Check for
+  updates" or start it with `--update`.
+- A version you skipped is not asked about again, a newer one is. "Check for updates" still
+  offers the skipped one; an empty `skip_version =` in `daytona.ini` takes the skip back.
+- Started by RecompLauncher, the game does not ask: the launcher updates it.
+
+### Going back to the version before (Windows)
+
+After an update the files it replaced are put in a folder `previous version` beside
+`daytona.exe`, if that can be done. To go back:
+
+1. Start the new version once, if you have not, and close the game.
+2. Open the folder `previous version`. If `daytona.exe` is not in it, no version was kept:
+   copy nothing, and get the older version from the
+   [Releases](https://github.com/springah/daytona_recomp/releases) page.
+3. Copy everything in it over the files beside `daytona.exe`, subfolders too, and let Windows
+   replace the files that are there. Copy, do not move. `_update_previous.txt` can be left out.
+4. Start the game. If that version asks at its start too (v1.3.7 and newer), it offers the
+   newer version again; "Skip this version" stops that.
+
+Your game files, saved games and `daytona.ini` are not in that folder, and copying does not
+touch them. What the newer version has changed in them stays changed, and files that only the
+newer version brought stay beside the program. The folder holds one version: the next update
+replaces it. You may delete it while the game is closed.
 
 ## Build
 

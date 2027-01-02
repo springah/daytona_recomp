@@ -38,11 +38,13 @@
 #include <rex/ui/flags.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/keybinds.h>
+#include <rex/ui/ui_ticker.h>
 #include <rex/system/achievement_manager.h>
 #include <rex/ui/overlay/achievement_icon_cache.h>
 #include <rex/ui/overlay/toast_overlay.h>
 #include <ports_menu/fonts.h>
 #include <ports_menu/ports_menu.h>
+#include <ports_menu/setup_pages.h>
 #include <ports_menu_files/self_update.h>
 #include <ports_menu_rexglue/ini_edit.h>
 #include <ports_menu_rexglue/setup_dialog.h>
@@ -592,6 +594,9 @@ std::string g_ini_retired_reverse;
 // in dt_menu_settings.h.)
 NativeIniSettings g_ini_picked;
 
+// [Updates] skip_version: the release the player does not want to be asked about ("Skip this version"); "" = none.
+std::string g_ini_skip_version;
+
 // daytona.ini has [Display] settings_menu = old, which in v1.3.0 to v1.3.3 brought back the settings screen of v1.2.16.
 // Under the native renderer there is only the menu of dt_menu.h now; OnPreSetup says so once.
 bool g_ini_old_menu_asked = false;
@@ -824,6 +829,17 @@ void WriteDefaultIni(const std::filesystem::path& path) {
         << "# Added to the game's ports 1000 to 1002 (30000: 31000 to 31002, UDP). The\n"
         << "# same on every PC.\n"
         << "lan_port_offset = 30000\n"
+        << "\n"
+        << "[Updates]\n"
+        << "# true: at every start the game asks GitHub once whether a newer version is\n"
+        << "# out, and gives up after 3 seconds. Windows then asks you before the game\n"
+        << "# starts; nothing is installed without your yes. Steam Deck, Linux and macOS\n"
+        << "# only show a line in the game. false = nobody is asked until you press \"Check\n"
+        << "# for updates\". Also in F4, Updates.\n"
+        << "check_at_start = true\n"
+        << "# A version you are not asked about at the start, such as v1.2.3. \"Skip this\n"
+        << "# version\" writes it here. Empty = none.\n"
+        << "skip_version =\n"
         << "\n"
         << "[Storage]\n"
         << "cache_path = cache\n"
@@ -1231,6 +1247,10 @@ DaytonaIniSettings LoadDaytonaIni(const std::filesystem::path& exe_dir,
     if (const std::string* text = ini_value("network.lan_peer")) SetCvar("net_lan_peers", Trim(*text));
     if (auto value = ini_int("network.lan_port_offset")) SetCvarInt("net_lan_port_offset", ClampInt(*value, 0, 60000));
 
+    // [Updates]: the question to GitHub at every start (DaytonaApp::AskForNewerVersion).
+    if (auto value = ini_bool("updates.check_at_start")) g_ini_picked.check_at_start = *value;
+    if (const std::string* text = ini_value("updates.skip_version")) g_ini_skip_version = Trim(*text);
+
     // [Wheel]: the SDK's steering-wheel settings (thirdparty/rexglue-sdk,
     // src/input/sdl/sdl_wheel.cpp) under plain names.
     if (auto value = ini_bool("wheel.enabled")) SetCvarBool("wheel", *value);
@@ -1631,10 +1651,47 @@ public:
         updater.asset_prefix = "Daytona-USA-PC-";
         updater.exe_name = "daytona.exe";
         updater.keep = {"daytona.ini"};
+        updater.keep_previous = true;   // the folder "previous version" beside the program: one version, no switch for it
         return updater;
     }
 
+    // Why this start does not ask GitHub by itself whether a newer version is out; empty when it does.
+    // DT_UPDATE_AT_START=1 (test runs, and only with a stand-in for GitHub: RECOMP_UPDATE_TEST_URL): a run that nobody
+    // watches asks all the same. For scripts/update_check.py.
+    static std::string WhyNoStartCheck() {
+        if (!g_ini_picked.check_at_start) return "switched off in daytona.ini ([Updates] check_at_start)";
+        if (daytona::launcher::UpdatesByLauncher()) return "RecompLauncher updates this game";
+        if (REXCVAR_GET(update)) return "--update asks by itself";
+        if (!REXCVAR_GET(daytona_setup_source).empty()) return "a scripted set-up";
+        const auto set = [](const char* name) {
+            const char* const v = std::getenv(name);
+            return v != nullptr && *v != 0;
+        };
+        if (set("DT_UPDATE_AT_START") && pmenu::update::HasStandIn()) return {};
+        if (pmenu::update::BoxesOff()) return "a run nobody watches (RECOMP_NO_BOXES, or a stand-in for GitHub)";
+        for (const char* name : {"DT_QUIT_AFTER", "DT_NOAUDIO", "DT_AUTOPILOT", "DT_MENU_SCRIPT", "DT_KEY_TEST",
+                                 "DT_OVERLAY_OPEN", "DT_FULLSCREEN_SCRIPT", "DT_ACH_KEY_SCRIPT", "REX_PAD_SCRIPT",
+                                 "MNK_KEY_SCRIPT"}) {
+            if (set(name)) return std::string("a run nobody watches (") + name + ")";
+        }
+        return {};
+    }
+
+    // Once in a start, as early as daytona.ini allows: the question runs beside the rest of the start, on a thread of the
+    // updater's that reads the environment (so nothing may change that from here on), and it is over after 3 seconds
+    // whatever the network does. Who looks at the answer: OnFinalizePaths, the set-up window's pages, and where nothing is
+    // installed by itself TellOfNewerVersion.
+    void AskForNewerVersion() {
+        no_start_check_ = WhyNoStartCheck();
+        if (!no_start_check_.empty()) return;   // start_check_ stays as it was made: it asks nobody and has found nothing
+        pmenu::update::StartOptions options;
+        options.skip = g_ini_skip_version;
+        options.log = [](const std::string& line) { REXLOG_WARN("{}", line); };   // ("update check at start: ...")
+        start_check_ = pmenu::update::StartCheck(UpdaterConfig(), std::move(options));
+    }
+
     ~DaytonaApp() override {
+        start_wait_.Stop();
         // The set-up window's pictures are shown with what goes below; they end first.
         setup_frames_.Stop();
         // Detach from the renderer BEFORE the overlay members destruct: it
@@ -1728,7 +1785,19 @@ protected:
             }
         }
         if (paths.game_data_root.empty()) paths.game_data_root = OwnGameFolder(exe_dir);
+        AskForNewerVersion();
     }
+
+    // What OnFinalizePaths knows when the set-up window is to open (OpenSetup).
+    struct SetupOpening {
+        std::filesystem::path exe_dir, base_dir, install_dir;
+        std::string auto_source;
+        bool asked = false, update_asked = false;
+        bool game_missing = false;     // the folder in daytona.ini's game_path is gone
+        bool damage_on_page = false;
+        std::optional<dt_game_files::Refusal> damaged;
+        bool newer_version = false;    // nothing but the question about it: the game is there and was about to start
+    };
 
     // UI thread; the window exists, the game has not started. The set-up window (src/launcher, the
     // one the sibling ports have) decides here. It opens when:
@@ -1740,6 +1809,8 @@ protected:
     //   e) --update: it opens on its Updates page and checks for a newer release at once,
     //   f) on Linux, one of the game's own files is missing or damaged: it opens on a page that says
     //      so. (Elsewhere, and with RECOMP_NO_BOXES, that start ends with code 23.)
+    //   g) on Windows, a newer version is out (AskForNewerVersion): it asks about that, and goes on into the
+    //      game after "Not now" and "Skip this version". The start waits for the answer, 3 seconds at the most.
     // Anything else goes straight into the game. (The siblings also open it for new
     // files in gamedata\ beside an installed game, which is how they take DLC; this game has none.)
     std::optional<rex::PathConfig> OnFinalizePaths(
@@ -1759,6 +1830,7 @@ protected:
         const bool by_launcher = launcher::UpdatesByLauncher();
         const bool update_asked = REXCVAR_GET(update) && !by_launcher;
         if (by_launcher) REXLOG_WARN("update: off. {}", launcher::kUpdatesByLauncher);
+        if (!no_start_check_.empty()) REXLOG_WARN("update check at start: none, {}", no_start_check_);
         const bool asked = REXCVAR_GET(daytona_setup) || update_asked;
         const bool game_missing = !g_missing_game_path.empty();
         const bool have_game = !game_missing && launcher::GameInPlace(defaults.game_data_root);
@@ -1783,12 +1855,62 @@ protected:
 #else
         const bool damage_on_page = false;
 #endif
-        std::optional<dt_game_files::Refusal> damaged;
+        SetupOpening why;
+        why.exe_dir = exe_dir;
+        why.base_dir = base_dir;
+        why.install_dir = install_dir;
+        why.auto_source = auto_source;
+        why.asked = asked;
+        why.update_asked = update_asked;
+        why.game_missing = game_missing;
+        why.damage_on_page = damage_on_page;
         if (have_game && !asked && auto_source.empty()) {
-            damaged = dt_game_files::WhyNot(defaults.game_data_root);
-            if (!damaged) return defaults;
-            if (!damage_on_page) dt_game_files::EndWith(*damaged);
+            why.damaged = dt_game_files::WhyNot(defaults.game_data_root);
+            if (!why.damaged) return GoStraightIn(defaults, std::move(resume), std::move(why));
+            if (!damage_on_page) dt_game_files::EndWith(*why.damaged);
         }
+        return OpenSetup(defaults, std::move(resume), std::move(why));
+    }
+
+    // The game is there and nobody asked for the set-up window: into the game, unless there is a newer version to ask about.
+    // Only where the program can install one: elsewhere nothing waits, and the game shows a notice (TellOfNewerVersion).
+    std::optional<rex::PathConfig> GoStraightIn(const rex::PathConfig& defaults,
+                                                std::function<void(rex::PathConfig)> resume, SetupOpening why) {
+#ifdef _WIN32
+        using Found = pmenu::update::StartCheck::Found;
+        switch (start_check_.Look()) {
+            case Found::kNewer:
+                why.newer_version = true;
+                return OpenSetup(defaults, std::move(resume), std::move(why));
+            case Found::kWaiting:
+                // The UI thread stays free: the window can be closed meanwhile (the SDK's `resume` does nothing then).
+                REXLOG_WARN("update check at start: waiting for the answer before the game starts");
+                start_wait_.Start(app_context(), [this, defaults, resume = std::move(resume), why = std::move(why)] {
+                    if (start_check_.Look() == Found::kWaiting) return;
+                    start_wait_.Stop();
+                    // (It does not wait any more, so this is the last time round.)
+                    if (const auto paths = GoStraightIn(defaults, resume, why)) resume(*paths);
+                });
+                return std::nullopt;
+            default:
+                break;
+        }
+#else
+        (void)resume;
+        (void)why;
+#endif
+        return defaults;
+    }
+
+    // Opens the set-up window. Returns the paths instead when there is nothing to draw it on.
+    std::optional<rex::PathConfig> OpenSetup(const rex::PathConfig& defaults,
+                                             std::function<void(rex::PathConfig)> resume, SetupOpening why) {
+        namespace launcher = daytona::launcher;
+        const std::filesystem::path& base_dir = why.base_dir;
+        const std::string& auto_source = why.auto_source;
+        const bool asked = why.asked, update_asked = why.update_asked;
+        const bool game_missing = why.game_missing, damage_on_page = why.damage_on_page;
+        const std::optional<dt_game_files::Refusal>& damaged = why.damaged;
 
         // Who draws it. With the emulated renderer the SDK has a drawer and a presenter that
         // repaints by itself. Under the native renderer the app owns the overlay and nothing
@@ -1805,19 +1927,21 @@ protected:
         if (drawer == nullptr) {
             if (damaged) dt_game_files::EndWith(*damaged);
             if (update_asked) UpdateByMessageBoxes();
-            REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; the missing game data is "
-                        "reported the old way");
+            REXLOG_WARN("Launcher: no overlay drawer, so no set-up window; {}",
+                        why.newer_version ? "the game starts without the question about a newer version"
+                                          : "the missing game data is reported the old way");
             return defaults;
         }
 
         launcher::SetupPlaces at;
-        at.exe_dir = exe_dir;
+        at.exe_dir = why.exe_dir;
         at.base_dir = base_dir;
-        at.install_dir = install_dir;
+        at.install_dir = why.install_dir;
         at.game_root = defaults.game_data_root;
         at.native_window = window() ? window()->GetNativeWindowHandle() : nullptr;
         at.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
         at.updater = UpdaterConfig();
+        at.start_check = start_check_;
         at.gamedata = launcher::ScanGamedata(base_dir);
         pmenu::SetupHost host = launcher::MakeSetupHost(at);
         host.game_in_place = g_root_source == RootSource::kIni;
@@ -1827,21 +1951,31 @@ protected:
         host.open_updates = update_asked;
         host.warning = dt_data_folder::OldSaves();
         host.pick_font = &PickNoticeFont;
-        host.reason = !auto_source.empty() || asked || damaged ? pmenu::SetupReason::Asked
-                      : game_missing                           ? pmenu::SetupReason::GameMissing
-                                                               : pmenu::SetupReason::NoGame;
+        host.reason = why.newer_version                          ? pmenu::SetupReason::Update
+                      : !auto_source.empty() || asked || damaged ? pmenu::SetupReason::Asked
+                      : game_missing                             ? pmenu::SetupReason::GameMissing
+                                                                 : pmenu::SetupReason::NoGame;
         REXLOG_WARN("Launcher: set-up window opens ({}; game data root {}; gamedata has {} file(s); "
                     "drawn by {})",
-                    !auto_source.empty() ? "scripted source"
-                    : game_missing       ? "the folder in daytona.ini game_path is gone"
-                    : update_asked       ? "--update"
-                    : asked              ? "asked for"
-                    : damaged            ? "the game is damaged"
-                                         : "no default.xex",
+                    why.newer_version      ? "a newer version is out"
+                    : !auto_source.empty() ? "scripted source"
+                    : game_missing         ? "the folder in daytona.ini game_path is gone"
+                    : update_asked         ? "--update"
+                    : asked                ? "asked for"
+                    : damaged              ? "the game is damaged"
+                                           : "no default.xex",
                     rex::path_to_utf8(defaults.game_data_root), at.gamedata.files.size(),
                     own_frames ? "the native renderer" : "the SDK's presenter");
         // (Called while the window is drawn, and it may end the process there and then.)
         host.quit = [this] { RequestQuit("set-up window"); };
+        // "Skip this version". (The Updates page still offers that version.)
+        host.updates.skip = [ini = overlay_config_path_](const std::string& tag) {
+            if (SetIniSectionValue(ini, "Updates", "skip_version", tag)) {
+                REXLOG_WARN("Launcher: daytona.ini skip_version = {}", tag);
+            } else {
+                REXLOG_WARN("Launcher: daytona.ini could not be updated; {} is asked about again", tag);
+            }
+        };
         if (damaged) {
             rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, damaged->box);   // (the error output)
             damage_shown_ = true;
@@ -2441,6 +2575,7 @@ protected:
             dt_plume::SetOverlayPreDraw([this] {
                 dt_stick::RefreshSettings();     // a change on the settings screen, at once
                 ShowStartupHint();
+                TellOfNewerVersion();
                 UpdateAchievementsUi();
                 SendOverlayNoticeIfRace();
                 RefreshDisplay();
@@ -2791,6 +2926,23 @@ protected:
         show(std::move(text));
     }
 
+    // Where nothing is installed by itself (Steam Deck, Linux, macOS) a newer version is a line under the keys, once, when
+    // the answer is there; nothing has waited for it. On Windows the set-up window has asked before the game started.
+    void TellOfNewerVersion() {
+#ifndef _WIN32
+        using Found = pmenu::update::StartCheck::Found;
+        if (newer_version_told_ || settings_menu_ == nullptr) return;
+        const Found found = start_check_.Look();
+        if (found == Found::kWaiting) return;
+        newer_version_told_ = true;
+        if (found != Found::kNewer) return;
+        settings_menu_->NoticeIn(pmenu::NoticeAt::TopCentre, "",
+                                 pmenu::setup_update_notice(start_check_.release().tag,
+                                                            DAYTONA_UPDATE_STR(DAYTONA_VERSION)),
+                                 pmenu::Icon(), 10.0f);
+#endif
+    }
+
     // The settings menu is up over the game, or gone again. During a race the
     // game is sent the console's "a system screen is up" notice (XN_SYS_UI, what
     // the Xbox guide sends), and pauses for it as it does for the guide: its own
@@ -3096,6 +3248,7 @@ private:
     std::chrono::steady_clock::time_point display_asked_{};   // RefreshDisplay
     std::atomic<int> achievements_key_requests_{0};
     bool startup_hint_done_ = false;
+    bool newer_version_told_ = false;   // TellOfNewerVersion
     bool toast_test_done_ = false;
     // Set once in OnPostSetup when this port's own overlay is in use; read by the SDL event watch.
     bool own_overlay_ = false;
@@ -3115,6 +3268,12 @@ private:
     // what the window is told (SetupHost) until the first picture is on screen and the dialog is made.
     // Below the overlay's drawer, so that they go before it.
     pmenu::rexglue::SetupFrames setup_frames_;
+
+    // AskForNewerVersion: the one question of this start, why there is none, and who looks for the answer while the start
+    // waits for it.
+    pmenu::update::StartCheck start_check_;
+    std::string no_start_check_;
+    rex::ui::UiTicker start_wait_;
     bool damage_shown_ = false;   // EndIfDamageShown; UI thread only
 };
 

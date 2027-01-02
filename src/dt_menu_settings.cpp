@@ -134,6 +134,16 @@ std::vector<Spec> ControlsSpecs() {
     return all;
 }
 
+std::vector<Spec> UpdatesSpecs(const SettingsHost& host) {
+    std::vector<Spec> all;
+    all.push_back({Toggle(Base("check_at_start", "Check at every start",
+                               "Asks GitHub once at each start, for 3 seconds at most. Off: only when you press Check now.",
+                               "Updates", "check_at_start"),
+                          host.fresh.check_at_start ? "true" : "false", When::NextStart),
+                   [picked = host.picked] { return std::string(picked->check_at_start ? "true" : "false"); }, nullptr});
+    return all;
+}
+
 std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
     std::vector<Spec> all;
@@ -173,6 +183,7 @@ std::vector<HostSetting> Settings(const SettingsHost& host) {
     // (The keys' defaults are the ones they have in this run: SetKeyboardDefaults in main.cpp.)
     add(pmenu::rexglue::KeySettings(KeyRows()));
     add(pmenu::rexglue::WheelSettings(host.wheel));
+    add(UpdatesSpecs(host));
     add(DebugSpecs(host));
     return all;
 }

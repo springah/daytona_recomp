@@ -61,8 +61,8 @@ shared::UpdateAnswer AnswerOf(const pmenu::update::Release& release) {
     return answer;
 }
 
-// The Updates page, on the updater the set-up window has too (ports_menu_files/self_update.h). Nothing asks the network by
-// itself: only the "Check now" button does.
+// The Updates page, on the updater the set-up window has too (ports_menu_files/self_update.h). It asks the
+// network only when "Check now" is pressed. (What the game asks by itself at its start: main.cpp, AskForNewerVersion.)
 shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
     shared::UpdatesHost page;
     page.version = host.overlay.version;
@@ -158,7 +158,16 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
             return rows;
         });
     } else {
-        menu.add_page("Updates", shared::MakeUpdatesPage(menu, "Updates", UpdatesOf(host, owner)));
+        // The library's page is one step in: it takes no row of the game's, and the switch belongs here.
+        menu.add_category("Updates", [&menu, updates = UpdatesOf(host, owner)] {
+            std::vector<Row> rows;
+            rows.push_back(Row::open_page("Check for updates", [&menu, updates] {
+                return shared::MakeUpdatesPage(menu, "Check for updates", updates);
+            }));
+            rows.back().help = "Whether a newer version is out, and how to get it. The page has the button.";
+            rows.push_back(Row::setting("check_at_start"));
+            return rows;
+        });
     }
     menu.add_category("Debug", [owner, logs_dir = host.logs_dir, log_name = host.log_name] {
         std::vector<Row> rows = SettingRows({"texture_filtering", "console_colours", "menu_text_size", "key_hints",

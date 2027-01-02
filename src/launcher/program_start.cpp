@@ -24,7 +24,8 @@ namespace daytona::launcher {
 
 #ifdef _WIN32
 void ForgetTestScripts() {
-  for (const wchar_t* name : {L"REX_PAD_SCRIPT", L"DT_OVERLAY_OPEN", L"DT_MENU_SCRIPT", L"DT_UPDATE_AUTO"}) {
+  for (const wchar_t* name : {L"REX_PAD_SCRIPT", L"DT_OVERLAY_OPEN", L"DT_MENU_SCRIPT", L"DT_UPDATE_AUTO",
+                              L"DT_UPDATE_AT_START"}) {
     SetEnvironmentVariableW(name, nullptr);
   }
 }

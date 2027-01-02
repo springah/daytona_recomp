@@ -126,8 +126,18 @@ SETTINGS
   place). In a race it goes to its own pause menu, which is there
   when you close the settings.
 
-  "Check now" on the Updates page asks GitHub once whether a newer release
-  exists (only when you press it; the game keeps running). When there is one,
+  At every start the game asks GitHub once whether a newer version is out. It
+  gives up after 3 seconds, and the game does not wait for it. When there is
+  one, a line says so for ten seconds; without a network nothing is shown. The
+  question carries the game's name and version and nothing about you or your
+  machine; GitHub sees your internet address, as with any web page. To switch
+  it off: "Check at every start" on the Updates page, or check_at_start =
+  false under [Updates] in daytona.ini. Nothing is asked then unless you press
+  "Check for updates" or "Check now", or start with --update. skip_version
+  there names a version you do not want to hear of, such as v1.2.3.
+
+  "Check for updates" on the Updates page, then "Check now", asks GitHub once
+  whether a newer release exists (the game keeps running). When there is one,
   the page shows the release page's address, and in Desktop Mode "Open
   release page" opens it in your browser; nothing is downloaded, a new
   version is a new AppImage that you put in this one's place. Only full
@@ -273,8 +283,9 @@ IF IT DOES NOT START
   all the same.
   If it ends later on by itself with exit code 24, the game could not read or
   write one of its files; the newest log names the file when it is known.
-  Started by RecompLauncher, the game leaves updates to the launcher and says
-  so on the Updates page of the settings.
+  Started by RecompLauncher, the game leaves updates to the launcher, asks
+  GitHub nothing at its start, and says so on the Updates page of the
+  settings.
 
 OTHER SWITCHES
   --update               open the set-up window and ask GitHub whether a newer

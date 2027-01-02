@@ -27,6 +27,7 @@ struct SetupPlaces {
   void* native_window = nullptr;      // for the file dialogs' parent
   std::string version;
   pmenu::update::Config updater;      // which repository and bundle the Updates page asks about
+  pmenu::update::StartCheck start_check;   // what the program has asked by itself at its start
   GamedataScan gamedata;              // gamedata\ as it is when the window opens
 };
 

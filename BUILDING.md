@@ -302,7 +302,11 @@ wants one whole version after every next start. Its switches, `DT_UPDATE_AUTO` a
 wrong one the check answers with an error and asks nobody. The updater takes only a tag
 that names a version (`v1.2.3`, no number of more than six digits), and refuses a zip
 with two names that differ in case only, a name ending in `.old` or `.new`, or one
-beginning with `_update_`. Where there is no set-up window, `--update` installs on the
+beginning with `_update_`. After an update it wants the version before in the folder
+`previous version`, whole (`Config::keep_previous`). `DT_UPDATE_AT_START=1` with the
+stand-in makes its runs ask at their start, which no run that nobody watches does
+otherwise; `DT_UPDATE_AUTO` then answers the question with `yes`, `not now` or `skip`.
+Where there is no set-up window, `--update` installs on the
 window's own thread: Windows may call the program "not responding" meanwhile.
 
 `DT_TEST_NO_IMMEDIATE=1` (Vulkan; on Windows with `DT_PLUME_BACKEND=vulkan`) pretends a
@@ -330,8 +334,10 @@ as on a full disk: all of the text has to be in `daytona.ini.saved` then.
 comes up then: not for a launch that fails, an unfinished update, or `--update` where
 there is no set-up window. The text goes to the log or to stderr (`message box (not
 shown): ...`) and the program goes on as after OK; a question is answered with No, with
-`RECOMP_NO_BOXES=yes` and a stand-in for GitHub with Yes. On Linux it also keeps the set-up
-window's page for a damaged game away: without it such a run waits there for somebody to
+`RECOMP_NO_BOXES=yes` and a stand-in for GitHub with Yes. Such a run does not ask GitHub
+for a newer version at its start either. (Nor does one with `DT_QUIT_AFTER`, `DT_NOAUDIO`,
+`DT_AUTOPILOT` or a script that presses things; the log says which.) On Linux it also
+keeps the set-up window's page for a damaged game away: without it such a run waits there for somebody to
 press a button, with it the start ends with code 23 at once. `DT_UPDATE_BOXES=1` with it takes `--update` by the
 message-box way.
 

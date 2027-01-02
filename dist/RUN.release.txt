@@ -55,7 +55,9 @@ macOS AND STEAM DECK / LINUX
     Install. "Check for updates" (in the set-up window, and on the Updates
     page of the F4 settings) only says whether a newer release exists, shows
     its page's address and opens that page in your browser; you put the new
-    download in place yourself.
+    download in place yourself. The check at every start (see UPDATES) does
+    not hold the game up there: when a newer version is out, a line in the
+    game says so for ten seconds.
   - macOS: needs macOS 26.4 or newer and Apple Silicon. Its bundle is
     Daytona.app. Move the app out of the Downloads folder in Finder before
     you open it: opened from there it may end at once without a word.
@@ -338,9 +340,27 @@ SETTINGS AND LOGS
   REX_LOG_ASYNC=false in the environment writes it the old way.
 
 UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
-  Start "daytona.exe --update" (a shortcut with --update at the end of its
-  target, or from a command prompt), or press "Check for updates" in the
-  set-up window. The Updates page asks GitHub for the newest release and,
+  At every start the game asks GitHub once whether a newer version is out.
+  The start waits for the answer, 3 seconds at the most; without a network, or
+  when GitHub does not answer, the game just starts. When there is a newer
+  version, the game asks you before it starts:
+  - "Yes, update" downloads and installs it as described below, and starts
+    the new version by itself.
+  - "Not now" starts the game. The next start asks again.
+  - "Skip this version" starts the game, and that version is not asked about
+    again. A newer one is. "Check for updates" still offers the skipped one.
+    To take the skip back, empty skip_version under [Updates] in daytona.ini.
+  Nothing is installed without your yes. The question to GitHub carries the
+  game's name and version and nothing about you or your PC; GitHub sees your
+  internet address, as with any web page.
+  To switch this off: F4 > Updates > "Check at every start", or
+  check_at_start = false under [Updates] in daytona.ini. Nothing is asked of
+  GitHub then unless you press "Check for updates" or "Check now", or start
+  with --update.
+
+  To update when you want to: start "daytona.exe --update" (a shortcut with
+  --update at the end of its target, or from a command prompt), or press
+  "Check for updates" in the set-up window. The Updates page asks GitHub for the newest release and,
   when there is one, offers to download it, check its SHA-256 and put it in
   place: the program files next to daytona.exe are replaced, your game
   files, saved games and daytona.ini are not touched. "Restart now" then
@@ -348,13 +368,11 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
   update there is no Play in the old window any more. Only full releases
   are offered: never a pre-release, a draft, or a version with a suffix such
   as -rc1.
-  While playing: F4 > Updates > "Check now". It asks GitHub once, the game
-  keeps running, and the answer shows on the page. When a newer release
-  exists, "Quit and update" asks first (B takes it back), then ends the game
-  and starts it again on the set-up window's Updates page above, which
-  installs it with the game not running.
-  Nothing is asked of the network unless you press one of these buttons or
-  start with --update.
+  While playing: F4 > Updates > "Check for updates" > "Check now". It asks
+  GitHub once, the game keeps running, and the answer shows on the page. When
+  a newer release exists, "Quit and update" asks first (B takes it back),
+  then ends the game and starts it again on the set-up window's Updates page
+  above, which installs it with the game not running.
   An update that is cut off (a crash, a power cut) is put right by the next
   start: it checks every program file and brings back the old version when
   the new one is not whole. If it cannot, it says so and what to do, and does
@@ -372,16 +390,37 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
     folder and let it replace every file except daytona.ini, which holds your
     settings. Your saved games and game files stay. The same is the way to
     update by hand.
-  - The new version starts but does not work: once it has started, the old
-    one is gone. Get the version before it from the Releases page and unpack
-    that zip in the same way, every file except daytona.ini.
+  - The new version starts but does not work: go back to the one before it,
+    see below.
   Do not keep a file of your own named daytona.exe.old there: it is removed.
   (The update from v1.2.16 itself is still made by v1.2.16's own way, which
   has none of this.)
 
+GOING BACK TO THE VERSION BEFORE (Windows)
+  After an update the files it replaced are put in a folder named
+  "previous version" beside daytona.exe, if that can be done. To go back:
+  1. Start the new version once, if you have not, and close the game.
+  2. Open the folder "previous version". If daytona.exe is not in it, no
+     version was kept: copy nothing. Get the older version from the Releases
+     page and unpack that zip over the folder, every file except daytona.ini.
+  3. Copy everything in it over the files beside daytona.exe, subfolders too,
+     and let Windows replace the files that are there. Copy, do not move: the
+     folder stays as it is. _update_previous.txt can be left out.
+  4. Start the game.
+  If the version you went back to asks at its start too (v1.3.7 and newer),
+  it offers the newer version again. "Skip this version" stops that.
+  Your game files, saved games and daytona.ini are not in that folder, and
+  copying does not touch them. What the newer version has changed in them
+  stays changed. Files that only the newer version brought stay beside the
+  program.
+  The folder holds one version, and the next update replaces it. You may
+  delete it by hand while the game is closed. When a file is in use or the
+  folder cannot be written to, there may be none, or still an older one; the
+  log of the new version's first start says so.
+
 STARTED BY RECOMPLAUNCHER
-  The game leaves updates to the launcher then, and says so on the Updates
-  page. The game, daytona.ini, the saves, music\, cache\ and logs\ are all in
+  The game leaves updates to the launcher then, asks GitHub nothing at its
+  start, and says so on the Updates page. The game, daytona.ini, the saves, music\, cache\ and logs\ are all in
   the launcher's data folder, recompdata inside the game's folder.
   With "Skip Easy Setup", if you have saves in Documents\daytona and none, or
   older ones, in the launcher's folder, everything stays where it was:

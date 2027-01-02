@@ -35,7 +35,8 @@ constexpr bool kOnWindows = false;
 
 // DT_UPDATE_AUTO="install,restart" (test runs, and only with a stand-in for GitHub: RECOMP_UPDATE_TEST_URL): the Updates
 // page's buttons as if they were pressed. install: "Download and install"; restart: "Restart now"; cancel: "Cancel" while
-// it downloads; quit: "Quit" while the files are being exchanged.
+// it downloads; quit: "Quit" while the files are being exchanged. To the question at a start (DT_UPDATE_AT_START, main.cpp):
+// yes, not now, or skip.
 bool TestPresses(const char* button) {
   static const std::string wanted = [] {
     const char* v = pmenu::update::HasStandIn() ? std::getenv("DT_UPDATE_AUTO") : nullptr;
@@ -100,6 +101,20 @@ pmenu::SetupUpdates UpdatesOf(const SetupPlaces& at) {
     to.off = kUpdatesByLauncher;
   }
   to.installs = kOnWindows;
+  // What the program has asked by itself at its start (main.cpp, AskForNewerVersion). The answer goes where that of `check`
+  // goes: what the pages hand to `install` has no addresses.
+  to.at_start = [updater, start = at.start_check](pmenu::SetupRelease& answer) {
+    using Found = pmenu::update::StartCheck::Found;
+    const Found found = start.Look();
+    if (found == Found::kWaiting) {
+      return false;
+    }
+    updater->release = start.release();
+    answer = ReleaseOf(updater->release);
+    answer.skipped = found == Found::kSkipped;
+    return true;
+  };
+  to.keeps_previous = at.updater.keep_previous;
   // The only thing here that asks the network, and the pages call it only when the player wants to know.
   to.check = [updater] { updater->asked = pmenu::update::Check(updater->config); };
   to.checked = [updater](pmenu::SetupRelease& answer) {
