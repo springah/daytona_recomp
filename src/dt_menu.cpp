@@ -95,10 +95,14 @@ shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
             return pmenu::update::OpenInBrowser(updater, url);
         };
     }
-    // The page's own row for [Updates] check_at_start. The menu keeps the value with the others (dt_menu_settings.cpp), so
-    // it is saved as the menu closes, and "Undo changes" and "Reset all settings" know it.
-    page.check_at_start = [menu] { return menu->model().get_bool("check_at_start"); };
-    page.set_check_at_start = [menu](bool on) { menu->model().set("check_at_start", on ? "true" : "false"); };
+    // The page's own switch for [Updates] check_at_start, asked for every frame: the value is kept here in memory, and each
+    // change goes into daytona.ini at once. "Undo changes" and "Reset all settings" come by here too.
+    page.check_at_start = [picked = host.settings.picked] { return picked->check_at_start; };
+    page.set_check_at_start = [picked = host.settings.picked, save = host.save_check_at_start](bool on) {
+        if (picked->check_at_start == on) return;
+        picked->check_at_start = on;
+        save(on);
+    };
     page.pretend = shared::ScriptedRun();
     return page;
 }

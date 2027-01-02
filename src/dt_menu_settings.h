@@ -27,7 +27,8 @@ struct NativeIniSettings {
     std::string text_size = "normal";
     std::string anisotropic = "app";    // [Graphics] anisotropic_filtering: "app", "off", "1" (none), "2" .. "16"; at start
     bool gamma_ramp = false;            // [Graphics] gamma_ramp; at once
-    // [Updates] check_at_start, not the renderer's but kept the same way: what this start went by; at the next start.
+    // [Updates] check_at_start, not the renderer's but kept the same way. No setting of the menu's: its Updates page has the
+    // switch (dt_menu.cpp). Counts at the next start.
     bool check_at_start = true;
 };
 

@@ -3172,6 +3172,9 @@ protected:
             app_context().CallInUIThreadDeferred(std::move(fn));
         };
         host.updater = UpdaterConfig();
+        host.save_check_at_start = [this](bool on) {
+            SaveDaytonaIniKey(overlay_config_path_, "updates", "check_at_start", on ? "true" : "false");
+        };
         host.quit_and_update = [this] {
             if (!daytona::launcher::RestartOnUpdatePage(UpdaterConfig())) return false;
             RequestQuit("the menu: quit and update");

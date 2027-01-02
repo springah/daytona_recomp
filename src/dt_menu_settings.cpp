@@ -134,15 +134,6 @@ std::vector<Spec> ControlsSpecs() {
     return all;
 }
 
-std::vector<Spec> UpdatesSpecs(const SettingsHost& host) {
-    std::vector<Spec> all;
-    // No row of its own: the library's Updates page has the switch, with its own words (UpdatesOf in dt_menu.cpp).
-    all.push_back({Toggle(Base("check_at_start", "", "", "Updates", "check_at_start"),
-                          host.fresh.check_at_start ? "true" : "false", When::NextStart),
-                   [picked = host.picked] { return std::string(picked->check_at_start ? "true" : "false"); }, nullptr});
-    return all;
-}
-
 std::vector<Spec> DebugSpecs(const SettingsHost& host) {
     NativeIniSettings* const picked = host.picked;
     std::vector<Spec> all;
@@ -182,7 +173,6 @@ std::vector<HostSetting> Settings(const SettingsHost& host) {
     // (The keys' defaults are the ones they have in this run: SetKeyboardDefaults in main.cpp.)
     add(pmenu::rexglue::KeySettings(KeyRows()));
     add(pmenu::rexglue::WheelSettings(host.wheel));
-    add(UpdatesSpecs(host));
     add(DebugSpecs(host));
     return all;
 }

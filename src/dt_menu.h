@@ -41,6 +41,7 @@ struct Host {
     SettingsHost settings;
     std::function<rex::system::AchievementManager*()> achievements;   // null while no game runs
     pmenu::update::Config updater;
+    std::function<void(bool on)> save_check_at_start;    // into daytona.ini, [Updates] check_at_start
     // Ends the game and opens the set-up window's Updates page, which downloads and installs (Windows only); false when
     // the program could not be started again, and the game goes on.
     std::function<bool()> quit_and_update;
