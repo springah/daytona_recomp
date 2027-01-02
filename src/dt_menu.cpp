@@ -8,7 +8,7 @@
 #include "dt_menu_music.h"
 #include "dt_menu_wheel.h"
 #include "dt_plume.h"
-#include "launcher/launcher_dialog.h"   // UpdatesByLauncher
+#include "launcher/program_start.h"   // UpdatesByLauncher
 
 #include <ports_menu_rexglue/achievements_page.h>
 #include <ports_menu_rexglue/common_settings.h>

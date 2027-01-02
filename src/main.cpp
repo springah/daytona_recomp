@@ -21,6 +21,7 @@
 #include "launcher/game_source.h"
 #include "dt_data_folder.h"
 #include "launcher/launcher_dialog.h"
+#include "launcher/program_start.h"
 
 #include "update/self_update.h"
 
