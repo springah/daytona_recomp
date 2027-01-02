@@ -20,8 +20,8 @@
 #include "dt_shader_dump.h"
 #include "launcher/game_source.h"
 #include "dt_data_folder.h"
-#include "launcher/launcher_dialog.h"
 #include "launcher/program_start.h"
+#include "launcher/setup_host.h"
 
 #include "update/self_update.h"
 
@@ -46,6 +46,7 @@
 #include <ports_menu/fonts.h>
 #include <ports_menu/ports_menu.h>
 #include <ports_menu_rexglue/ini_edit.h>
+#include <ports_menu_rexglue/setup_dialog.h>
 #include <imgui.h>
 
 #include <atomic>
@@ -1635,8 +1636,8 @@ public:
     }
 
     ~DaytonaApp() override {
-        // The set-up window's frame ticker posts to the UI thread; it goes first.
-        StopSetupFrames();
+        // The set-up window's pictures are shown with what goes below; they end first.
+        setup_frames_.Stop();
         // Detach from the renderer BEFORE the overlay members destruct: it
         // holds raw pointers to them (the drawer, and `this` inside the
         // pre-draw hook), and its setters serialize against a present in
@@ -1792,7 +1793,7 @@ protected:
 
         // Who draws it. With the emulated renderer the SDK has a drawer and a presenter that
         // repaints by itself. Under the native renderer the app owns the overlay and nothing
-        // presents before the game runs, so this app shows the frames itself (SetupTick).
+        // presents before the game runs, so this app shows the pictures itself (setup_frames_).
         rex::ui::ImGuiDrawer* drawer = imgui_drawer();
         const bool own_frames = drawer == nullptr && g_native_renderer;
         if (own_frames) {
@@ -1810,27 +1811,26 @@ protected:
             return defaults;
         }
 
-        launcher::LauncherDialog::Env env;
-        env.exe_dir = exe_dir;
-        env.base_dir = base_dir;
-        env.assets_dir = install_dir;
-        env.current_root = defaults.game_data_root;
-        env.current_is_in_place = g_root_source == RootSource::kIni;
-        env.missing_game_path = g_missing_game_path;
-        env.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
-        env.native_window = window() ? window()->GetNativeWindowHandle() : nullptr;
-        env.gamedata = launcher::ScanGamedata(base_dir);
-        env.images.push_back({"Daytona USA (Xbox Live Arcade)", dt_game_files::kGameSha1});
-        env.auto_source = rex::to_path(auto_source);
-        env.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
-        env.update = UpdaterConfig();
-        env.open_update = update_asked;
-        if (by_launcher) env.no_updates = launcher::kUpdatesByLauncher;
-        env.old_saves = dt_data_folder::OldSaves();
-        env.pick_font = &PickNoticeFont;
-        env.reason = !auto_source.empty() || asked || damaged ? launcher::LauncherDialog::Reason::kAsked
-                     : game_missing ? launcher::LauncherDialog::Reason::kGameMissing
-                                    : launcher::LauncherDialog::Reason::kNoGame;
+        launcher::SetupPlaces at;
+        at.exe_dir = exe_dir;
+        at.base_dir = base_dir;
+        at.install_dir = install_dir;
+        at.game_root = defaults.game_data_root;
+        at.native_window = window() ? window()->GetNativeWindowHandle() : nullptr;
+        at.version = DAYTONA_UPDATE_STR(DAYTONA_VERSION);
+        at.updater = UpdaterConfig();
+        at.gamedata = launcher::ScanGamedata(base_dir);
+        pmenu::SetupHost host = launcher::MakeSetupHost(at);
+        host.game_in_place = g_root_source == RootSource::kIni;
+        host.missing_path = g_missing_game_path;
+        host.auto_source = rex::to_path(auto_source);
+        host.auto_no_copy = REXCVAR_GET(daytona_setup_no_copy);
+        host.open_updates = update_asked;
+        host.warning = dt_data_folder::OldSaves();
+        host.pick_font = &PickNoticeFont;
+        host.reason = !auto_source.empty() || asked || damaged ? pmenu::SetupReason::Asked
+                      : game_missing                           ? pmenu::SetupReason::GameMissing
+                                                               : pmenu::SetupReason::NoGame;
         REXLOG_WARN("Launcher: set-up window opens ({}; game data root {}; gamedata has {} file(s); "
                     "drawn by {})",
                     !auto_source.empty() ? "scripted source"
@@ -1839,28 +1839,29 @@ protected:
                     : asked              ? "asked for"
                     : damaged            ? "the game is damaged"
                                          : "no default.xex",
-                    rex::path_to_utf8(defaults.game_data_root), env.gamedata.files.size(),
+                    rex::path_to_utf8(defaults.game_data_root), at.gamedata.files.size(),
                     own_frames ? "the native renderer" : "the SDK's presenter");
-        env.on_quit = [this] { RequestQuit("set-up window"); };
+        // (Called while the window is drawn, and it may end the process there and then.)
+        host.quit = [this] { RequestQuit("set-up window"); };
         if (damaged) {
             rex::ShowOrLogMessageBox(rex::SimpleMessageBoxType::Error, damaged->box);   // (the error output)
             damage_shown_ = true;
-            env.damaged = damaged->page;
+            host.damaged = damaged->page;
         }
         if (damage_on_page) {
-            env.why_not = [this](const std::filesystem::path& game) {
+            host.why_not = [this](const std::filesystem::path& game) {
                 auto why = dt_game_files::WhyNot(game);
                 damage_shown_ = why.has_value();
                 return why ? why->page : std::string();
             };
         }
-        env.whole = [this](const std::filesystem::path& game) {
+        host.whole = [this](const std::filesystem::path& game) {
             const bool whole = !dt_game_files::WhyNot(game);
             if (whole) damage_shown_ = false;   // put right by hand while the window was open
             return whole;
         };
         // (Called after every set-up that worked.)
-        env.on_remember_game = [this, ini = overlay_config_path_, base_dir](const std::filesystem::path& game) {
+        host.remember_game = [this, ini = overlay_config_path_, base_dir](const std::filesystem::path& game) {
             damage_shown_ = false;
             std::string text = game.empty() ? std::string() : IniGamePathText(base_dir, game);
             if (text.find_first_of("#;") != std::string::npos) {
@@ -1878,8 +1879,8 @@ protected:
         };
         // Play hands the paths to the SDK. Deferred, so the runtime is constructed outside the
         // ImGui frame that pressed the button; the game starts in this same process.
-        env.on_play = [this, resume = std::move(resume), defaults, own_frames,
-                       asked_before = damage_on_page](const std::filesystem::path& game_root) {
+        host.play = [this, resume = std::move(resume), defaults, own_frames,
+                     asked_before = damage_on_page](const std::filesystem::path& game_root) {
             REXLOG_WARN("Launcher: Play; starting the game from {}",
                         rex::path_to_utf8(game_root.empty() ? defaults.game_data_root : game_root));
             rex::PathConfig paths = defaults;
@@ -1890,7 +1891,7 @@ protected:
                 // One more frame, now with no dialog on it: the window is cleared while the
                 // game loads, instead of showing the set-up window's last frame.
                 if (own_frames) dt_plume::PresentOverlayOnly();
-                StopSetupFrames();
+                setup_frames_.Stop();   // from here on the renderer is the game's alone
                 if (!looked_at) dt_game_files::EndIfDamaged(paths.game_data_root);
                 damage_shown_ = false;   // a game that starts is closed like any other
                 resume(paths);
@@ -1901,27 +1902,44 @@ protected:
         }
         ArmQuitAfter();
         if (own_frames) {
-            // The dialog is made by the first tick that gets a frame on screen (the font atlas is
-            // uploaded by a frame with no dialog in it; see dt_plume::PresentOverlayOnly).
-            setup_env_ = std::make_unique<launcher::LauncherDialog::Env>(std::move(env));
-            StartSetupFrames();
+            // The dialog is made by the first picture that gets on screen (the font atlas is
+            // uploaded by a picture with no dialog in it; see dt_plume::PresentOverlayOnly).
+            setup_frames_.Start(
+                app_context(), drawer, std::move(host),
+                [this] {
+                    RefreshDisplay();   // the game's own hook for it is not there yet
+                    return dt_plume::PresentOverlayOnly();
+                },
+                // Five seconds without a picture (X11 shows a window late; or there is no device at all): on the old
+                // way, where the SDK says what is missing.
+                [this, update_asked](pmenu::SetupHost&& unused) {
+                    if (update_asked) UpdateByMessageBoxes();
+                    unused.play({});
+                });
         } else {
-            new launcher::LauncherDialog(drawer, std::move(env));
+            new pmenu::rexglue::SetupDialog(drawer, std::move(host));   // (the SDK deletes it)
         }
         return std::nullopt;
     }
 
     // A file dropped on the window goes into the set-up window's list (one file per event).
     void OnFileDrop(rex::ui::FileDropEvent& e) override {
-        if (auto* dialog = daytona::launcher::LauncherDialog::instance()) {
+        if (auto* pages = SetupPagesUp()) {
             REXLOG_WARN("Launcher: file dropped: {}", rex::path_to_utf8(e.filename()));
-            dialog->AddSource(e.filename());
+            pages->add_source(e.filename());
         }
     }
 
     void OnWindowFocusChanged(bool focused) override {
         if (!focused) return;
-        if (auto* dialog = daytona::launcher::LauncherDialog::instance()) dialog->LookAgain();
+        if (auto* pages = SetupPagesUp()) pages->look_again();
+    }
+
+    // The set-up window's pages while it is up, else null (UI thread; asked each time, never kept). Not through
+    // setup_frames_: a developer's build can have the window on the SDK's presenter, without them.
+    static pmenu::SetupPages* SetupPagesUp() {
+        auto* dialog = pmenu::rexglue::SetupDialog::Current();
+        return dialog != nullptr ? &dialog->pages() : nullptr;
     }
 
     void OnPreSetup(rex::RuntimeConfig& config) override {
@@ -2276,7 +2294,7 @@ protected:
             rex::FlushAndEndProcess(rex::system::kDiscErrorExitCode);
         }
         if (!damage_shown_) return;
-        StopSetupFrames();
+        setup_frames_.Stop();
         rex::FlushAndEndProcess(dt_game_files::kDamaged);
     }
 
@@ -2287,28 +2305,30 @@ protected:
     // Every way out asks this first (UI thread). False while the set-up window's update is exchanging the program's
     // files: the window then stays and closes by itself as soon as that is over, or after 15 s (an exchange that was
     // cut off is put right at the next start: FinishUpdate). When the install failed it stays, to say so.
+    //
+    // Two are asked, and both have to agree. The updater's own hold comes first, every time: with it no exchange can
+    // begin any more, which the window's pages could not promise, as the updater has a thread of its own. Then the
+    // pages, every time in this order, will_close and exchange: each of their answers but GoesOn is given once.
     bool MayEnd() {
         using clock = std::chrono::steady_clock;
-        if (recomp::update::HoldExit()) {
-            using daytona::launcher::LauncherDialog;
-            LauncherDialog* const dialog = end_asked_ != clock::time_point{} ? LauncherDialog::instance() : nullptr;
-            if (dialog == nullptr) return true;
-            const auto ended = dialog->HowTheExchangeEnded();
-            if (ended == LauncherDialog::AfterExchange::kDone) {
-                REXLOG_WARN("update: the files are in place; closing now");
-                return true;
-            }
-            recomp::update::ReleaseExit();
-            if (ended == LauncherDialog::AfterExchange::kFailed) {
-                REXLOG_WARN("update: the install failed; the window stays open to say so");
-                end_asked_ = {};
-                return false;
-            }
+        const bool held = recomp::update::HoldExit();
+        auto exchange = pmenu::SetupExchange::None;
+        if (auto* pages = SetupPagesUp()) {
+            pages->will_close(true);
+            exchange = pages->exchange();
         }
+        if (exchange == pmenu::SetupExchange::Failed) {
+            if (held) recomp::update::ReleaseExit();
+            REXLOG_WARN("update: the install failed; the window stays open to say so");
+            end_asked_ = {};
+            return false;
+        }
+        if (exchange == pmenu::SetupExchange::Done) REXLOG_WARN("update: the files are in place; closing now");
+        if (held && exchange != pmenu::SetupExchange::GoesOn) return true;
+        if (held) recomp::update::ReleaseExit();   // the exchange is over, but the pages have not taken the answer yet
         if (end_asked_ == clock::time_point{}) {
             end_asked_ = clock::now();
             REXLOG_WARN("update: asked to close while the files are being exchanged; waiting for that");
-            if (auto* dialog = daytona::launcher::LauncherDialog::instance()) dialog->WillClose();
         }
         if (clock::now() - end_asked_ >= std::chrono::seconds(15)) {
             REXLOG_WARN("update: the exchange of the files did not end in 15 s; closing now");
@@ -3013,83 +3033,6 @@ protected:
         dt_plume::SetOverlayPrepare([this] { settings_menu_->PrepareOverlay(); });
     }
 
-    // ── The set-up window's frames under the native renderer ───────────────
-    // The set-up window is an overlay dialog, and the native renderer only
-    // composites the overlay when the guest presents; before the game runs
-    // nothing does. So while it is up, a small thread asks the UI thread for a
-    // frame about sixty times a second and the UI thread shows one
-    // (dt_plume::PresentOverlayOnly). Everything the dialog does therefore
-    // happens on the UI thread, as in the sibling ports, where the SDK's
-    // presenter does this job.
-    //
-    // The next tick is asked for only after the last one has ENDED and the
-    // window has had a moment of its own. Up to v1.3.4 a tick was asked for
-    // while one still ran, and the SDK's UI loop then ran what was asked of it
-    // until nothing was left: where one frame took as long as the asking's
-    // period (a display the driver makes every present wait for, a slow or
-    // busy PC) it never found its queue empty, and the window took no click
-    // and no key and was "not responding". The SDK's window loop now runs
-    // only what was queued when it is woken, but closing the window and the
-    // quit still run the queue until it is empty, so this rule stays: it is
-    // what lets a close end.
-    void StartSetupFrames() {
-        if (setup_frames_thread_.joinable()) return;
-        setup_frames_stop_.store(false);
-        setup_frames_active_ = true;
-        setup_frames_thread_ = std::thread([this] {
-            using clock = std::chrono::steady_clock;
-            constexpr auto kPeriod = std::chrono::milliseconds(16);   // about sixty a second
-            constexpr auto kRest = std::chrono::milliseconds(4);      // the window's own turn
-            auto last_asked = clock::now() - kPeriod;
-            while (!setup_frames_stop_.load()) {
-                const bool idle = !setup_tick_queued_.load();
-                const clock::time_point ended{clock::duration(setup_tick_ended_.load())};
-                const auto now = clock::now();
-                if (idle && now - last_asked >= kPeriod && now - ended >= kRest) {
-                    setup_tick_queued_.store(true);
-                    last_asked = now;
-                    app_context().CallInUIThreadDeferred([this] {
-                        SetupTick();
-                        // In this order: the time first, so that nothing is asked for between the two.
-                        setup_tick_ended_.store(clock::now().time_since_epoch().count());
-                        setup_tick_queued_.store(false);
-                    });
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            }
-        });
-    }
-
-    // UI thread (or the destructor). After this no tick shows a frame, so the
-    // renderer is the guest's alone from the game's first frame on.
-    void StopSetupFrames() {
-        setup_frames_active_ = false;
-        setup_frames_stop_.store(true);
-        if (setup_frames_thread_.joinable()) setup_frames_thread_.join();
-    }
-
-    // UI thread, one per frame while the set-up window is up.
-    void SetupTick() {
-        if (!setup_frames_active_) return;
-        RefreshDisplay();   // the game's own hook for it is not there yet
-        const bool shown = dt_plume::PresentOverlayOnly();
-        if (setup_env_ == nullptr) return;   // the dialog is up; that was its frame
-        if (shown) {
-            new daytona::launcher::LauncherDialog(overlay_imgui_.get(), std::move(*setup_env_));
-            setup_env_.reset();
-            return;
-        }
-        // No frame yet: a window that has no size so far (X11 maps it late), or no device at
-        // all. Give it five seconds, then start the old way, where the SDK says what is missing.
-        if (++setup_frames_failed_ < 300) return;
-        if (setup_env_->open_update) UpdateByMessageBoxes();
-        REXLOG_WARN("Launcher: the native renderer could not show the set-up window; starting "
-                    "without it");
-        auto resume = std::move(setup_env_->on_play);
-        setup_env_.reset();
-        if (resume) resume({});
-    }
-
     std::unique_ptr<rex::ui::ImmediateDrawer> OnCreateImmediateDrawer() override {
         // Detached-overlay mode: the plume plugin declines presentation, so the
         // SDK asks the app for a renderer for its own UI. See dt_plume's
@@ -3166,16 +3109,14 @@ private:
     std::chrono::steady_clock::time_point end_asked_{};   // MayEnd: when it first had to say no
     bool end_retry_ = false;                              // MayEnd: it asks again by itself
 
-    // The set-up window's frames (StartSetupFrames). setup_env_ holds the dialog's
-    // settings until the first frame is on screen and the dialog is made.
-    std::unique_ptr<daytona::launcher::LauncherDialog::Env> setup_env_;
-    std::thread setup_frames_thread_;
-    std::atomic<bool> setup_frames_stop_{false};
-    std::atomic<bool> setup_tick_queued_{false};   // a tick is asked for or running
-    std::atomic<std::chrono::steady_clock::rep> setup_tick_ended_{0};   // when the last one came back
-    bool damage_shown_ = false;          // EndIfDamageShown; UI thread only
-    bool setup_frames_active_ = false;   // UI thread only
-    int setup_frames_failed_ = 0;
+    // The set-up window's pictures under the native renderer. The set-up window is a dialog on the
+    // overlay, which that renderer puts on screen only when the game presents, and before the game runs
+    // nothing does. So while the window is up these show one picture after another on the UI thread
+    // (dt_plume::PresentOverlayOnly), as the SDK's presenter does for a game that it draws. They hold
+    // what the window is told (SetupHost) until the first picture is on screen and the dialog is made.
+    // Below the overlay's drawer, so that they go before it.
+    pmenu::rexglue::SetupFrames setup_frames_;
+    bool damage_shown_ = false;   // EndIfDamageShown; UI thread only
 };
 
 REX_DEFINE_APP(daytona, DaytonaApp::Create)

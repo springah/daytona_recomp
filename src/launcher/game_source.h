@@ -19,27 +19,28 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
+namespace pmenu {
+class SetupProgress;  // ports_menu/setup_pages.h
+}
+
 namespace daytona::launcher {
 
-// What the worker tells the screen. Lines are appended under the mutex; the UI copies them out each frame.
+// What the worker tells the screen: a front for the set-up pages' own SetupProgress, which has the lock. It waits for
+// nobody. Good for as long as that one is, which is until the install returns.
 struct Progress {
-  std::mutex mutex;
-  std::vector<std::string> lines;
-  float fraction = -1.0f;  // -1 = unknown (indeterminate bar)
-  std::string current;     // the item being worked on
-  std::atomic<bool> cancel{false};
-  bool quiet = false;  // Say() does not write to the log (the quick look at the Setup page)
+  explicit Progress(pmenu::SetupProgress& screen);
 
-  void Log(std::string line);  // the screen only
+  pmenu::SetupProgress& screen;
+  std::atomic<bool>& cancel;  // the screen's: "Cancel" was pressed, or the window goes
+  bool quiet = false;         // Say() does not write to the log (the quick look at the Setup page)
+
   void Say(std::string line);  // the screen and the log, as "Launcher: <line>"
-  void SetFraction(float f);
-  void SetCurrent(std::string text);
-  std::vector<std::string> Snapshot(float& fraction_out, std::string& current_out);
+  void SetFraction(float f);   // below 0: unknown
+  void SetCurrent(std::string text);  // the item being worked on
 };
 
 // A game executable this program holds the code for. The recompiled code is valid for exactly the default.xex it was

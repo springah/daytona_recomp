@@ -225,9 +225,10 @@ set(DAYTONA_SOURCES
     # daytona.exe. Shown when the game data root holds no default.xex.
     src/launcher/file_picker.cpp
     src/launcher/game_source.cpp
-    src/launcher/launcher_dialog.cpp
     # What the settings menu and main.cpp share with it: the restart on its Updates page, RecompLauncher, a message box.
     src/launcher/program_start.cpp
+    # What the window's pages (ports_menu's) are told of this game.
+    src/launcher/setup_host.cpp
     src/launcher/tar_extract.cpp
     src/stubs.cpp
     # Steering wheel: the game's wheel reader, fed from the SDK's wheel (SDL).

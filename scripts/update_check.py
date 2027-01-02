@@ -9,7 +9,7 @@ The two other builds: configure with -DDAYTONA_TEST_VERSION=9.9.9 (8.8.8) into a
 Everything happens in a scratch folder (--out, default out/update_check): a made-up install with the player's own
 daytona.ini, and a release of version 9.9.9 whose zip a small server in this script hands out on 127.0.0.1, in GitHub's
 place (RECOMP_UPDATE_TEST_URL; the updater accepts no other host then). Nothing is asked of GitHub, no browser is opened,
-no key or pad is played: the set-up window's buttons are "pressed" by DT_UPDATE_AUTO (src/launcher/launcher_dialog.cpp),
+no key or pad is played: the set-up window's buttons are "pressed" by DT_UPDATE_AUTO (src/launcher/setup_host.cpp),
 which cannot press "Open the release page". Do not drive that page by a scripted pad instead: a wrong step opens it. The
 bundle holds four files the real one does not have, three .dll and one text in a folder: nothing loads them, they stand for
 the other files of a version.
