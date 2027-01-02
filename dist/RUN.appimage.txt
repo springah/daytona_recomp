@@ -136,8 +136,8 @@ SETTINGS
   "Check for updates" or "Check now", or start with --update. skip_version
   there names a version you do not want to hear of, such as v1.2.3.
 
-  "Check for updates" on the Updates page, then "Check now", asks GitHub once
-  whether a newer release exists (the game keeps running). When there is one,
+  "Check now" on the Updates page asks GitHub once whether a newer release
+  exists (the game keeps running). When there is one,
   the page shows the release page's address, and in Desktop Mode "Open
   release page" opens it in your browser; nothing is downloaded, a new
   version is a new AppImage that you put in this one's place. Only full

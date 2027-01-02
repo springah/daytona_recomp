@@ -360,19 +360,19 @@ UPDATES (Windows; macOS and Steam Deck / Linux only check, see above)
 
   To update when you want to: start "daytona.exe --update" (a shortcut with
   --update at the end of its target, or from a command prompt), or press
-  "Check for updates" in the set-up window. The Updates page asks GitHub for the newest release and,
-  when there is one, offers to download it, check its SHA-256 and put it in
-  place: the program files next to daytona.exe are replaced, your game
-  files, saved games and daytona.ini are not touched. "Restart now" then
-  starts the new version. Before that Play starts the one you have; after the
-  update there is no Play in the old window any more. Only full releases
-  are offered: never a pre-release, a draft, or a version with a suffix such
-  as -rc1.
-  While playing: F4 > Updates > "Check for updates" > "Check now". It asks
-  GitHub once, the game keeps running, and the answer shows on the page. When
-  a newer release exists, "Quit and update" asks first (B takes it back),
-  then ends the game and starts it again on the set-up window's Updates page
-  above, which installs it with the game not running.
+  "Check for updates" in the set-up window. The Updates page asks GitHub for
+  the newest release and, when there is one, offers to download it, check its
+  SHA-256 and put it in place: the program files next to daytona.exe are
+  replaced, your game files, saved games and daytona.ini are not touched.
+  "Restart now" then starts the new version. Before that Play starts the one
+  you have; after the update there is no Play in the old window any more.
+  Only full releases are offered: never a pre-release, a draft, or a version
+  with a suffix such as -rc1.
+  While playing: F4 > Updates > "Check now". It asks GitHub once, the game
+  keeps running, and the answer shows on the page. When a newer release
+  exists, "Quit and update" asks first (B takes it back), then ends the game
+  and starts it again on the set-up window's Updates page above, which
+  installs it with the game not running.
   An update that is cut off (a crash, a power cut) is put right by the next
   start: it checks every program file and brings back the old version when
   the new one is not whole. If it cannot, it says so and what to do, and does

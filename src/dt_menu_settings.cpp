@@ -136,9 +136,8 @@ std::vector<Spec> ControlsSpecs() {
 
 std::vector<Spec> UpdatesSpecs(const SettingsHost& host) {
     std::vector<Spec> all;
-    all.push_back({Toggle(Base("check_at_start", "Check at every start",
-                               "Asks GitHub once at each start, for 3 seconds at most. Off: only when you press Check now.",
-                               "Updates", "check_at_start"),
+    // No row of its own: the library's Updates page has the switch, with its own words (UpdatesOf in dt_menu.cpp).
+    all.push_back({Toggle(Base("check_at_start", "", "", "Updates", "check_at_start"),
                           host.fresh.check_at_start ? "true" : "false", When::NextStart),
                    [picked = host.picked] { return std::string(picked->check_at_start ? "true" : "false"); }, nullptr});
     return all;

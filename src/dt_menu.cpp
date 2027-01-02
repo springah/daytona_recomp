@@ -95,6 +95,10 @@ shared::UpdatesHost UpdatesOf(const Host& host, GameMenu* menu) {
             return pmenu::update::OpenInBrowser(updater, url);
         };
     }
+    // The page's own row for [Updates] check_at_start. The menu keeps the value with the others (dt_menu_settings.cpp), so
+    // it is saved as the menu closes, and "Undo changes" and "Reset all settings" know it.
+    page.check_at_start = [menu] { return menu->model().get_bool("check_at_start"); };
+    page.set_check_at_start = [menu](bool on) { menu->model().set("check_at_start", on ? "true" : "false"); };
     page.pretend = shared::ScriptedRun();
     return page;
 }
@@ -158,16 +162,7 @@ void AddPages(pmenu::Menu& menu, GameMenu* owner, const Host& host) {
             return rows;
         });
     } else {
-        // The library's page is one step in: it takes no row of the game's, and the switch belongs here.
-        menu.add_category("Updates", [&menu, updates = UpdatesOf(host, owner)] {
-            std::vector<Row> rows;
-            rows.push_back(Row::open_page("Check for updates", [&menu, updates] {
-                return shared::MakeUpdatesPage(menu, "Check for updates", updates);
-            }));
-            rows.back().help = "Whether a newer version is out, and how to get it. The page has the button.";
-            rows.push_back(Row::setting("check_at_start"));
-            return rows;
-        });
+        menu.add_page("Updates", shared::MakeUpdatesPage(menu, "Updates", UpdatesOf(host, owner)));
     }
     menu.add_category("Debug", [owner, logs_dir = host.logs_dir, log_name = host.log_name] {
         std::vector<Row> rows = SettingRows({"texture_filtering", "console_colours", "menu_text_size", "key_hints",
