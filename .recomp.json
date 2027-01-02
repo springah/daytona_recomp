@@ -1,0 +1,20 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Daytona USA",
+  "wikidata": "Q1326048",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "serial": "58410B1D"
+  },
+  "status": "released",
+  "targets": ["Windows", "Linux", "macOS", "Steam Deck"],
+  "toolchain": "Rexglue",
+  "launchers": [
+    { "path": "recomplauncher.json", "format": "RecompLauncher" }
+  ],
+  "help": [
+    "Testers for local network play",
+    "Reports from steering wheel owners"
+  ]
+}
