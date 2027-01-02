@@ -29,6 +29,10 @@ The groups (--only):
   J  the message boxes: never on the screen here, their text is read from the log
   K  dxcompiler.dll and dxil.dll, for a port that ships them: no install, whole or cut off, loses them
   L  the new files taken away or changed right after they came in; write-protected files; a folder with foreign letters; a torn list
+  M  the check at every start (DT_UPDATE_AT_START=1 makes these unattended runs ask): the question before the game with its three
+     answers, an answer that never comes, the switch, RecompLauncher, the window closed while the start waits
+
+After an update the version before has to be in the folder "previous version", whole, wherever an update went through to its end.
 
 "In n cases" at the end counts the situations; one case is several checks, and a good part of them only confirms its set-up.
 "The game starts" means that its menu was made and that it ended with code 0; nobody looks at a picture.
@@ -54,6 +58,7 @@ from ctypes import wintypes
 
 EXE = "daytona.exe"
 OWNER, REPO, PREFIX, TAG = "springah", "daytona_recomp", "Daytona-USA-PC-", "v9.9.9"
+PREVIOUS, PREVIOUS_LIST = "previous version", "_update_previous.txt"  # where the version before an update is kept
 MARK = "update_check_folder.txt"  # only a folder with this file in it is ever emptied
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -103,6 +108,7 @@ class Server:
         self.releases = b"[]"
         self.files = {}
         self.slow = False
+        self.late = 0  # seconds before the list of releases is answered
         self.requests = []
         outer = self
 
@@ -117,14 +123,16 @@ class Server:
                 else:
                     body = outer.files.get(path)
                 outer.requests.append((path, 404 if body is None else 200))
+                if outer.late and path.endswith("/releases"):
+                    time.sleep(outer.late)
                 if body is None:
                     self.send_error(404)
                     return
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
                 step = 200000 if outer.slow and len(body) > 1000000 else len(body)
                 try:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
                     for i in range(0, len(body), max(step, 1)):
                         self.wfile.write(body[i : i + step])
                         if step < len(body):
@@ -203,6 +211,7 @@ class Check:
         if ini is not None:
             self.write("daytona.ini", ini.encode())
         self.server.slow = False
+        self.server.late = 0
         self.server.requests.clear()
         self.server.release(TAG, self.zip, self.sha)
 
@@ -235,8 +244,11 @@ class Check:
                     self.write(name, z.read(entry))
 
     def left(self):
+        """What an update should not leave behind. (The version before is meant to stay: want_kept.)"""
         found = []
         for base, folders, names in os.walk(self.inst):
+            if base == self.inst and PREVIOUS in folders:
+                folders.remove(PREVIOUS)
             for n in folders + names:
                 if n.endswith((".old", ".new")) or n.startswith("_update_"):
                     found.append(os.path.relpath(os.path.join(base, n), self.inst))
@@ -253,6 +265,23 @@ class Check:
     def want_whole(self, version):
         wrong = self.differences(version)
         self.want("the folder is the whole %s version" % version, not wrong, ", ".join(wrong))
+
+    def want_kept(self, kept=True):
+        """After the first start of a new version that was found whole: the version before it, in its folder. kept=False: it could not be
+        kept, because one of its program files is gone; then there is no half a version either."""
+        if not kept:
+            self.want_log("the log says that the version before could not be kept", r'the version before could not be kept in "previous version"')
+            self.want("there is no half of it", not os.path.exists(self.path(PREVIOUS)))
+            return
+        self.want_log("the log says that the version before is kept", r'; v[0-9.]+ is kept in "previous version"')
+        wrong = []
+        for name, sha in self.versions["old"].items():
+            path = self.path(PREVIOUS + "/" + name)
+            if not os.path.isfile(path) or digest(path) != sha:
+                wrong.append(name)
+        self.want("the version before is kept, whole", not wrong, ", ".join(wrong))
+        self.want("with its list", (self.read(PREVIOUS + "/" + PREVIOUS_LIST) or b"").replace(b"\r\n", b"\n").endswith(b"\nend\n"))
+        self.want("the player's ini is not in it", self.read(PREVIOUS + "/daytona.ini") is None)
 
     def want_tidy(self):
         self.want("nothing is left behind", not self.left(), ", ".join(self.left()))
@@ -359,14 +388,17 @@ class Check:
         code = self.install(swap=swap)
         self.want("the process died inside the exchange (%s)" % swap, code == 77 and self.read("_update_swap.txt"), "exit code %s" % code)
 
-    def want_start(self, version, line=None, tidy=True):
-        """A plain start: the whole version, the game comes up, the player's ini as it was."""
+    def want_start(self, version, line=None, tidy=True, kept=True):
+        """A plain start: the whole version, the game comes up, the player's ini as it was. Where it is the first one of a new version, the
+        version before is kept (`kept`: see want_kept)."""
         ini = self.read("daytona.ini")
         code = self.collect(self.start())
         if line:
             self.want_log("the start says what it did", line)
         self.want("the game starts and ends by itself", code == 0 and "settings menu is in use" in self.log, "exit code %s" % code)
         self.want_whole(version)
+        if re.search(r"the update to \S+ is whole", self.log):
+            self.want_kept(kept)
         if tidy:
             self.want_tidy()
         self.want("daytona.ini is untouched", self.read("daytona.ini") == ini)
@@ -459,6 +491,7 @@ class Check:
         self.want_log("it checked the files first", r"the update to v9\.9\.9 is whole: 4 program file\(s\) checked, finished")
         self.want("the game came up in it", "settings menu is in use" in self.log)
         self.want_whole("new")
+        self.want_kept()
         self.want_tidy()
         self.want("daytona.ini is the player's", self.read("daytona.ini") == INI.encode())
         self.want_start("new")
@@ -543,10 +576,13 @@ class Check:
                                  creationflags=0x4)  # CREATE_SUSPENDED
         try:
             self.finished(self.start(update=True, press="install,quit", seconds=20))
+            self.log = ""
             self.finished(self.start())  # the new version's first start
             self.want_whole("new")
-            self.want("only the old exe is still there, on the list", sorted(self.left()) == ["_update_old.txt", "daytona.exe.old"],
-                      ", ".join(self.left()))
+            # Windows lets a program that runs be moved within its disk: the old exe goes where the version before is kept.
+            self.log += self.peek()
+            self.want_kept()
+            self.want_tidy()
         finally:
             other.kill()
             other.wait()
@@ -706,7 +742,7 @@ class Check:
         self.write("part_a.dll", b"torn")
         self.want_stop(r"neither whole and new nor whole and old", r"Unpack the game's download .* every file except daytona\.ini")
         self.unpack_over()
-        self.want_start("new", r"the update to v9\.9\.9 is whole")
+        self.want_start("new", r"the update to v9\.9\.9 is whole", kept=False)
         if self.args.third:
             self.cut_short("F6 a third version unpacked over it", "die:3")
             self.put("third", self.args.third)
@@ -956,7 +992,7 @@ class Check:
                   and self.read("_update_swap.txt"))
         self.want_stop(r"part_b\.dll is there neither whole and new nor whole and old", "Unpack the game's download")
         self.unpack_over()
-        self.want_start("new", r"the update to v9\.9\.9 is whole")
+        self.want_start("new", r"the update to v9\.9\.9 is whole", kept=False)
         self.fresh("L11 a write-protected library that cannot be put back at once")
         os.chmod(self.path("part_a.dll"), 0o444)
         old_b = self.hold("part_b.dll", 1)  # the install fails at this one
@@ -978,8 +1014,111 @@ class Check:
         kernel32.CloseHandle(handle)
         self.want_start("old", r"an update was cut short")
 
+    def asking(self, press="", seconds=8, **more):
+        """A start that asks the stand-in by itself; `press`: the answer to the question, "yes", "not now" or "skip"."""
+        env = dict(more.pop("more", {}), DT_UPDATE_AT_START="1")
+        return self.start(press=press, seconds=seconds, more=env, **more)
+
+    def asked(self):
+        """How often the stand-in was asked for the list of releases."""
+        return len([p for p, _ in self.server.requests if p.endswith("/releases")])
+
+    def want_game(self, code, question):
+        """The game came up, with or without the question before it, and the old version and the player's ini are as they were."""
+        self.want("the question %s" % ("came first" if question else "did not come"),
+                  question == bool(re.search(r"Launcher: update question: v", self.log)))
+        self.want("the game starts and ends by itself", code == 0 and "settings menu is in use" in self.log, "exit code %s" % code)
+        self.want_whole("old")
+        self.want("nothing is downloaded", not any(".zip" in p for p, _ in self.server.requests))
+
+    def group_M(self):
+        ini = INI.encode()
+        line = r"update check at start: "
+        self.fresh("M1 yes")
+        self.collect(self.asking("yes", seconds=25))
+        self.want_log("the question comes", r"Launcher: update question: v9\.9\.9")
+        self.want_log("it is installed", r"update install: Updated to v9\.9\.9")
+        self.want_log("the new version starts by itself", r"the updated program was started; closing this one")
+        self.want("the game came up in it", "settings menu is in use" in self.log)
+        self.want_whole("new")
+        self.want_kept()
+        self.want_tidy()
+        self.want("daytona.ini is untouched", self.read("daytona.ini") == ini)
+        self.want("one question to the stand-in", self.asked() == 1, str(self.asked()))
+        self.fresh("M2 not now")
+        for which in ("the first start", "the next one, which asks again"):
+            self.server.requests.clear()
+            self.say("   " + which)
+            self.want_game(self.collect(self.asking("not now")), question=True)
+            self.want("one question to the stand-in", self.asked() == 1, str(self.asked()))
+            self.want("daytona.ini is untouched", self.read("daytona.ini") == ini)
+        self.want_tidy()
+        self.fresh("M3 skip")
+        self.want_game(self.collect(self.asking("skip")), question=True)
+        skipped = ini + b"\n[Updates]\nskip_version = v9.9.9\n"
+        self.want("daytona.ini has the skipped version and is else as it was", self.read("daytona.ini") == skipped, repr(self.read("daytona.ini")))
+        self.want_game(self.collect(self.asking("yes")), question=False)
+        self.want_log("the log says why", line + r"v9\.9\.9 is out, and the player skipped it")
+        self.collect(self.start(update=True))
+        self.want_log("the Updates page offers it all the same", r"update check: v9\.9\.9 is available")
+        self.server.release("v10.0.0", self.zip, self.sha)
+        self.server.requests.clear()
+        self.want_game(self.collect(self.asking("not now")), question=True)
+        self.want_log("a newer one is asked about", r"Launcher: update question: v10\.0\.0")
+        self.want("daytona.ini still has the skipped version", self.read("daytona.ini") == skipped)
+        self.fresh("M4 yes, and the install fails")
+        self.server.release(TAG, self.zip, b"0" * 64 + b"  bundle.zip\n")
+        code = self.collect(self.asking("yes", seconds=14))
+        self.want_log("the page says why", r"update install: .*does not match its checksum; nothing was changed")
+        self.want("the window stays, and no game starts behind it", code == 0 and "settings menu is in use" not in self.log, "exit code %s" % code)
+        self.want_whole("old")
+        self.want_tidy()
+        for case, prepare, why in (("M5 up to date", lambda: self.server.release("v0.0.1", self.zip, self.sha), r"v\S+ is newer than the newest"),
+                                   ("M6 a release without its files", lambda: self.server.release(TAG), r"v9\.9\.9 is out but its files are not there yet"),
+                                   ("M7 no answer in time", lambda: setattr(self.server, "late", 8), r"no answer within 3 s")):
+            self.fresh(case)
+            prepare()
+            self.want_game(self.collect(self.asking("yes")), question=False)
+            self.want_log("the log says why", line + why)
+            self.want("one question to the stand-in", self.asked() == 1, str(self.asked()))
+            self.want("daytona.ini is untouched", self.read("daytona.ini") == ini)
+        self.fresh("M8 no network")  # port 0: the updater answers as when the name is not found, and asks nobody
+        self.want_game(self.collect(self.asking("yes", more={"RECOMP_UPDATE_TEST_URL": "http://127.0.0.1:0"})), question=False)
+        self.want_log("the log has one line about it", line + r"\S")
+        self.fresh("M9 switched off", ini=INI + "[Updates]\ncheck_at_start = false\n")
+        self.want_game(self.collect(self.asking("yes")), question=False)
+        self.want_log("the log says why", line + r"none, switched off")
+        self.want("nobody was asked", self.asked() == 0, str(self.asked()))
+        self.fresh("M10 RecompLauncher updates the game")
+        self.want_game(self.collect(self.asking("yes", more={"RECOMPLAUNCHER": "1"})), question=False)
+        self.want_log("the log says why", line + r"none, RecompLauncher")
+        self.want("nobody was asked", self.asked() == 0, str(self.asked()))
+        self.fresh("M11 a run nobody watches")
+        self.want_game(self.collect(self.start(press="yes")), question=False)
+        self.want_log("the log says why", line + r"none, a run nobody watches")
+        self.want("nobody was asked", self.asked() == 0, str(self.asked()))
+        self.fresh("M12 --update asks by itself, once")
+        self.collect(self.asking("not now", update=True))
+        self.want_log("the page has its answer", r"update check: v9\.9\.9 is available")
+        self.want("no question", "update question" not in self.log)
+        self.want("one question to the stand-in", self.asked() == 1, str(self.asked()))
+        self.fresh("M13 the window closed while the start waits")
+        self.server.late = 8
+        process = self.asking("yes", seconds=20)
+        self.wait_requests(1)
+        until, closed = time.time() + 2, False
+        while time.time() < until and not closed:
+            closed = self.close_window(process)
+            time.sleep(0.05)
+        began = time.time()
+        code = self.collect(process)
+        self.want("the window was there to be closed", closed)
+        self.want("it ends at once", code == 0 and time.time() - began < 4, "exit code %s, %.1f s" % (code, time.time() - began))
+        self.want_log("the start was waiting", line + r"waiting for the answer")
+        self.want("no game starts", "settings menu is in use" not in self.log)
+
     def run(self):
-        for letter in "ABCDEFGHIJKL":
+        for letter in "ABCDEFGHIJKLM":
             if not self.args.only or letter in self.args.only.upper():
                 self.say("== " + letter)
                 getattr(self, "group_" + letter)()
